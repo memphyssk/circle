@@ -478,8 +478,12 @@ const PageAgent = (() => {
       // feed document to the paired account, so keep that proof while the
       // document and signed-in state remain stable. X still requires its live
       // account marker at every checkpoint.
-      if (surface?.state!=='ready' || surface.document!==job.feedDocument ||
-          info?.signedOut || info?.interrupted) return false;
+      if (surface?.state!=='ready' || info?.signedOut || info?.interrupted) return false;
+      // The reader agent decides whether a fresh same-route observation is
+      // still the requested feed. Keep the document lease current across
+      // LinkedIn's normal virtualized remounts.
+      if (job.site==='linkedin' && surface.document && surface.document!==job.feedDocument)
+        job.feedDocument=surface.document;
       await checkTab(ctx,url);
       return true;
     };

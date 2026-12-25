@@ -1606,8 +1606,14 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
   }
   if (message.op==='feedProgress') {
     if (!job.feed || job.write || job.progressPending || job.finished || !job.feedDocument ||
-        sender.tab.url!==sender.url || !isFeed(job.site,sender.url) ||
-        (job.logDocument && job.logDocument!==sender.documentId)) { reply(false); return; }
+        sender.tab.url!==sender.url || !isFeed(job.site,sender.url)) { reply(false); return; }
+    // LinkedIn remounts its feed surface during ordinary virtualized scrolling.
+    // The reader agent owns the fresh observation, so let that document become
+    // the current transport document instead of rejecting its next decision.
+    if (job.site==='linkedin' && sender.documentId) {
+      job.logDocument=sender.documentId;
+      job.feedDocument=sender.documentId;
+    }
     job.progressPending=true;
     void PageAgent.progress(job,sender.url,message).then(reply,()=>reply(false))
       .finally(()=>{job.progressPending=false;});
