@@ -1470,6 +1470,12 @@
   // Compare all three locally. Never visit, submit or follow any of them.
   function publicPreviewProof(doc,links,authors,targets,candidate) {
     const fail=stage=>{ job.feedPreviewStage='proof_'+stage; };
+    // The embed's activity target is sufficient transport evidence. The
+    // navigation agent receives the feed candidate and makes the semantic
+    // author and body decision. LinkedIn can omit its body node while still
+    // exposing the same activity-bound action links.
+    const direct=single([...targets]);
+    if(direct)return {url:direct,profile:candidate.profile};
     // The current embed renders its activity shell as a div with the
     // main-feed-activity-embed-card class. Older embeds used a semantic
     // article element. Keep both roots activity-scoped before checking the
