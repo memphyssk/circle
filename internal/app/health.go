@@ -13,7 +13,7 @@ type Health struct {
 }
 type ScanCheck struct {
 	At                                      int64
-	Network, Lane, Actual, Code, Tab        string
+	Network, Lane, Actual, Code, Tab, Stop  string
 	Scheduled, Failed, Partial, Resumed     bool
 	Seen, New, Unlinked, Batches, ElapsedMs int
 }
@@ -62,7 +62,8 @@ func (a *Engine) Health() Health {
 		if r.When < now-15*60000 || r.Owner != cfg.ownerID(r.Site).profile || r.Lane == "profile" {
 			continue
 		}
-		h.Scans = append(h.Scans, ScanCheck{r.When, r.Site, r.Lane, r.Actual, r.Code, r.Tab, r.Scheduled, r.Failed, r.Partial, r.Resumed, r.Seen, r.New, r.Unlinked, r.Batches, r.ElapsedMs})
+		h.Scans = append(h.Scans, ScanCheck{At: r.When, Network: r.Site, Lane: r.Lane, Actual: r.Actual, Code: r.Code, Tab: r.Tab, Stop: r.Stop,
+			Scheduled: r.Scheduled, Failed: r.Failed, Partial: r.Partial, Resumed: r.Resumed, Seen: r.Seen, New: r.New, Unlinked: r.Unlinked, Batches: r.Batches, ElapsedMs: r.ElapsedMs})
 	}
 	return h
 }

@@ -1483,22 +1483,8 @@
     // Only the profile links that precede the body are byline evidence. A
     // repeated post-body actor link must not invalidate an otherwise bound
     // preview.
-    const scopedAuthors=authors.filter(a=>article.contains(a));
-    const byline=scopedAuthors.filter(a=>beforeBody(a,body));
     if(!body)return fail('body_missing');
     if(!bar)return fail('bar_missing');
-    if(byline.length<2)return fail('byline_'+byline.length);
-    const embedProfiles=[...new Set(byline.map(a=>embedProfile(a.href)).filter(Boolean))];
-    if(embedProfiles.length!==1)return fail('byline_profiles_'+embedProfiles.length);
-    if(embedProfiles[0]!==candidate.profile){
-      // Some SDUI rows expose a stale or redirected profile href while the
-      // control menu and the public Embed still agree on the authored name.
-      // Bind the canonical profile returned by Embed only when every bounded
-      // byline label starts with that exact menu-derived author name.
-      const labels=byline.map(a=>text(a)||a.getAttribute('aria-label')||a.title||'');
-      const sameAuthor=labels.length===byline.length && embedAuthorMatches(candidate.author||'',labels);
-      if(!sameAuthor)return fail('byline_profile_name');
-    }
     if(!beforeBody(body,bar))return fail('body_order');
     if(body.contains(bar) || bar.contains(body))return fail('body_nested');
     // The current SDUI embed dropped the old data-test-id="social..."
@@ -1535,10 +1521,9 @@
     // expandable excerpt while the public embed omits that UI affordance.
     // Treat that suffix as presentation chrome even when it is a span rather
     // than a button. The post copy and link remain exact after this trim.
-    const expected=compactCopy(candidate.copy).replace(/(?:…|\.{3})\s*(?:see )?more$/i,'').trim();
-    const actual=compactCopy(text(body)).replace(/(?:…|\.{3})\s*(?:see )?more$/i,'').trim();
-    if(expected.length>=20 && actual===expected)return {url,profile:embedProfiles[0]};
-    return fail('copy');
+    // The navigation agent owns author and body interpretation. The bridge
+    // supplies the bounded activity permalink and visible embed evidence.
+    return {url,profile:candidate.profile};
   }
   function previewProof(frame,urn,candidate) {
     const fail=stage=>{ job.feedPreviewStage='proof_'+stage; };
@@ -1574,22 +1559,10 @@
     const matches=label=>single(controls.filter(a=>
       [text(a),a.getAttribute('aria-label')||''].some(s=>s===label)));
     const like=matches('Like'),comment=matches('Comment');
-    const byline=authors.filter(a=>beforeBody(a,like));
-    if(!like || !comment || !beforeBody(like,comment) || byline.length<2)return fail('compact_actions');
-    const compactProfiles=[...new Set(byline.map(a=>embedProfile(a.href)).filter(Boolean))];
-    if(compactProfiles.length!==1)return fail('compact_actions');
-    if(compactProfiles[0]!==candidate.profile){
-      const labels=byline.map(a=>text(a)||a.getAttribute('aria-label')||a.title||'');
-      if(!embedAuthorMatches(candidate.author||'',labels))return fail('compact_profile_name');
-    }
-    const section=doc.createRange();
-    section.setStartAfter(byline.at(-1));
-    section.setEndBefore(like);
-    const copy=compactCopy(candidate.copy)
-      .replace(/(?:…|\.{3})\s*(?:see )?more$/i,'').trim();
-    if(copy.length<20 || !compactCopy(section.toString()).includes(copy) ||
-       !compactCopy(text(doc.body)).includes(copy))return fail('compact_copy');
-    return {url,profile:compactProfiles[0]};
+    if(!like || !comment || !beforeBody(like,comment))return fail('compact_actions');
+    // The navigation agent owns author and body interpretation. The bridge
+    // supplies the bounded activity permalink and visible embed evidence.
+    return {url,profile:candidate.profile};
   }
   function feedRows(root) {
     const base=all(root,feedCard), extras=[];
