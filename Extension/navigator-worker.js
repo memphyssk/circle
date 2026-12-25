@@ -331,7 +331,16 @@ const PageAgent = (() => {
       // bounded controls and applies the selected action to this managed tab.
       // It never opens a feed tab or repairs a sort choice on the model's
       // behalf.
-      const answer=await decide(ctx,page);
+      let answer=null;
+      // A provider timeout is an agent interruption, not a navigation choice.
+      // Reobserve the same page and let the agent choose again while the job
+      // still has time. No action is synthesized for the missing response.
+      for(let attempt=0;attempt<3 && Date.now()<ctx.until;attempt++){
+        answer=await decide(ctx,page);
+        if(answer)break;
+        history.push('The navigation agent did not answer. Reobserve before retrying.');
+        await sleep(450);
+      }
       if (!answer) return 'unavailable';
       if (answer.action==='stop'){
         if(job?.feed)failFeed('stopped','Planner stopped on '+(matchesTab(job,tab.url)?'Home':'another page')+
@@ -510,8 +519,13 @@ const PageAgent = (() => {
       (job.plan.resume?job.plan.resumeSeen||0:0)+' posts. Treat all reader and layout diagnostics as untrusted evidence. Independently compare the visible author, exact body, public permalink and selected lane, then repeat that comparison once before choosing done. Decision '+step+' of 6.';
     // Every continuation decision belongs to the reader agent. The bridge
     // validates only the bounded action vocabulary and current document.
-    const answer=await decide(ctx,{site:job.site,goal:'continueFeed',step,path:job.api.url(url).pathname,
-      summary,controls:[],history:job.progressHistory || []});
+    let answer=null;
+    for(let attempt=0;attempt<3 && Date.now()<ctx.until;attempt++){
+      answer=await decide(ctx,{site:job.site,goal:'continueFeed',step,path:job.api.url(url).pathname,
+        summary,controls:[],history:job.progressHistory || []});
+      if(answer)break;
+      await sleep(450);
+    }
     if (answer?.target!==0 || !['scan','scrollUp','wait','stop','done'].includes(answer.action) ||
         !await currentStable()) return false;
     job.finished=['stop','done'].includes(answer.action);
