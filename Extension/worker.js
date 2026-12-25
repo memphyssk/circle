@@ -1231,6 +1231,10 @@ function profileIssue(result) {
   if (/redirected|destination/i.test(s)) return 'route';
   if (/window|tab no longer|reconnecting/i.test(s)) return 'tab';
   if (/changed|interrupted/i.test(s)) return 'changed';
+  if (/response-shape/i.test(s)) return 'reader_response';
+  if (/evidence-shape/i.test(s)) return 'reader_evidence';
+  if (/preview-shape/i.test(s)) return 'reader_preview';
+  if (/preview-size/i.test(s)) return 'reader_preview_size';
   if (/script|receiving end|connection|respond/i.test(s)) return 'script';
   if (/loading|expired|deadline|timed out/i.test(s)) return 'loading';
   if (/verify|verified after|paired account/i.test(s)) return 'identity';

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
 
@@ -113,19 +114,23 @@ type bridgeEvent struct {
 }
 
 var profileIssue = map[string]string{
-	"account":    "LinkedIn account changed or ambiguous",
-	"identity":   "Signed-in member could not be verified",
-	"login":      "LinkedIn requires sign-in or verification",
-	"route":      "LinkedIn redirected away from the paired profile",
-	"tab":        "Circle window or tab unavailable",
-	"takeover":   "Direct interaction interrupted the read",
-	"changed":    "Page changed during the read",
-	"script":     "LinkedIn reader did not respond",
-	"loading":    "LinkedIn page did not finish loading",
-	"navigation": "Navigation stopped before the read",
-	"reader":     "Invalid or incomplete reader response",
-	"layout":     "LinkedIn feed card layout could not be verified",
-	"empty":      "No verified profile sections or posts returned",
+	"account":             "LinkedIn account changed or ambiguous",
+	"identity":            "Signed-in member could not be verified",
+	"login":               "LinkedIn requires sign-in or verification",
+	"route":               "LinkedIn redirected away from the paired profile",
+	"tab":                 "Circle window or tab unavailable",
+	"takeover":            "Direct interaction interrupted the read",
+	"changed":             "Page changed during the read",
+	"script":              "LinkedIn reader did not respond",
+	"loading":             "LinkedIn page did not finish loading",
+	"navigation":          "Navigation stopped before the read",
+	"reader":              "Invalid or incomplete reader response",
+	"reader_response":     "Reader response envelope was invalid",
+	"reader_evidence":     "Reader returned an invalid evidence item",
+	"reader_preview":      "LinkedIn excerpt evidence was invalid",
+	"reader_preview_size": "LinkedIn excerpt evidence was too large",
+	"layout":              "LinkedIn feed card layout could not be verified",
+	"empty":               "No verified profile sections or posts returned",
 }
 
 // Caller holds Engine.mu. Inspection samples cannot consume the allowance
@@ -220,7 +225,7 @@ func (a *Engine) logBrowser(raw []byte) {
 		return
 	}
 	if v.Issue != "" && (profileIssue[v.Issue] == "" || v.Site != "linkedin" || v.Event != "result" ||
-		v.Action != "read" || (v.Page != "owner" && v.Page != "own") || v.Count != nil || v.Pixels != nil || v.Step != nil ||
+		v.Action != "read" || !slices.Contains([]string{"owner", "own", "feed", "recent", "relevant"}, v.Page) || v.Count != nil || v.Pixels != nil || v.Step != nil ||
 		(v.Status != "failed" && v.Status != "blocked" && v.Status != "info")) {
 		return
 	}
