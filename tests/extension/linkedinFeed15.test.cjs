@@ -227,8 +227,8 @@ for(const lane of ['relevant','recent'])test('SDUI feed view · '+lane,async()=>
 });
 
 async function opaquePreview(mode='good'){
-  const nested=mode.startsWith('shadow') || mode==='modern-live-duplicate-author';
-  const modern=mode==='modern'||mode==='modern-live'||mode==='modern-live-more'||mode==='modern-live-duplicate-author'||mode==='modern-role-wrapper'||mode==='current-card-liker'||mode==='modern-role-liker'||mode==='modern-outer-role';
+  const nested=mode.startsWith('shadow') || mode==='modern-live-duplicate-author' || mode==='modern-live-view-profile';
+  const modern=mode==='modern'||mode==='modern-live'||mode==='modern-live-more'||mode==='modern-live-duplicate-author'||mode==='modern-live-view-profile'||mode==='modern-role-wrapper'||mode==='current-card-liker'||mode==='modern-role-liker'||mode==='modern-outer-role';
   const copy='This is the visible post, with enough text to identify it.';
   const link='/feed/update/urn:li:activity:76543001/?trk=test';
   const trigger='<button id="menu" aria-label="Open control menu for post by Jo" aria-expanded="false">More options</button>';
@@ -243,7 +243,8 @@ async function opaquePreview(mode='good'){
     '<a href="/in/jo/">Jo</a><a href="/in/jo/">Jo</a><span>3m •</span>'+global+trigger+
     '<div data-testid="expandable-text-box">'+copy+(nested?'<button>…more</button>':mode==='modern-live-more'?'<span>… more</span>':'')+'</div></div>'+
     (mode==='current-card-wrapper'||mode==='modern-role-wrapper'?'</article>':'')+(modern?'</div>':'')+'</main>');
-  const header='<a href="/in/jo/">Jo</a><a href="/in/'+(mode==='wrong-author'?'other':'jo')+'/">Jo</a>';
+  const embedLabel=mode==='modern-live-view-profile'?'View profile for Jo':'Jo';
+  const header='<a href="/in/jo/">'+embedLabel+'</a><a href="/in/'+(mode==='wrong-author'?'other':'jo')+'/">'+embedLabel+'</a>';
   const body='<p>'+(mode==='wrong-text'?'Unrelated update':copy)+'</p>';
   const repeatedAuthor=mode==='modern-live-duplicate-author'?'<a href="/in/jo/">Jo</a>':'';
   const actions='<div><a href="'+link+'">Like</a><a href="'+(mode==='conflict'?link.replace('76543001','76543002'):link)+'">Comment</a></div>';
@@ -358,6 +359,13 @@ test('Current LinkedIn excerpts may append an ellipsis more label',async()=>{
 });
 test('Current LinkedIn embeds may repeat the actor link after the body',async()=>{
   const r=await opaquePreview('modern-live-duplicate-author');
+  assert.equal(r.status,'ok',r.reason);
+  assert.deepEqual(await page.evaluate(()=>window.opened),['menu','preview','dismiss']);
+  assert.deepEqual(r.items.map(i=>i.url),[post(76543001)]);
+  assert.equal(r.items[0].public,true);
+});
+test('Current LinkedIn embeds normalize the fixed view-profile author label',async()=>{
+  const r=await opaquePreview('modern-live-view-profile');
   assert.equal(r.status,'ok',r.reason);
   assert.deepEqual(await page.evaluate(()=>window.opened),['menu','preview','dismiss']);
   assert.deepEqual(r.items.map(i=>i.url),[post(76543001)]);

@@ -351,6 +351,12 @@ const PageAgent = (() => {
           if (ok) continue;
         } else if (selected) {
           answer={action:'scan',target:selected.id};
+        } else if (['following','forYou'].includes(requested) && matchesTab(job,tab.url)) {
+          // X can briefly remount the timeline tab group after a lane switch.
+          // Keep the explicit agent request alive for one bounded wait instead
+          // of handing a transient empty control set to the planner, which can
+          // stop the scan before the reader has started.
+          answer={action:'wait',target:0};
         }
       }
       // LinkedIn's feed picker is a bounded two-step state machine. Resolve

@@ -1259,12 +1259,15 @@
     // stronger evidence for the post author, so prefer the bounded profile
     // link whose visible label matches that control whenever it is unique.
     if (menuAuthor) {
-      const wanted=compactCopy(menuAuthor).toLowerCase();
       const body=single(scoped(feedBody));
       const menuHeader=menu?.closest('.update-components-header,.feed-shared-header,[data-view-name="feed-header"]');
-      const labelled=scoped(PROFILE_LINK).filter(a=>(outside(a) || !!menuHeader?.contains(a)) &&
+      // Current SDUI headers do not consistently expose one of the legacy
+      // header classes. The exact menu label is already row-scoped, so allow
+      // the matching profile link wherever it sits in that row while keeping
+      // the bounded pre-body and canonical-profile checks below.
+      const labelled=scoped(PROFILE_LINK).filter(a=>(outside(a) || !!menuHeader?.contains(a) || !!menu) &&
         !!B.profile(a.href) &&
-        compactCopy(text(a) || a.getAttribute('aria-label') || a.title).toLowerCase().startsWith(wanted) &&
+        embedAuthorMatches(menuAuthor,[text(a) || a.getAttribute('aria-label') || a.title || '']) &&
         (!body || beforeBody(a,body)));
       const labelledProfiles=new Set(labelled.map(a=>B.profile(a.href)).filter(Boolean));
       if(labelled.length && labelledProfiles.size===1) actors=labelled.slice(0,2);
@@ -1345,6 +1348,25 @@
   const beforeBody=(el,body)=>!!(el && body && typeof el.compareDocumentPosition==='function' &&
     el.compareDocumentPosition(body)&Node.DOCUMENT_POSITION_FOLLOWING);
   const compactCopy=s=>s.normalize('NFC').replace(/[\u200b\u00ad]/g,'').replace(/\s+/g,' ').trim();
+  // Embed profile links expose an accessibility label such as
+  // "View profile for Shraddha Raghuvanshi" while the feed control names the
+  // same actor as "Shraddha Raghuvanshi". Strip only that fixed LinkedIn UI
+  // prefix before comparing the two bounded labels.
+  const embedAuthorCopy=s=>compactCopy(String(s||'')).replace(/^view profile for\s+/i,'').trim();
+  // Current feed controls can append a handle or decorative glyphs while the
+  // public Embed keeps the person's display name. Compare normalized name
+  // tokens and permit a shorter Embed label only when the feed label carries
+  // an explicit decoration. The comparison remains row-scoped and profile
+  // bound, so a plain "Sam" label cannot stand in for "Sam Lee".
+  const authorKey=s=>embedAuthorCopy(s).replace(/[^\p{L}\p{M}\p{N}]+/gu,' ').replace(/\s+/g,' ').trim().toLowerCase();
+  const embedAuthorMatches=(candidate,labels)=>{
+    const raw=embedAuthorCopy(candidate), wanted=authorKey(raw);
+    const decorated=/[^\p{L}\p{M}\p{N}\s]/u.test(raw);
+    return !!wanted && labels.length>0 && labels.every(value=>{
+      const label=authorKey(value);
+      return !!label && (label===wanted || label.startsWith(wanted+' ') || decorated && wanted.startsWith(label+' '));
+    });
+  };
   // The feed and public Embed render the same authored text with different
   // whitespace and may expose different safe truncation points. The menu,
   // actor, activity URN and Like/Comment bindings remain mandatory, so allow
@@ -1442,16 +1464,31 @@
     // author, copy and social actions.
     const article=single(shown(doc,'article,[role="article"]').filter(displayed)) ||
       single(shown(doc,'.main-feed-activity-embed-card,[data-test-id*="activity-card"]').filter(displayed));
-    if(!article || !authors.every(a=>article.contains(a)))return fail('article');
+    if(!article)return fail('article');
     const body=single(shown(article,'.attributed-text-segment-list__content').filter(displayed));
     const bar=single(shown(article,'.social-action-bar').filter(displayed));
     // LinkedIn repeats the actor link after the body in the current embed.
     // Only the profile links that precede the body are byline evidence. A
     // repeated post-body actor link must not invalidate an otherwise bound
     // preview.
-    const byline=authors.filter(a=>beforeBody(a,body));
-    if(!body || !bar || byline.length<2 || !beforeBody(body,bar) ||
-       body.contains(bar) || bar.contains(body))return fail('body');
+    const scopedAuthors=authors.filter(a=>article.contains(a));
+    const byline=scopedAuthors.filter(a=>beforeBody(a,body));
+    if(!body)return fail('body_missing');
+    if(!bar)return fail('bar_missing');
+    if(byline.length<2)return fail('byline_'+byline.length);
+    const embedProfiles=[...new Set(byline.map(a=>embedProfile(a.href)).filter(Boolean))];
+    if(embedProfiles.length!==1)return fail('byline_profiles_'+embedProfiles.length);
+    if(embedProfiles[0]!==candidate.profile){
+      // Some SDUI rows expose a stale or redirected profile href while the
+      // control menu and the public Embed still agree on the authored name.
+      // Bind the canonical profile returned by Embed only when every bounded
+      // byline label starts with that exact menu-derived author name.
+      const labels=byline.map(a=>text(a)||a.getAttribute('aria-label')||a.title||'');
+      const sameAuthor=labels.length===byline.length && embedAuthorMatches(candidate.author||'',labels);
+      if(!sameAuthor)return fail('byline_profile_name');
+    }
+    if(!beforeBody(body,bar))return fail('body_order');
+    if(body.contains(bar) || bar.contains(body))return fail('body_nested');
     // The current SDUI embed dropped the old data-test-id="social..."
     // wrapper. The activity-count link remains independently bound to the
     // article and sits between the body and the action bar, so those
@@ -1488,7 +1525,7 @@
     // than a button. The post copy and link remain exact after this trim.
     const expected=compactCopy(candidate.copy).replace(/(?:…|\.{3})\s*(?:see )?more$/i,'').trim();
     const actual=compactCopy(text(body)).replace(/(?:…|\.{3})\s*(?:see )?more$/i,'').trim();
-    if(expected.length>=20 && actual===expected)return url;
+    if(expected.length>=20 && actual===expected)return {url,profile:embedProfiles[0]};
     return fail('copy');
   }
   function previewProof(frame,urn,candidate) {
@@ -1506,12 +1543,6 @@
        loaded.origin!==src.origin || loaded.pathname!==src.pathname)return fail('load');
     const links=all(doc,'a[href]').filter(displayed);
     const authors=links.filter(a=>embedProfile(a.href));
-    if(authors.length<2 || authors.some(a=>embedProfile(a.href)!==candidate.profile)){
-      const profiles=authors.map(a=>embedProfile(a.href));
-      const same=profiles.filter(p=>p===candidate.profile).length;
-      const short=p=>String(p||'').split('/in/')[1]?.replace(/\/$/,'').slice(0,32)||'?';
-      return fail('authors'+authors.length+'_same'+same+'_c'+short(candidate.profile)+'_a'+short(profiles[0]));
-    }
     // The preview's own action strip links to the real activity. Authored
     // links alone, even an exact URL in the text, never count as proof.
     const allTargets=new Set(links.map(a=>embedActivity(a.href)).filter(Boolean));
@@ -1531,16 +1562,22 @@
     const matches=label=>single(controls.filter(a=>
       [text(a),a.getAttribute('aria-label')||''].some(s=>s===label)));
     const like=matches('Like'),comment=matches('Comment');
-    if(!like || !comment || !beforeBody(like,comment) ||
-       !authors.every(a=>beforeBody(a,like)))return fail('compact_actions');
+    const byline=authors.filter(a=>beforeBody(a,like));
+    if(!like || !comment || !beforeBody(like,comment) || byline.length<2)return fail('compact_actions');
+    const compactProfiles=[...new Set(byline.map(a=>embedProfile(a.href)).filter(Boolean))];
+    if(compactProfiles.length!==1)return fail('compact_actions');
+    if(compactProfiles[0]!==candidate.profile){
+      const labels=byline.map(a=>text(a)||a.getAttribute('aria-label')||a.title||'');
+      if(!embedAuthorMatches(candidate.author||'',labels))return fail('compact_profile_name');
+    }
     const section=doc.createRange();
-    section.setStartAfter(authors.at(-1));
+    section.setStartAfter(byline.at(-1));
     section.setEndBefore(like);
     const copy=compactCopy(candidate.copy)
       .replace(/(?:…|\.{3})\s*(?:see )?more$/i,'').trim();
     if(copy.length<20 || !compactCopy(section.toString()).includes(copy) ||
        !compactCopy(text(doc.body)).includes(copy))return fail('compact_copy');
-    return url;
+    return {url,profile:compactProfiles[0]};
   }
   function feedRows(root) {
     const base=all(root,feedCard), extras=[];
@@ -1856,10 +1893,11 @@
       const value=B.clip(text(body) || globalThis.CircleFeed?.mediaText(node),4800);
       if(verified && body!==verified.body)continue;
       const date=feedDate(scoped) || verified?.date || '';
-      const kind=$(node,quotedPost)?'reshare':profile===job.cmd.account?'own':'post';
+      const itemProfile=verified?.verifiedProfile || profile;
+      const kind=$(node,quotedPost)?'reshare':itemProfile===job.cmd.account?'own':'post';
       const publicPost=kind!=='reshare' && (!!verified || feedAudience(scoped));
-      const degree=kind==='post' && profile && actorDegree(scoped);
-      const item={id:url,url,author,profile,text:value,date,public:publicPost,kind,
+      const degree=kind==='post' && itemProfile && actorDegree(scoped);
+      const item={id:url,url,author,profile:itemProfile,text:value,date,public:publicPost,kind,
         ...(degree==='1st'?{extra:{connected:true}}:{}),...(degree==='2nd' && publicPost?{degree:2}:{}),
         ...(kind==='own'?ownMetrics(node,url):{})};
       if (value && B.itemOK(item,job.cmd)) {
@@ -1933,7 +1971,7 @@
             if(url){
               counts.previewVerified++;
               const date=candidate.age?new Date(Date.now()-candidate.age).toISOString():'';
-              proofs.set(candidate.node,{...candidate,url,date});
+              proofs.set(candidate.node,{...candidate,url:url.url,verifiedProfile:url.profile||candidate.profile,date});
             } else {
               counts.previewFailed++;
               const stage=job.feedPreviewStage || 'unknown';
