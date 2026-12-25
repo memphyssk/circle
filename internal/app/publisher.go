@@ -64,7 +64,6 @@ func (a *Engine) startPublisher(ctx context.Context, key string, c Card, cmd Obj
 	}
 	// The connected publishing agent owns semantic validation. The engine
 	// still seals the approved brief and transport session before dispatch.
-	brief.AgentGuard = true
 	site := "linkedin"
 	if c.Network == "x" {
 		site = "x"

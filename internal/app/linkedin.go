@@ -184,17 +184,12 @@ func (a *Engine) exchange(ctx context.Context, cmd Object, pic []byte, expires i
 	return a.exchangeCard(ctx, cmd, pic, expires, nil, false)
 }
 
-// Agentic publication keeps the browser exchange open while the independent
-// receipt verifier searches the signed-in account. The legacy transport path
-// retains its shorter bound. Semantic acceptance belongs to the publishing
-// agent and its second pass over fresh evidence.
+// Publication keeps the browser exchange open while the connected agent
+// reads fresh evidence and verifies the delivery.
 func exchangeDeadline(now time.Time, expires int64, cmd Object) int64 {
 	window := 2 * time.Minute
-	// exchangeDeadline is called before exchangeCard annotates an execute
-	// command with agentic=true. Recognize the publication command at the
-	// boundary so receipt verification receives the longer agent window.
 	kind, _ := cmd["kind"].(string)
-	if agentic, _ := cmd["agentic"].(bool); agentic || cmd["type"] == "execute" && publishKind(kind) {
+	if cmd["type"] == "execute" && publishKind(kind) {
 		window = 5 * time.Minute
 	}
 	return min(expires, now.Add(window).UnixMilli())
@@ -217,7 +212,7 @@ func (a *Engine) exchangeCard(ctx context.Context, cmd Object, pic []byte, expir
 	a.active = key
 	account := cmd["account"].(string)
 	kind, _ := cmd["kind"].(string)
-	agentic := cmd["type"] == "execute" && publishKind(kind)
+	execute := cmd["type"] == "execute" && publishKind(kind)
 	session, writer := a.bridgeSession, writerIdentity(a.st.Settings)
 	l := a.Link
 	a.mu.Unlock()
@@ -255,8 +250,7 @@ func (a *Engine) exchangeCard(ctx context.Context, cmd Object, pic []byte, expir
 		a.mu.Unlock()
 		return Reply{}, ErrStale
 	}
-	if agentic {
-		cmd["agentic"], cmd["approved"], cmd["judgment"] = true, c.Approved, true
+	if execute {
 		if writer != writerIdentity(a.st.Settings) || !a.startPublisher(ctx, key, *c, cmd, link, expires) {
 			a.mu.Unlock()
 			return Reply{}, errBrowserApproval
@@ -271,8 +265,8 @@ func (a *Engine) exchangeCard(ctx context.Context, cmd Object, pic []byte, expir
 				cmd["verifyOnly"] = true
 			}
 		}
-		// Only the specific X reply that previously stopped may reuse its
-		// exact editor draft. Later entries have a different receipt chain.
+		// The retry marker is part of the agent brief and is only reused when
+		// the persisted receipt chain still points at this exact card.
 		if c.Network == "x" && kind == "comment" && c.Status == "retrying" && c.RetrySeal != "" && c.retrySeal() == c.RetrySeal {
 			cmd["retry"] = true
 		}

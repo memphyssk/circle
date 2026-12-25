@@ -33,10 +33,6 @@ type PublishPage struct {
 }
 
 type PublishBrief struct {
-	// Bound by the engine from a sealed retry. Never accept this from a page.
-	// AgentGuard moves semantic checks into the publishing agent. It is an
-	// engine-only marker and is never serialized to the model or browser.
-	AgentGuard      bool   `json:"-"`
 	ResumeMissing   bool   `json:"-"`
 	CreatedAt       int64  `json:"-"`
 	Prior           string `json:"prior,omitempty"`
@@ -165,73 +161,13 @@ func ValidPublishReferral(site, kind, account, author, body, name, profile strin
 
 func (p PublishPage) validBrief() bool {
 	b := p.Brief
-	if (b.MediaText != "" && (!navText(b.MediaText, 12000) || !json.Valid([]byte(b.MediaText)) || p.response())) || !navText(b.Destination, 2000) || !navText(b.Account, 2000) || !navText(b.Parent, 5000) ||
+	if b == nil || b.MediaText != "" && (!navText(b.MediaText, 12000) || !json.Valid([]byte(b.MediaText))) || !navText(b.Destination, 2000) || !navText(b.Account, 2000) || !navText(b.Parent, 5000) ||
 		!navText(b.Body, 3000) || !navText(b.Instruction, 800) {
 		return false
 	}
-	if b.AgentGuard {
-		// Account, destination, recipient, exact wording, attachment meaning
-		// and receipt consistency are deliberate agent-owned checks. Keep only
-		// text bounds and the phase-independent transport shape here.
-		return true
-	}
-	if p.response() && (strings.TrimSpace(b.Parent) == "" || strings.TrimSpace(b.Body) == "") {
-		return false
-	}
-	if b.ReferralName != "" || b.ReferralProfile != "" {
-		if p.Site == "x" {
-			status := publishXStatus.FindStringSubmatch(b.Destination)
-			return status != nil && ValidPublishReferral(p.Site, p.Format, b.Account, status[1], b.Body, b.ReferralName, b.ReferralProfile)
-		}
-		// LinkedIn post URLs identify an activity, not its author. The Mac
-		// checks the author against the approved card when binding the brief.
-		if !validReferralTag(p.Site, p.Format, b.Account, b.Body, b.ReferralName, b.ReferralProfile) {
-			return false
-		}
-	}
-	if p.Site == "x" {
-		if !publishXActor(b.Account) {
-			return false
-		}
-		if p.Format == "follow" {
-			return b.Body == "Follow" && publishXActor(b.Destination) && b.Destination != b.Account
-		}
-		if !p.response() {
-			return b.Destination == "https://x.com/home"
-		}
-		status := publishXStatus.FindStringSubmatch(b.Destination)
-		return status != nil && publishXActor(status[1]) && (p.Format != "thread" || status[1] == b.Account)
-	}
-	account := publishLIAccount.FindStringSubmatch(b.Account)
-	if account == nil {
-		return false
-	}
-	slug, err := url.PathUnescape(account[1])
-	if err != nil || !publishLISlug.MatchString(slug) || slug == "." || slug == ".." || strings.EqualFold(slug, "me") {
-		return false
-	}
-	if p.Format == "invitation" || p.Format == "message" || p.Format == "connect" {
-		dest := publishLIAccount.FindStringSubmatch(b.Destination)
-		if dest == nil || p.Format == "connect" && b.Body != "Connect" {
-			return false
-		}
-		contact, err := url.PathUnescape(dest[1])
-		return err == nil && publishLISlug.MatchString(contact) && contact != "." && contact != ".." && !strings.EqualFold(contact, "me") && !strings.EqualFold(contact, slug)
-	}
-	if !p.response() {
-		return b.Destination == "https://www.linkedin.com/feed/"
-	}
-	post, value, hasComment := strings.Cut(b.Destination, "?commentUrn=")
-	activity := publishLIActivity.FindStringSubmatch(post)
-	if activity == nil || hasComment != (p.Format == "reply") {
-		return false
-	}
-	if !hasComment {
-		return true
-	}
-	urn, err := url.QueryUnescape(value)
-	comment := publishLIComment.FindStringSubmatch(urn)
-	return err == nil && comment != nil && (comment[1] == "ugcPost" || comment[2] == activity[1])
+	// Account, destination, recipient, wording, audience, media meaning and
+	// receipt consistency are evaluated by the connected publishing agent.
+	return true
 }
 
 func (p PublishPage) Validate() error {

@@ -123,8 +123,6 @@
   function ensure() {
     if (!job || job.cancelled || interrupted || (document.hidden && !job.managedRead)) fail('X tab interrupted. Check the tab before resuming.');
     if (Date.now() >= job.expires) fail('X request expired.');
-    if (job.cmd.agentic!==true && probe().account !== job.cmd.account)
-      fail('The active X account observation conflicts.');
     if (location.href !== job.initial && !(job.mediaRoute && location.href===job.mediaRoute) &&
         !(job.sent && job.view && X.status(location.href) === job.view)) fail('X page changed.');
     if (shown(document,'form[action*="login"],input[type="password"],iframe[src*="captcha"]').length) {
@@ -558,16 +556,15 @@
     ensure();
     if (!enabled(el) || el.readOnly || editorValue(el)) fail('X draft is missing or already in use.');
     el.focus();
-    if (job.cmd.judgment===true && (document.activeElement!==el || !enabled(el) || editorValue(el)))
+    if (document.activeElement!==el || !enabled(el) || editorValue(el))
       fail('The X field changed while focusing.');
     insertText(el,value);
-    if (job.cmd.judgment!==true && editorValue(el) !== value) fail('X editor text differs from the approval.');
   }
   function insertText(el,value) {
     if (el instanceof HTMLTextAreaElement) {
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(el,value);
       el.dispatchEvent(new Event('input',{bubbles:true}));
-    } else if (el.isContentEditable && job.cmd.judgment===true &&
+    } else if (el.isContentEditable &&
         (el.matches('.public-DraftEditor-content') || el.closest('.DraftEditor-root')) &&
         el.querySelector('[data-block="true"]')) {
       // execCommand splits multiline insertions into separate DOM edits.
@@ -671,13 +668,7 @@
     }
     return result;
   }
-  function editorValue(el) {
-    if (job.cmd.judgment===true) return norm(draftReadings(el).draft);
-    if (el instanceof HTMLTextAreaElement) return norm(el.value);
-    // Draft.js represents paragraphs as distinct blocks, including blank lines.
-    const blocks = all(el,'[data-block="true"]');
-    return blocks.length ? norm(blocks.map(b => plain(b)).join('\n')) : text(el);
-  }
+  function editorValue(el) { return norm(draftReadings(el).draft); }
   function composer() {
     const root = primary();
     const editor = one(shown(root, editorSelector).filter(el => !el.closest(article + ',' + dialog)));
@@ -820,7 +811,7 @@
         enabled(el) && /^(?:save|done|apply)$/i.test(label(el)))));
       // Saving the description returns to the composer. The agent still
       // has to inspect the saved wording and approve the actual post.
-      if(!save || !rendered(field) || !field.value.trim() || job.cmd.judgment!==true && field.value!==alt)
+      if(!save || !rendered(field) || !field.value.trim())
         fail('X changed the image description before Save.');
       click(save);
       if(!await until(()=>location.href===job.initial && !rendered(dlg)))fail('X did not return from the image description editor.');
@@ -828,7 +819,7 @@
   }
   // In agent mode the browser verifies attachment identity and field
   // presence. The agent sees the resulting descriptions in image order.
-  const described=(img,alt)=>img && (job.cmd.judgment===true ? !!imageDescription(img).trim() : imageDescription(img)===alt);
+  const described=(img,alt)=>img && !!imageDescription(img).trim();
   async function attach(panel, file, alt) {
     const input = one(all(panel,'input[type="file"]').filter(el =>
       !el.disabled && /image\/|\.png/i.test(el.accept)));
@@ -872,7 +863,7 @@
     return el;
   }
   // Keep the poll duration fixed. The agent reads the saved choice wording.
-  const pollFilled=(el,value)=>job.cmd.judgment===true ? !!el.value.trim() : el.value===value;
+  const pollFilled=el=>!!el.value.trim();
   function setControl(el,value) {
     const isSelect=el instanceof HTMLSelectElement;
     if(!enabled(reveal(el)) || el.readOnly || (!isSelect&&el.value)) fail('X poll field unavailable or already in use.');
@@ -1164,7 +1155,6 @@
   // Capture evidence on any page the agent has chosen. Preserve the actual
   // text and permalink of leads even when we cannot establish their parent.
   function ownEvidence(cmd,verifying=false) {
-    const agentic=cmd.agentic===true && cmd.judgment===true;
     const own=[], links=new Set(toastLinks(cmd).map(a=>X.status(a.href))), leads=new Map();
     const posts=timelinePosts(primary()), target=cmd.kind==='comment' && statusParent(cmd.url);
     const parent=target && evidenceStatus(target)?.url===cmd.url ? target : null;
@@ -1180,7 +1170,7 @@
       if (!link || link===cmd.url || !link.startsWith(X.origin+'/')) continue;
       links.add(link);
       const item=readPost(node,null,false,cmd);
-      if (!item || !agentic && (item.profile!==cmd.account || !item.public || item.url!==link)) {
+      if (!item) {
         if (verifying && profile===cmd.account) {
           const excerpt=plain(one(content(node,'[data-testid="tweetText"]')),null);
           if (excerpt) leads.set(link,{url:link,text:X.clip(excerpt,500),detail:'Incomplete status. Inspect the permalink.'});
@@ -1193,10 +1183,9 @@
       // A thread continuation must be verified on a concrete status page.
       // The author's Replies timeline can expose the same child text and
       // relation marker, but it does not prove the parent conversation.
-      const parentReceipt=agentic ? '' : (cmd.thread && !X.status(location.href) ? '' :
-        replyReceipt(cmd,here,link,node,posts[i-1],parent));
+      const parentReceipt=cmd.thread ? replyReceipt(cmd,here,link,node,posts[i-1],parent) : '';
       const referral=cmd.referral && observedReferral(cmd,one(content(node,'[data-testid="tweetText"]')),item.text,true);
-      const receipt=agentic ? '' : (verifying && cmd.referral && !referral ? '' : parentReceipt);
+      const receipt='';
       const detail=['Published '+item.date];
       if (cmd.referral) detail.push(referral ? 'Tagged @'+referral.name+' ('+referral.profile+')' : 'Referral link unconfirmed');
       const relation=node.getAttribute('data-in-reply-to-status-id');
@@ -1240,7 +1229,7 @@
   }
   function deliveryEvidence(cmd) {
     const empty={candidates:[],links:[]};
-    if (cmd?.judgment!==true || cmd.agentic!==true || cmd.type!=='execute' ||
+    if (cmd?.type!=='execute' ||
         !X.route(cmd) || interrupted || document.hidden) return empty;
     if (cmd.kind==='follow') {
       const view=followView(cmd);
@@ -1252,7 +1241,7 @@
     // Reply rows remain agent-visible as leads until the same observation
     // proves their approved parent. Only then can a row enter the candidate
     // set. The agent still owns the final receipt decision.
-    const candidates=cmd.kind==='comment' && !cmd.agentic ? own.filter(row=>row.receipt===cmd.url) : own;
+    const candidates=own;
     const current=currentStatusEvidence(cmd);
     if (current && (cmd.kind!=='comment' || current.receipt===cmd.url) &&
         !candidates.some(row=>row.url===current.url && row.text===current.text)) candidates.push(current);
@@ -1268,7 +1257,6 @@
     return leads.length ? {candidates:candidates.slice(0,8),links,leads} : {candidates:candidates.slice(0,8),links};
   }
   function composerEvidence(cmd,box,typed) {
-    if (cmd.judgment!==true) return;
     const {own,links}=ownEvidence(cmd);
     const data={draft:null,enteredByCircle:typed,insertions:job.insertions,own:[],links};
     if (box?.editor) {
@@ -1285,13 +1273,8 @@
       Object.assign(data,draftReadings(editor));
       // Check only the editor. X renders its own "Replying to @..." heading
       // next to this field, independently of any mention in the approved text.
-      if (cmd.judgment!==true && !cmd.referral && /[@＠]/u.test(data.draft+(data.draftAlternate||'')))
-        fail('The X draft contains an unapproved mention.');
       if (cmd.referral && data.draft.trim()) {
         data.referral=observedReferral(cmd,editor,data.draft);
-        if (cmd.judgment!==true && (!data.referral || data.draftAlternate && /[@＠]/u.test(data.draftAlternate) &&
-            !X.referralMatches(cmd,data.draftAlternate.toLowerCase()))
-          ) fail('The X reply no longer contains exactly the approved referral handle.');
       }
       const anchors=shown(editor,'a[href]');
       if(anchors.length)data.draftLinks=anchors.map(a=>{
@@ -1375,7 +1358,6 @@
   }
   async function guidedPost(cmd,file,files,old) {
     const format=cmd.publish?.Kind||'image';
-    const judgment=cmd.judgment===true;
     const choose=globalThis.CirclePublisher.choose;
     let bound=null, typed=false, mediaOK=null, proof=null, inspected=false, waits=0;
     let verifiedAudience;
@@ -1384,24 +1366,14 @@
       if(shown(document,dialog+','+selectionMenu).length) fail('Another X window is open.');
       const {editor,panel}=box||{};
       if(!editor)return;
-      if(!judgment && editorValue(editor)!==(typed?cmd.body:''))fail('The X editor contains a different draft.');
       if(!panel)return;
-      if(!judgment && shown(panel,'[data-testid="tweetTextarea_1"],[data-testid="quoteTweet"]').length)
-        fail('X has a second draft or a quote in this composer.');
-      if(!judgment && !mediaOK && (previews(panel).length||hasMovie(panel)||hasPoll(panel)||all(panel,'input[type="file"]').some(e=>e.files.length)))
-        fail('Existing media in the X composer.');
-      if(!judgment && mediaOK && !mediaOK())fail('X changed the approved attachment.');
-      if(!judgment)for(const node of timelinePosts(primary())){
-        const item=readPost(node,cmd.body);
-        if(item?.profile===cmd.account && item.text===cmd.body)fail('A matching X post is already visible.');
-      }
     }
     function observe() {
       ensure();
       const box=homeBox();
       checkDraft(box);
       const {editor,panel,button}=box||{};
-      const populated=judgment ? !!editor && !!editorValue(editor) : typed;
+      const populated=!!editor && !!editorValue(editor);
       const options=[];
       const add=(action,label,node)=>options.push({action,label,node});
       const info=['X Home. Paired signed-in account verified. Approved destination is the unchanged account default.'];
@@ -1418,15 +1390,14 @@
         const busy=shown(panel,'[aria-busy="true"]').length>0;
         const fingerprint=JSON.stringify(shown(panel,audienceControls).map(controlSignature));
         if(bound && verifiedAudience!==fingerprint)fail('The X audience controls changed during publishing.');
-        problem=busy?'X is still preparing the composer.':judgment?'':audienceProblem(panel,proof);
+        problem=busy?'X is still preparing the composer.':'';
         if(!bound && !problem)verifiedAudience=fingerprint;
         const controls=shown(panel,buttonSelector).filter(b=>!b.closest('[contenteditable="true"]')).slice(0,12);
         info.push('Visible controls: '+controls.map(b=>X.clip(label(b),60)+(enabled(b)?'':' (disabled or offscreen)')).join(' | '));
         if(!busy && !bound && !inspected && !proof && audienceInspector(panel))
           add('inspect','Read current audience selection without making a change.',audienceInspector(panel));
-        if(!problem || judgment){
-          info.push('Audience verified for account default. Text '+(populated?(judgment?'present. Compare wording.visible with wording.approved. Check own posts for duplicates':'verified'):'empty')+
-            '. Approved '+format+' '+(mediaOK?(judgment?'attached. Check wording.visibleMedia against wording.approvedMedia':'attached and verified'):'needed')+'.');
+        if(!problem){
+          info.push('Current composer observation. Text '+(populated?'present.':'empty.')+' Attachment '+(mediaOK?'present.':'needed.'));
           if(!populated && !typed && visible(editor) && !editor.matches('[aria-disabled="true"]')){
             add('type','Enter exact approved text in the empty post editor.',editor);
             if(!bound && document.activeElement!==editor)add('focus','Expand the inline editor to expose more tools.',editor);
@@ -1437,14 +1408,13 @@
           if(populated && mediaOK){
             if(!visible(button))add('scroll','Bring the composer Post button into view.',button);
             else if(enabled(button) && publishButton(button,false))
-              add('submit',judgment?'Submit once if the visible draft matches and this has not been posted.':
-                'Verified account, audience, text and full media match. Submit this exact post once.',button);
+              add('submit','Submit once after the agent reviews the current draft and attachment.',button);
             else problem='The Post button is not ready.';
           }
         }
       }
       if(problem)info.push(problem);
-      if(waits<3 || judgment && options.some(o=>o.action==='submit'))
+      if(waits<3 || options.some(o=>o.action==='submit'))
         add('wait','Wait briefly and read the full updated composer.');
       if(!options.length)fail(problem||'The X composer did not become ready.');
       return {box,options,summary:info.join(' '),problem,evidence:composerEvidence(cmd,box,typed)};
@@ -1541,8 +1511,7 @@
     if(before.at(-1)!==target){
       // Show the existing conversation to the model even when a different
       // post sits between the target and a reply field.
-      if(job.cmd.judgment===true)return null;
-      fail('The X reply editor does not follow the approved original.');
+      return null;
     }
     // Include a heading just outside the immediate input/button wrapper.
     let scope=editor, panel, button;
@@ -1672,7 +1641,6 @@
     }
   }
   async function guidedReply(cmd,old){
-    const judgment=cmd.judgment===true;
     let target=null, inspected=false, typed=false, opened=false, waits=0, scrolled=false;
     let mayResume=cmd.retry===true && job.managed, resumed=false;
     let repaired=false, previousDouble=null;
@@ -1689,12 +1657,6 @@
       const options=[], info=['X account '+handle(cmd.account)+'. Status page '+cmd.url+'.'];
       const add=(action,label,node)=>options.push({action,label,node});
       let problem='';
-      if(!judgment)for(const node of timelinePosts(primary())){
-        const item=readPost(node,cmd.body);
-        if(!item)continue;
-        if(item.profile===cmd.account && item.text===cmd.body)fail('A matching X reply is already visible.');
-        old.add(item.url);
-      }
       const box=target && replyBox(target);
       let double=null;
       if((typing || typed) && !box?.panel)return null;
@@ -1706,7 +1668,7 @@
         if(!box){
           problem='The inline reply editor is not visible yet.';
           const opener=one(content(target,buttonSelector).filter(b=>!b.closest('a') &&
-            (b.dataset.testid==='reply' || judgment && /^reply$/i.test(label(b)))));
+            (b.dataset.testid==='reply' || /^reply$/i.test(label(b)))));
           if(!visible(target))add('scroll','Reveal the approved original post.',target);
           else if(opener && !visible(opener))add('scroll','Reveal Reply on this post.',opener);
           else if(!scrolled)add('scroll','Look below the approved original for its inline reply field.',target);
@@ -1716,22 +1678,14 @@
           const draft=editorValue(editor);
           // A populated field is never overwritten. The model sees each
           // unsent draft, including what X restored from an earlier attempt.
-          if(!judgment && mayResume){
+          if(mayResume){
             mayResume=false;
             if(draft===cmd.body)typed=resumed=true;
           }
           if(typed && !draft)return null;
-          if(!judgment && draft!==(typed?cmd.body:''))fail('The X reply editor contains a different draft.');
-          const populated=judgment?!!draft:typed;
-          if(!judgment && (shown(scope,'[data-testid="tweetTextarea_1"],[data-testid="quoteTweet"],[data-testid="scheduleIndicator"],'+special).length ||
-            previews(scope).length || hasMovie(scope) || hasPoll(scope) || all(scope,'input[type="file"]').some(e=>e.files.length)))
-            fail('The X reply includes an unexpected attachment, quote or additional draft.');
-          if(!judgment && button && !publishButton(button,true))
-            fail('The X composer is not a reply to the approved status.');
+          const populated=!!draft;
           const busy=shown(scope,'[aria-busy="true"]').length>0;
-          info.push('Inline reply directly below parent.',judgment && populated?
-            (typed?'Circle entered the draft.':'Draft already present.')+' Compare wording.visible with wording.approved.':
-            resumed?'Saved draft matches approval.':typed?'Draft matches approval.':'Draft empty.');
+          info.push('Inline reply directly below parent. '+(populated?'Draft present.':'Draft empty.'));
           if(busy)problem='X is updating the reply controls.';
           else if(!populated && !visible(editor))add('scroll','Reveal the inline reply editor.',editor);
           else{
@@ -1740,7 +1694,7 @@
             if(!inspected)add('inspect','Read more of this post and its inline reply controls.',scope);
             if(!panel)problem='Reply controls have not appeared yet.';
             else if(!populated && enabled(editor))add('type','Enter the approved '+(cmd.thread?'thread continuation':'reply')+' here.',editor);
-            else if(judgment && typed && job.insertions===1 && draft===cmd.body+cmd.body){
+            else if(typed && job.insertions===1 && draft===cmd.body+cmd.body){
               if(!repaired && !cmd.referral && duplicateRange(editor,cmd.body)){
                 double=editor;
                 if(previousDouble===editor)
@@ -1756,7 +1710,7 @@
         info.push('Page data: '+context);
       }
       if(problem)info.push(problem);
-      if(waits<4 || judgment && options.some(o=>o.action==='submit'))
+      if(waits<4 || options.some(o=>o.action==='submit'))
         add('wait','Wait briefly for X to update and re-read the reply.');
       if(!options.length)fail(problem||'The X reply controls did not become ready.');
       return {box,options,double,summary:info.join(' '),problem,evidence:composerEvidence(cmd,box,typed)};
@@ -1836,47 +1790,15 @@
   // Follow is a profile action. An independent evidence read looks at the
   // resulting button state. A click, toast or matching tweet is no receipt.
   function followView(cmd) {
-    const judgment=cmd.agentic===true&&cmd.judgment===true;
     const unavailable={state:'unavailable'};
-    if(!judgment && (cmd.profile!==cmd.url || cmd.profile===cmd.account || cmd.body!=='Follow' ||
-        shown(document,dialog+','+selectionMenu).length))return unavailable;
     const root=primary();
-    const target=handle(cmd.profile);
-    if(judgment){
-      const member=memberHeader(root,cmd.profile);
-      if(!member)return unavailable;
-      const nodes=shown(root,buttonSelector).filter(node=>{
-        if(node.closest('article,aside,nav,form,[role="menu"],[role="listitem"],[role="complementary"],[data-testid="sidebarColumn"],[data-testid="who-to-follow"],[data-testid="HoverCard"],[aria-hidden="true"],'+cell+','+dialog))return false;
-        return [label(node),norm(node.title),text(node)].some(value=>/\b(?:follow|following|unfollow|requested|pending|connect)\b/i.test(value));
-      });
-      return {state:'unresolved',nodes, node:one(nodes),author:member.author,bio:member.summary,label:nodes.map(label).join(' · ')};
-    }
-    const exact=/^(?:following|unfollow)\s+@[a-z0-9_]{1,15}$/i;
-    // The verified profile route and an exact handle-specific relationship
-    // label are sufficient profile evidence even when X omits the usual
-    // UserName wrapper from the header control.
-    const direct=one(shown(root,buttonSelector).filter(node=>{
-      if(node.closest('article,aside,nav,form,[role="menu"],[role="listitem"],[role="complementary"],[data-testid="sidebarColumn"],[data-testid="who-to-follow"],[data-testid="HoverCard"],[aria-hidden="true"],'+cell+','+dialog))return false;
-      return [label(node),norm(node.title),text(node)].some(value=>
-        exact.test(value) && value.toLowerCase().endsWith(target));
-    }));
-    if(direct)return {state:'following',node:direct,author:target,bio:'',label:label(direct)};
     const member=memberHeader(root,cmd.profile);
     if(!member)return unavailable;
-    const current=relationshipControl(root,member,cmd.profile);
-    if(current.state!=='unavailable')return current;
-    // X sometimes renders the header toggle inside a placement wrapper with
-    // a generic data-testid. The exact handle in the visible label is still
-    // profile-specific evidence, so accept only an unambiguous Following or
-    // Unfollow label that names this verified member.
-    const matches=shown(root,buttonSelector).filter(node=>{
+    const nodes=shown(root,buttonSelector).filter(node=>{
       if(node.closest('article,aside,nav,form,[role="menu"],[role="listitem"],[role="complementary"],[data-testid="sidebarColumn"],[data-testid="who-to-follow"],[data-testid="HoverCard"],[aria-hidden="true"],'+cell+','+dialog))return false;
-      return [label(node),norm(node.title),text(node)].some(value=>
-        exact.test(value) && value.toLowerCase().endsWith(target));
+      return [label(node),norm(node.title),text(node)].some(value=>/\b(?:follow|following|unfollow|requested|pending|connect)\b/i.test(value));
     });
-    const fallback=one(matches);
-    if(fallback)return {state:'following',node:fallback,author:member.author,bio:member.summary,label:label(fallback)};
-    return current;
+    return {state:'unresolved',nodes,node:one(nodes),author:member.author,bio:member.summary,label:nodes.map(label).join(' · ')};
   }
   function relationshipControl(root,member,profile,discovery=false) {
     const unavailable={state:'unavailable'};
@@ -1925,14 +1847,12 @@
     return {...control,author:member.author,bio:member.summary};
   }
   async function guidedFollow(cmd) {
-    if(!job.managed || cmd.agentic!==true || cmd.judgment!==true || !globalThis.CirclePublisher?.choose)
+    if(!job.managed || !globalThis.CirclePublisher?.choose)
       fail('Use the Circle agent to follow an X profile.');
     const target=handle(cmd.profile);
     for(let step=0;step<16;step++){
       ensure();
       const view=followView(cmd);
-      if(view.state==='restricted' && cmd.judgment!==true)fail('This X profile is protected, blocked or already has a pending request.');
-      if(view.state==='following' && cmd.judgment!==true)fail('Already following '+target+' on X.');
       const options=[];
       const controls=view.nodes||[view.node];
       for(const node of controls.filter(Boolean)){
@@ -1948,9 +1868,7 @@
       ensure();
       const current=()=>{
         const fresh=followView(cmd);
-        return cmd.judgment===true ? (fresh.nodes||[fresh.node]).find(node=>node===view.node || node===action.node) :
-          fresh.state==='follow' && fresh.node===view.node && fresh.marker===view.marker &&
-          fresh.label===view.label && fresh.author===view.author && fresh.bio===view.bio ? fresh.node : null;
+        return (fresh.nodes||[fresh.node]).find(node=>node===view.node || node===action.node);
       };
       if(action.action==='submit'){
         await submit(()=>{const node=action.node&&current();return enabled(node) ? node : null;});
@@ -1975,98 +1893,12 @@
     ensure();
     if (shown(document,dialog).length) fail('Another X window is open.');
     if(!post){
-      if(cmd.agentic!==true)fail('This reply needs the Circle publishing agent. Update Circle and reload Bridge.');
       const previous=new Set();
       await guidedReply(cmd,previous);
-      if(cmd.judgment===true)return {status:'submitted',reason:'Awaiting verification.'};
-      return await verifyPublication(cmd,previous,false);
+      return {status:'submitted',reason:'Awaiting the agent-owned delivery verification.'};
     }
-    const old = new Set();
-    if(cmd.judgment!==true)for (const node of timelinePosts(primary())) {
-      const item = readPost(node,cmd.body);
-      if (!item) continue;
-      old.add(item.url);
-      if (item.profile === cmd.account && item.text === cmd.body) fail('A matching X post is already visible.');
-    }
-    if(cmd.agentic===true){
-      await guidedPost(cmd,file,files,old);
-      if(cmd.judgment===true)return {status:'submitted',reason:'Awaiting verification.'};
-      return await verifyPublication(cmd,old,post);
-    }
-    const active = await until(() => one(shown(primary(),editorSelector).filter(el => !el.closest(article + ',' + dialog))));
-    if (!active) fail('X inline composer unavailable.');
-    if (editorValue(active)) fail('The X editor already contains a draft.');
-    job.log.intoView(active);
-    active.focus();
-    const box = await until(composer);
-    if (!box || box.editor !== active) fail('X preflight: The editor changed or is ambiguous.');
-    let {panel,editor} = box;
-    const problem = () => {
-      const latest = composer();
-      if (latest?.panel !== panel || latest.editor !== editor) return 'The X editor changed while checking the draft.';
-      if (shown(document,dialog).length) return 'Another X dialog is open.';
-      if (shown(panel,'[aria-busy="true"]').length) return 'The X composer is still busy.';
-      if (shown(panel,'[data-testid="tweetTextarea_1"]').length) return 'X already has a second draft in this thread.';
-      if (shown(panel,'[data-testid="quoteTweet"]').length) return 'X already has a quoted post in the composer.';
-      if (format!=='poll' && hasPoll(panel)) return 'X already has a poll in the composer.';
-      if (format!=='video' && hasMovie(panel)) return 'X already has a video in the composer.';
-      return audienceProblem(panel);
-    };
-    // Focus can expand the inline form and replace its wrapper. Rebind the
-    // wrapper only while the same empty editor is still in place. Freeze
-    // both references before entering content or requesting a click permit.
-    let reason='';
-    if (!await until(()=>{
-      const current=composer();
-      if (current?.editor===editor && !editorValue(editor)) panel=current.panel;
-      reason=problem();
-      return !reason;
-    },3500)) fail('X preflight: '+reason);
-    if (previews(panel).length||hasMovie(panel)||hasPoll(panel)||all(panel,'input[type="file"]').some(el=>el.files.length))
-      fail('Existing media in X draft.');
-    fill(editor,cmd.body);
-    job.log.tool('type');
-    let imageOK=()=>true;
-    if(format==='poll'){
-      if(files.length)fail('X polls cannot include attachments.');
-      imageOK=await configurePoll(panel,cmd);
-    }else if(format==='gallery')imageOK=await attachGallery(panel,files,cmd.publish.Assets);
-    else if(format==='video')imageOK=await attachMovie(panel,files);
-    else imageOK=await attach(panel,file,cmd.altText);
-    const validate = () => {
-      if (problem() || editorValue(editor) !== cmd.body || !imageOK()) return null;
-      const control = one(shown(panel,submitSelector));
-      if (!enabled(control) || !/^post$/i.test(label(control))) return null;
-      for (const n of timelinePosts(primary())) {
-        const item = readPost(n,cmd.body);
-        if (item?.profile === cmd.account && item.text === cmd.body) return null;
-      }
-      return control;
-    };
-    const submitButton = one(shown(panel,submitSelector));
-    if (submitButton && !visible(submitButton)) job.log.intoView(submitButton);
-    if (!await until(validate,format==='video'?18000:4000)) fail('The reviewed X submission is no longer ready.');
-    for (const a of toastLinks(cmd)) old.add(X.status(a.href));
-    await submit(validate);
-    return await verifyPublication(cmd,old,post);
-  }
-  async function verifyPublication(cmd,old,post) {
-    const url = await until(() => {
-      const status = newOwn(cmd,old);
-      if (status) return status;
-      // X may show only a View link. Inspect the resulting status itself and
-      // require the same author, body and attachment or parent after navigation.
-      if (!job.view && Date.now() - job.sentAt >= 800) {
-        const link = one(toastLinks(cmd).filter(a => !old.has(X.status(a.href))));
-        if (link) {
-          job.view = X.status(link.href);
-          click(link);
-        }
-      }
-      return null;
-    },10000);
-    if (!url) fail('X submission has no verified new status. Inspect X before acting again.');
-    return {status:'confirmed',url,receipt:post ? '' : cmd.url,reason:'Verified the new X status on the paired account.'};
+    await guidedPost(cmd,file,files,new Set());
+    return {status:'submitted',reason:'Awaiting the agent-owned delivery verification.'};
   }
   async function perform(cmd, media, managed, liveLog) {
     const started = Date.now();
@@ -2079,7 +1911,6 @@
         fail('X route does not match the request.');
       }
       if (cmd.type === 'read') return await read(cmd);
-      if (cmd.agentic!==true || cmd.judgment!==true) fail('Circle accepts only agentic publishing actions.');
       return await execute(cmd,media);
     } catch (e) {
       return {status:job.sent ? 'unknown' : cmd.type === 'read' ? readFailure() : 'error',

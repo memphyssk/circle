@@ -48,7 +48,6 @@
   }
   function privateView(cmd,h,openedMenu) {
     const { $,all,shown,visible,displayed,single,enabled,text,editorValue,PROFILE_LINK,B }=h;
-    const judgment=cmd.agentic===true&&cmd.judgment===true;
     const label=el=>el.getAttribute('aria-label')?.trim()||'';
     const name=cmd.author;
     if(!name || !cmd.profile || location.origin+location.pathname!==cmd.profile)return null;
@@ -63,7 +62,7 @@
     const actions=buttons(card).filter(el=>{
       if(el.closest(OUTSIDE+', '+MENU+', [role=menuitem]'))return false;
       const group=el.closest('li,[role=listitem],section,[role=region],[data-view-name="profile-card"]');
-      return judgment || !group || group===card || !card.contains(group) || !shown(group,PROFILE_LINK).some(a=>!correct(a));
+      return true;
     });
     const named=(el,words)=>!!(text(el)||label(el))&&[text(el),label(el)].filter(Boolean).every(s=>words.includes(s));
     const pick=(root,words)=>single(buttons(root).filter(el=>enabled(el)&&named(el,words)));
@@ -128,13 +127,10 @@
         return view;
       }
       const root=single(dialogs);
-      if(!root || !judgment && (pending || connected) || shown(root,RISK).length)return null;
+      if(!root || shown(root,RISK).length)return null;
       const links=shown(root,PROFILE_LINK);
       const context=shown(root,'h1,h2,h3,strong,p,.artdeco-modal__header,.artdeco-modal__content')
         .filter(el=>!el.closest('textarea,[contenteditable]')&&!$(el,'textarea,[contenteditable]')).map(text);
-      if(!judgment && (!links.some(el=>text(el)===name) && !context.some(s=>s===name || s.endsWith('invitation to '+name) ||
-          s.endsWith('invitation to '+name+'.') || s.includes('invitation to '+name+' by adding a note'))))return null;
-      if(!judgment && !context.some(s=>/\binvit(?:e|ation)\b/i.test(s))&&!/invitation/i.test(label(root)))return null;
       view.dialog=root;
       view.observedName=top.title||'';
       view.observedContext=context.slice(0,12);
@@ -170,10 +166,7 @@
       const combo=single(shown(chat,'[role="combobox"]'));
       const members=shown(chat,PROFILE_LINK);
       if(!chip || !chip.closest('.msg-connections-typeahead__added-recipients') || !visible(chip) ||
-        !combo || (combo.value || '').trim() ||
-        (!judgment && (label(chip)!=='Remove '+name || members.length<1 || members.some(el=>!correct(el)) ||
-        !members.some(el=>text(el)===name && visible(el)) ||
-        shown(chat,'[role="option"][aria-selected="true"], [aria-expanded="true"][role="combobox"]').length)))return null;
+        !combo || (combo.value || '').trim())return null;
       view.chat=chat;view.conversationOpen=true;view.activity=[];
       view.observedName=top.title||'';
       view.observedMembers=members.map(el=>({name:text(el),profile:B.profile(el.href)||''})).slice(0,8);
@@ -186,7 +179,7 @@
       input(field,form,['Send','Send message','Send message to '+name]);
       return view;
     }
-    const matching=judgment ? chats : chats.filter(chat=>shown(chat,HEADER).some(header=>shown(header,PROFILE_LINK).some(correct)));
+    const matching=chats;
     if(!matching.length){
       if(dialogs.length)return null;
       // A current top card uses a compose link. A second link under
@@ -216,8 +209,6 @@
     if(!header||!visible(header))return null;
     const members=shown(header,PROFILE_LINK);
     const title=$(header,'.msg-overlay-bubble-header__title,.msg-thread__title,h2,h3');
-    if(!judgment && (members.some(el=>!correct(el)) || !members.some(el=>text(el)===name) || title&&text(title)!==name ||
-       /\b(?:group chat|group conversation|inmail|participants|members|and \d+ others?)\b/i.test(text(header))))return null;
     const listSelector='.msg-s-message-list,[role="log"],[data-view-name="message-list"]';
     const list=single(shown(chat,listSelector).filter(el=>!el.parentElement.closest(listSelector)));
     if(!list)return null;
@@ -238,17 +229,12 @@
       const by=shown(row,'a.msg-s-message-group__profile-link,a.msg-s-event-listitem__profile-link,'+
         '[data-view-name="message-sender"] a[href*="/in/"],a[data-view-name="message-sender"]')
         .filter(a=>!a.closest(BODY+', [aria-hidden=true], [inert]'));
-      if(!by.length || !id || !Number.isFinite(Date.parse(when)) ||
-        !judgment && (row.matches('[data-status="failed"],[data-status="pending"]') ||
-        shown(row,'.msg-s-event-listitem__error,[aria-label*="retry" i]').length))continue;
-      const sent=/^(sent|delivered|read)$/i.test(row.dataset.status||'')||
-        shown(row,'[aria-label],.msg-s-event-listitem__status,.visually-hidden').some(el=>
-          !el.closest(BODY)&&/^(sent|delivered|read)$/i.test(label(el)||text(el)));
+      if(!by.length || !id || !Number.isFinite(Date.parse(when)))continue;
       const body=single(shown(row,BODY));
-      if(!body || !text(body) || !judgment && !sent || view.own.length>=8)continue;
+      if(!body || !text(body) || view.own.length>=8)continue;
       const links=shown(body,'a[href]').map(a=>a.href).filter(url=>/^https?:\/\//i.test(url));
       view.own.push({url:cmd.url,receipt:'',text:B.clip(text(body),3200),
-        detail:B.clip((judgment?'Visible LinkedIn message candidate':'Own sent LinkedIn message')+' · ID '+id+' · '+when+' · '+
+        detail:B.clip('Visible LinkedIn message candidate'+' · ID '+id+' · '+when+' · '+
           (by.map(a=>B.profile(a.href)||text(a)).join(', ')||'Unknown sender')+' '+links.join(' '),900)});
     }
     const form=single(shown(chat,COMPOSER));
@@ -324,7 +310,7 @@
   }
   function evidence(cmd,h) {
     const result={candidates:privateView(cmd,h)?.own||[],links:[]};
-    if(cmd.kind==='message' && !result.candidates.length && !(cmd.agentic===true&&cmd.judgment===true)) {
+    if(cmd.kind==='message' && !result.candidates.length) {
       result.candidates=overlayReceipt(cmd,h);
     }
     return result;
@@ -430,190 +416,13 @@
     const plain = cmd.kind === 'connect';
     const invite = cmd.kind === 'invitation' || plain;
     if (cmd.type !== 'execute' || (!invite && cmd.kind !== 'message') ||
-        plain && (cmd.agentic!==true || cmd.judgment!==true) ||
         !cmd.profile || !cmd.url || !cmd.author || !cmd.body?.trim() ||
         cmd.body.length > (invite ? 200 : 3000) ||
         !Number.isSafeInteger(cmd.approved) || cmd.approved <= 0 || cmd.approved > Date.now()) {
       fail('Check the approved profile, text and approval time.');
     }
-    if(cmd.agentic===true && cmd.judgment===true){
-      await until(()=>h.memberHeader(cmd.profile),3500);
-      return guided(cmd,h);
-    }
-    const name = cmd.author;
-    const label = el => el.getAttribute('aria-label')?.trim() || '';
-    const exact = (el, words) => [text(el), label(el)].filter(Boolean).every(x => words.includes(x))
-      && !!(text(el) || label(el));
-    const openDialogs = () => shown(document, DIALOG);
-    const profile = () => {
-      if (location.origin + location.pathname !== cmd.profile) return null;
-      const heading = single(shown(document, 'main h1').filter(visible));
-      if (!heading || text(heading) !== name) return null;
-      const card = heading.closest('.pv-top-card, section, [data-view-name="profile-top-card"]');
-      if (!card || !card.closest('main')) return null;
-      const anchor = heading.closest('a[href*="/in/"]') || $(heading,PROFILE_LINK);
-      return !anchor || B.profile(anchor.href) === cmd.profile ? card : null;
-    };
-    const card = await until(profile, 3500);
-    if (!card || openDialogs().length) fail('Cannot verify a single unobstructed member profile.');
-    const cardOK = () => profile() === card && !shown(card,RISK).length;
-    const actions = () => shown(card,'button').filter(el => visible(el) &&
-      !el.closest('aside, [role="menu"], [role="dialog"], article'));
-    const ownLink = link => B.profile(link.href) === cmd.profile;
-    const sameText = field => editorValue(field).replace(/\r\n?/g,'\n') === cmd.body;
-    const confirmed = reason => ({status:'confirmed', reason, url:cmd.url});
-
-    if (invite) {
-      const pending = () => actions().some(el => [label(el),text(el)].some(x =>
-        /^(pending|invitation (?:sent|pending)|withdraw invitation)\b/i.test(x)));
-      const connected = () => actions().some(el => [label(el),text(el)].some(x =>
-        /^(connected|remove connection|accept|ignore|respond to invitation)\b/i.test(x))) ||
-        shown(card,'.dist-value, .distance-badge, .pv-top-card--list-bullet .visually-hidden, [aria-label*="degree connection" i]')
-          .some(el => /\b1st(?:\b|$)/i.test(text(el) + ' ' + label(el)));
-      const eligible = () => cardOK() && !pending() && !connected();
-      if (!eligible()) fail('This person may already be connected or have a pending invitation.');
-      // A generic Connect button can send immediately. Only open an explicit
-      // dialog control naming this exact member. Never click a direct invite.
-      const opener = single(actions().filter(el => enabled(el) &&
-        (el.getAttribute('aria-haspopup') === 'dialog' ||
-          (el.getAttribute('aria-controls') && document.getElementById(el.getAttribute('aria-controls'))?.matches(DIALOG))) &&
-        (label(el) === 'Invite ' + name + ' to connect' || label(el) === 'Connect with ' + name) &&
-        (!text(el) || text(el) === 'Connect') && !el.form));
-      if (!opener) fail('No verified invitation dialog control. No invitation sent.');
-      click(opener);
-      const dialog = () => {
-        const root = single(openDialogs());
-        if (!root || !eligible() || shown(root,RISK).length) return null;
-        const links = shown(root, PROFILE_LINK);
-        if (links.some(a => !ownLink(a))) return null;
-        // The note itself is never used to establish the recipient.
-        const context = shown(root,'h1,h2,h3,strong,p,.artdeco-modal__header,.artdeco-modal__content')
-          .filter(el => !el.closest('textarea, [contenteditable]') && !$(el,'textarea, [contenteditable]'))
-          .map(text);
-        const named = context.some(line => line === name || line.endsWith('invitation to ' + name) ||
-          line.endsWith('invitation to ' + name + '.') || line.includes('invitation to ' + name + ' by adding a note'));
-        if (!named && !links.some(a => text(a) === name)) return null;
-        if (!context.some(t => /\binvit(?:e|ation)\b/i.test(t)) && !/invitation/i.test(label(root))) return null;
-        return root;
-      };
-      const first = await until(() => single(openDialogs()),3500);
-      if (!first || dialog() !== first) fail('Cannot confirm the recipient in the invitation dialog.');
-      if (!shown(first,'textarea').length) {
-        const add = single(shown(first,'button').filter(el =>
-          enabled(el) && exact(el,['Add a note','Personalize invite']) && (!el.form || el.type === 'button')));
-        if (!add) fail('Personalized notes unavailable. No invitation sent.');
-        click(add);
-      }
-      const field = await until(() => single(shown(dialog(),
-        'textarea[name="message"], textarea#custom-message, textarea[aria-label*="note" i]')),3500);
-      const root = dialog();
-      if (!root || !field || !root.contains(field) || (field.maxLength >= 0 && cmd.body.length > field.maxLength))
-        fail('The full approved invitation note does not fit in this dialog.');
-      fill(field,cmd.body);
-      const validate = () => {
-        if (dialog() !== root || single(shown(root,'textarea')) !== field ||
-            !enabled(field) || !sameText(field) || field.validity?.valid === false ||
-            (field.maxLength >= 0 && cmd.body.length > field.maxLength)) return null;
-        return single(shown(root,'button').filter(el => enabled(el) &&
-          exact(el,['Send', 'Send invitation', 'Send with note', 'Send invitation with note'])));
-      };
-      if (!await until(validate, 1800)) fail('Invitation or note changed. No invitation sent.');
-      await submit(validate);
-      const receipt = await until(() => cardOK() && !openDialogs().length && pending() && !connected(), 7000);
-      if (!receipt) fail('Invitation submitted without a verified pending state. Check this profile.');
-      return confirmed('The approved note was present at submission. The profile now shows a pending invitation.');
-    }
-
-    // Opening a message may mark it as read. This happens only for this
-    // already-approved action. Never reuse a pre-existing composer.
-    const conversations = () => shown(document, CHAT).filter(el => !el.parentElement.closest(CHAT));
-    const existing = new Set(conversations());
-    const open = single(actions().filter(el => enabled(el) && !el.form &&
-      (label(el) === 'Message ' + name || label(el) === 'Send a message to ' + name) &&
-      (!text(el) || text(el) === 'Message')));
-    if (!open || !cardOK()) fail('No verified Message control on the approved profile.');
-    click(open);
-    const current = () => single(conversations().filter(el => !existing.has(el)));
-    const chat = await until(current, 4000);
-    if (!chat) fail('Expected one new conversation for the approved contact.');
-    const sameRecipient = () => {
-      if (!cardOK() || current() !== chat || chat.matches(GROUP + ',' + RISK + ',' + UNREAD) ||
-          shown(chat,GROUP + ',' + RISK + ',' + UNREAD).length ||
-          openDialogs().some(el => !el.contains(chat) && el !== chat)) return false;
-      const header = single(shown(chat,HEADER));
-      if (!header || !visible(header)) return false;
-      const links = shown(header, PROFILE_LINK);
-      if (!links.length || links.some(a => !ownLink(a)) || !links.some(a => text(a) === name)) return false;
-      const title = $(header, '.msg-overlay-bubble-header__title, .msg-thread__title, h2, h3');
-      if (title && text(title) !== name) return false;
-      if (/\b(?:group chat|group conversation|inmail|participants|members|and \d+ others?)\b/i.test(text(header))) return false;
-      return !shown(chat,'.msg-compose__recipients, .msg-form__recipients, [data-participant-id]').length;
-    };
-    const listSelector = '.msg-s-message-list, [role="log"], [data-view-name="message-list"]';
-    const activeList = () => single(shown(chat,listSelector).filter(el => !el.parentElement.closest(listSelector)));
-    const list = await until(activeList, 3500);
-    if (!list || !sameRecipient()) fail('Cannot verify a one-to-one conversation with the approved member.');
-    const entries = () => shown(list, EVENT).filter(el => !el.parentElement.closest(EVENT));
-    const key = el => {
-      const entry = el.matches('[data-event-urn], [data-message-id]') ? el : $(el,'[data-event-urn], [data-message-id]');
-      return entry?.dataset.eventUrn || entry?.dataset.messageId || '';
-    };
-    const body = el => text(single(shown(el,BODY)));
-    const at = el => {
-      const value = $(el,'time[datetime]')?.dateTime || '';
-      return /^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d\d:\d\d)$/.test(value) ? Date.parse(value) : NaN;
-    };
-    const personal = () => activeList() === list && !list.matches(RISK + ',' + UNREAD) &&
-      !shown(list,PROFILE_LINK).some(a => !a.closest(BODY) && !ownLink(a) && B.profile(a.href) !== cmd.account);
-    const prior = entries();
-    const snapshot = prior.map(el => [key(el),body(el),at(el)]);
-    if (!personal() || new Set(snapshot.map(row => row[0])).size !== prior.length ||
-      prior.some((el,i) => !snapshot[i][0] || !snapshot[i][1] || !Number.isFinite(snapshot[i][2]) ||
-      snapshot[i][2] > cmd.approved || snapshot[i][1] === cmd.body) ||
-      (prior.length === 0 && (text(list) || $(list,EVENT)))) {
-      fail('Conversation contains a duplicate, newer message or unverifiable history. Review it first.');
-    }
-    const unchanged = () => {
-      const now = entries();
-      return sameRecipient() && personal() && prior.length === now.length &&
-        now.every((el,i) => el === prior[i] && key(el) === snapshot[i][0] &&
-          body(el) === snapshot[i][1] && at(el) === snapshot[i][2]) &&
-        (now.length || (!text(list) && !$(list,EVENT)));
-    };
-    // A just-mounted empty conversation can still be waiting for history.
-    // A change during this interval invalidates the initial snapshot.
-    await delay(400);
-    ensure();
-    const form = single(shown(chat,COMPOSER));
-    const field = single(shown(form,INPUT));
-    const plainTextOnly = () => !shown(form,
-      '.msg-form__attachment, .msg-form__attachment-preview, .msg-form__preview, [data-mention-id], [data-attachment-id], [contenteditable] img, [contenteditable] a, [contenteditable] [contenteditable=false]').length &&
-      !all(form,'input[type=file]').some(el => el.files?.length);
-    if (!field || !unchanged() || !plainTextOnly()) fail('The conversation or message composer needs review.');
-    fill(field,cmd.body);
-    const validate = () => {
-      if (!unchanged() || single(shown(chat,COMPOSER)) !== form || single(shown(form,INPUT)) !== field ||
-          !enabled(field) || !sameText(field) || !plainTextOnly()) return null;
-      return single(shown(form,'button.msg-form__send-button, button[type="submit"]').filter(el =>
-        enabled(el) && exact(el,['Send', 'Send message', 'Send message to ' + name])));
-    };
-    if (!await until(validate, 1700)) fail('Message, profile or thread changed before submission.');
-    await submit(validate);
-    const sent = await until(() => {
-      if (!sameRecipient() || !personal()) return null;
-      const fresh = entries().filter(el => !prior.includes(el) && key(el) && !snapshot.some(row => row[0] === key(el)));
-      const item = single(fresh.filter(el => body(el) === cmd.body));
-      if (!item || !visible(item) || item.matches('[data-status="failed"],[data-status="pending"]') ||
-          shown(item,'[aria-busy=true], .msg-s-event-listitem__error, [aria-label*="retry" i]').length) return null;
-      const authors = shown(item,'.msg-s-message-group__profile-link, .msg-s-event-listitem__profile-link, a[href*="/in/"]')
-        .filter(a => !a.closest(BODY));
-      if (!authors.length || authors.some(a => B.profile(a.href) !== cmd.account)) return null;
-      return /^(sent|delivered|read)$/i.test(item.dataset.status || '') ||
-        shown(item, '[aria-label], .msg-s-event-listitem__status, .visually-hidden')
-          .some(el => !el.closest(BODY) && /^(sent|delivered|read)$/i.test(label(el) || text(el)));
-    }, 7500);
-    if (!sent) fail('Message submitted without verified sender, message ID, text and sent status. Check the thread.');
-    return confirmed('Verified the sender, recipient and a new sent message with the approved text.');
+    await until(()=>h.memberHeader(cmd.profile),3500);
+    return guided(cmd,h);
   }
   globalThis.CircleOutreach = Object.freeze({run,evidence});
 })();

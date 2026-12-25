@@ -91,7 +91,7 @@ globalThis.CircleReadPath = function CircleReadPath(path) {
   const allowed=new Set(['connect','open','focus','inspect','type','deduplicate','attach','submit','scroll','close','wait']);
   function fail(reason){throw Error(reason);}
   async function choose(cmd,summary,options,evidence,problem=''){
-    if(cmd?.agentic!==true || !['post','comment','reply','reaction','message','invitation','connect','follow'].includes(cmd.kind) || cmd.type!=='execute' ||
+    if(!['post','comment','reply','reaction','message','invitation','connect','follow'].includes(cmd.kind) || cmd.type!=='execute' ||
        !Array.isArray(options) || !options.length || options.length>24) fail('No eligible publishing controls.');
     const state=jobs.get(cmd)||{history:[]};
     jobs.set(cmd,state);
@@ -100,13 +100,11 @@ globalThis.CircleReadPath = function CircleReadPath(path) {
     const page={site:cmd.account.startsWith('https://x.com/')?'x':'linkedin',format:cmd.kind==='post'?(cmd.publish?.Kind||'image'):(cmd.thread===true?'thread':cmd.kind),
       step:state.history.length+1,history:[...state.history],summary:clean(summary,1800),
       options:options.map(({action,label},i)=>({id:i+1,action,label:clean(label,240)}))};
-    if(cmd.judgment===true){
-      if(typeof evidence!=='string' || Array.from(evidence).length>22000 || !evidence.startsWith('{'))
-        fail('Missing publishing observation.');
-      const data=JSON.parse(evidence);
-      if(!Object.hasOwn(data,'draft') || !Array.isArray(data.own))fail('Incomplete publishing observation.');
-      page.evidence=evidence;
-    }
+    if(typeof evidence!=='string' || Array.from(evidence).length>22000 || !evidence.startsWith('{'))
+      fail('Missing publishing observation.');
+    const data=JSON.parse(evidence);
+    if(!Object.hasOwn(data,'draft') || !Array.isArray(data.own))fail('Incomplete publishing observation.');
+    page.evidence=evidence;
     if(!page.summary || page.options.some(o=>!o.label || !allowed.has(o.action))) fail('Invalid publishing controls.');
     state.pending=true;
     let timer,reply;
@@ -276,24 +274,12 @@ globalThis.CircleReadPath = function CircleReadPath(path) {
     return after!==undefined && (!before || /[\s([“‘]$/u.test(before)) &&
       (!after || /^[\s,.:;!?—–\])”]/u.test(after));
   }
-  function validReferral(cmd, canonical, now) {
-    const r=cmd.referral;
-    return !!r && typeof r==='object' && !Array.isArray(r) && Object.keys(r).length===2 &&
-      cmd.type==='execute' && cmd.agentic===true && cmd.judgment===true &&
-      Number.isSafeInteger(cmd.approved) && cmd.approved>0 && cmd.approved<=now+1000 && cmd.approved<cmd.deadline &&
-      !['thread','mentionURL','mentionName','mentions','imageSHA256','publish','altText'].some(k=>k in cmd) &&
-      (cmd.kind==='reply' || !('commentURL' in cmd)) &&
-      cmd.author!==cmd.account && !!cmd.profile && canonical(cmd.profile)===cmd.profile && cmd.profile!==cmd.account &&
-      !!r.profile && canonical(r.profile)===r.profile && r.profile!==cmd.account && r.profile!==cmd.profile &&
-      isText(r.name,160) && r.name===r.name.trim() && !/[@＠\x00-\x1f\x7f]|https?:\/\/|www\./iu.test(r.name) &&
-      referralMatches(cmd,cmd.body);
-  }
   // Agentic commands carry the sealed approval as an agent brief. The
   // protocol keeps only transport shape, bounded text and same-site routing.
   // Account, exact wording, recipient, audience, media meaning and receipt
   // consistency are decided from the live observation by the agent.
-  function agenticExecute(cmd, installation, now) {
-    if (!cmd || cmd.type!=='execute' || cmd.agentic!==true ||
+  function executeCommand(cmd, installation, now) {
+    if (!cmd || cmd.type!=='execute' ||
         !['post','comment','reply','reaction','message','invitation','connect'].includes(cmd.kind) ||
         !isID(cmd.id) || !installation || cmd.installation!==installation ||
         !route(cmd) || !Number.isSafeInteger(cmd.deadline) || cmd.deadline<=now ||
@@ -308,69 +294,19 @@ globalThis.CircleReadPath = function CircleReadPath(path) {
       isText(cmd.profile||'',2000) && isText(cmd.targetText||'',5000);
   }
   function validate(cmd, installation, now = Date.now()) {
-    if (cmd?.type==='execute') {
-      if (cmd.agentic!==true || cmd.judgment!==true) return false;
-      return agenticExecute(cmd,installation,now);
-    }
-    if (cmd?.referral!==undefined && (!['comment','reply'].includes(cmd.kind) || !validReferral(cmd,profile,now))) return false;
+    if (cmd?.type==='execute') return executeCommand(cmd,installation,now);
     if (cmd?.source==='engagement' && !engagementRead(cmd)) return false;
     if (cmd?.retry!==undefined) return false;
-    if (cmd?.agentic && ['message','invitation','reaction'].includes(cmd.kind) && cmd.judgment!==true)return false;
-    if (cmd?.agentic!==undefined && (cmd.agentic!==true || cmd.type!=='execute' || !['post','comment','reply','reaction','message','invitation','connect'].includes(cmd.kind))) return false;
     if (cmd?.feed !== undefined) {
       const f=cmd.feed;
       if (cmd.type!=='read' || cmd.source!=='feed' || !f || typeof f.deep!=='boolean' ||
           !CircleBridge.resumeOK(f) || !['home','relevant','recent'].includes(f.lane) || !Array.isArray(f.known) || f.known.length>4000 ||
           !f.known.every(raw=>typeof raw==='string' && raw.length<=128 && activity(raw)===raw)) return false;
     }
-    if(cmd?.publish !== undefined && !globalThis.CircleFiles.check(cmd,false,now)) return false;
-    if (!cmd || cmd.thread !== undefined || !isID(cmd.id) || !installation || cmd.installation !== installation ||
-        !route(cmd) || !Number.isSafeInteger(cmd.deadline) || cmd.deadline <= now) return false;
-    if (cmd.type === 'read') {
-      if(cmd.source==='owner' && (cmd.limit!==1 || cmd.kind || cmd.body ||
-          cmd.imageSHA256 || cmd.profile && cmd.profile!==cmd.account))return false;
-      return Number.isSafeInteger(cmd.limit) && cmd.limit > 0 &&
-        Number.isSafeInteger(cmd.since) && cmd.since >= 0 && cmd.since <= now;
-    }
-    const limits = {connect:7, invitation:200, message:3000, reply:1250, reaction:16};
-    if (Object.hasOwn(limits,cmd.kind)) {
-      if (!isText(cmd.author,240) || cmd.author !== cmd.author.trim() ||
-          !cmd.profile || cmd.profile === cmd.account || profile(cmd.profile) !== cmd.profile ||
-          !isText(cmd.body,limits[cmd.kind]) || cmd.body !== cmd.body.trim() ||
-          cmd.mentionURL || cmd.mentionName || cmd.mentions?.length || cmd.imageSHA256) return false;
-      if (cmd.approved != null && (!Number.isSafeInteger(cmd.approved) || cmd.approved <= 0 ||
-          cmd.approved > now+1000 || cmd.approved >= cmd.deadline)) return false;
-      if (cmd.kind === 'connect') return cmd.agentic===true && cmd.judgment===true &&
-        cmd.body==='Connect' && !cmd.targetText && !cmd.publish && !cmd.altText && !cmd.commentURL &&
-        Number.isSafeInteger(cmd.approved) && cmd.profile===cmd.url;
-      if (cmd.kind === 'message' || cmd.kind === 'invitation') return Number.isSafeInteger(cmd.approved) && cmd.profile === cmd.url;
-      if (!isText(cmd.targetText,5000)) return false;
-      if (cmd.kind === 'reaction') return ['Like','Celebrate','Support','Love','Insightful','Funny'].includes(cmd.body);
-      return commentTarget(cmd.commentURL, cmd.url) && (!!cmd.referral || !/[@＠]/u.test(cmd.body));
-    }
-    if (!isText(cmd.body, cmd.kind === 'post' ? 3000 : 1250) ||
-        cmd.body !== cmd.body.trim() || cmd.mentions?.length) return false;
-    if (cmd.mentionURL || cmd.mentionName) {
-      // On the author link comment these fields describe the published parent.
-      const ownerPost = cmd.kind === 'post' ? cmd.body : cmd.targetText;
-      const name = cmd.mentionName;
-      if ((cmd.kind === 'comment' && cmd.author !== cmd.account) ||
-          !isText(name,160) || name !== name.trim() || /[@\n]/.test(name) ||
-          !cmd.mentionURL || profile(cmd.mentionURL) !== cmd.mentionURL ||
-          cmd.mentionURL === cmd.account || !isText(ownerPost,3000) ||
-          ownerPost.split('@').length !== 2 || !ownerPost.includes('@'+name) ||
-          // The approved @ token must be unique. The person's display name
-          // may also appear as ordinary prose elsewhere in the post.
-          ownerPost.split('@'+name).length !== 2) return false;
-      const [before,after] = ownerPost.split('@'+name);
-      if ((before && !/\s$/.test(before)) || /^[\p{L}\p{N}_]/u.test(after)) return false;
-    } else if (cmd.kind === 'post' && cmd.body.includes('@')) return false;
-    if (cmd.kind === 'comment') return isText(cmd.targetText, 5000) && isText(cmd.author, 240)
-      && (!!cmd.referral || !/[@＠]/u.test(cmd.body));
-    return cmd.kind === 'post' && isText(cmd.altText, 300) &&
-      !/https?:\/\/|www\./i.test(cmd.body + '\n' + cmd.altText) &&
-      /^[a-f0-9]{64}$/.test(cmd.imageSHA256) &&
-      (!cmd.audience || ['public', 'Public', 'Anyone'].includes(cmd.audience));
+    if (!cmd || !isID(cmd.id) || !installation || cmd.installation!==installation ||
+        !route(cmd) || !Number.isSafeInteger(cmd.deadline) || cmd.deadline<=now || cmd.type!=='read') return false;
+    if(cmd.source==='owner' && (cmd.limit!==1 || cmd.kind || cmd.body || cmd.imageSHA256 || cmd.profile && cmd.profile!==cmd.account))return false;
+    return Number.isSafeInteger(cmd.limit) && cmd.limit>0 && Number.isSafeInteger(cmd.since) && cmd.since>=0 && cmd.since<=now;
   }
 
   const kinds = new Set(['post', 'own', 'profile', 'notification', 'comment', 'reshare']);
@@ -398,7 +334,7 @@ globalThis.CircleReadPath = function CircleReadPath(path) {
       (item.date === '' || (typeof item.date === 'string' && Number.isFinite(Date.parse(item.date))));
   }
   globalThis.CircleBridge = Object.freeze({ ...CircleBridge, isID, validate, route, ownerRoute, itemOK, commentTarget,
-    engagementRoute, engagementRead, engagementItem, referralMatches, validReferral });
+    engagementRoute, engagementRead, engagementItem, referralMatches });
 })();
 
 // X commands have a separate origin, account namespace, targets and evidence.
@@ -485,50 +421,27 @@ globalThis.CircleReadPath = function CircleReadPath(path) {
   }
   function validate(cmd, installation, now = Date.now()) {
     if (cmd?.type==='execute') {
-      if (cmd.agentic!==true || cmd.judgment!==true) return false;
-      if (!cmd || !isID(cmd.id) || !installation || cmd.installation!==installation ||
-          !route(cmd) || !Number.isSafeInteger(cmd.deadline) || cmd.deadline<=now ||
-          !Number.isSafeInteger(cmd.approved) || cmd.approved<=0 || cmd.approved>now+1000 ||
-          cmd.approved>=cmd.deadline || !['post','comment','follow'].includes(cmd.kind)) return false;
-      if (cmd.kind==='post') return isText(cmd.body,3000) && isText(cmd.altText||'',300);
+      if (!cmd || !isID(cmd.id) || !installation || cmd.installation!==installation || !route(cmd) ||
+          !Number.isSafeInteger(cmd.deadline) || cmd.deadline<=now || !Number.isSafeInteger(cmd.approved) ||
+          cmd.approved<=0 || cmd.approved>now+1000 || cmd.approved>=cmd.deadline ||
+          !['post','comment','follow'].includes(cmd.kind)) return false;
       return isText(cmd.body||'',3000) && isText(cmd.author||'',240) &&
         isText(cmd.profile||'',2000) && isText(cmd.targetText||'',5000);
     }
-    if (cmd?.referral!==undefined && (cmd.kind!=='comment' || !CircleBridge.validReferral(cmd,profile,now) ||
-        cmd.referral.profile!==origin+'/'+cmd.referral.name)) return false;
     if (cmd?.source==='engagement' && !CircleBridge.engagementRead(cmd)) return false;
-    if (cmd?.retry!==undefined && (cmd.retry!==true || cmd.agentic!==true || cmd.kind!=='comment')) return false;
-    if (cmd?.agentic!==undefined && (cmd.agentic!==true || cmd.type!=='execute' || !['post','comment','follow'].includes(cmd.kind))) return false;
+    if (cmd?.retry!==undefined && (cmd.retry!==true || cmd.kind!=='comment')) return false;
     if (cmd?.feed !== undefined) {
       const f=cmd.feed;
       if (cmd.type!=='read' || cmd.source!=='feed' || !f || typeof f.deep!=='boolean' ||
           !CircleBridge.resumeOK(f) || !['home','following','forYou'].includes(f.lane) || !Array.isArray(f.known) || f.known.length>4000 ||
           !f.known.every(raw=>typeof raw==='string' && raw.length<=128 && status(raw)===raw)) return false;
     }
-    if(cmd?.publish !== undefined && !globalThis.CircleFiles.check(cmd,true,now)) return false;
-    if (!cmd || (cmd.thread !== undefined && (cmd.type !== "execute" || cmd.kind !== "comment")) || !isID(cmd.id) || !installation || cmd.installation !== installation ||
-        !route(cmd) || !Number.isSafeInteger(cmd.deadline) || cmd.deadline <= now) return false;
-    if (cmd.type === 'read') {
-      return !cmd.kind && Number.isSafeInteger(cmd.limit) && cmd.limit > 0 && cmd.limit <= 500 &&
-        Number.isSafeInteger(cmd.since) && cmd.since >= 0 && cmd.since <= now;
-    }
-    if (!Number.isSafeInteger(cmd.approved) || cmd.approved <= 0 || cmd.approved > now+1000 ||
-        cmd.approved >= cmd.deadline || cmd.mentionURL || cmd.mentionName || cmd.mentions?.length) return false;
-    if (cmd.kind === 'post') {
-      return cmd.audience === 'default' && plain(cmd.body) && isText(cmd.altText, 300) &&
-        typeof cmd.imageSHA256 === 'string' && /^[a-f0-9]{64}$/.test(cmd.imageSHA256);
-    }
-    if (cmd.kind==='follow') return cmd.agentic===true && cmd.judgment===true && cmd.body==='Follow' &&
-      isText(cmd.author,240) && cmd.author===cmd.author.trim() && !cmd.targetText &&
-      !cmd.publish && !cmd.imageSHA256 && !cmd.altText && !cmd.commentURL;
-    if (cmd.imageSHA256 || cmd.altText || !isText(cmd.author,240) || !isText(cmd.targetText,5000)) return false;
-    if (cmd.thread !== undefined) return cmd.kind==="comment" && cmd.thread === true && cmd.profile === cmd.account && cmd.author === cmd.account && plain(cmd.body);
-    if (cmd.profile === cmd.account && cmd.author === cmd.account) return link(cmd.body);
-    // Keep the entire approved handle in the character budget. Only the
-    // validated @ is exempt from the ordinary plain-text rule.
-    return cmd.profile !== cmd.account && cmd.author !== cmd.account &&
-      plain(cmd.referral ? cmd.body.replace('@','A') : cmd.body);
+    if (!cmd || !isID(cmd.id) || !installation || cmd.installation!==installation || !route(cmd) ||
+        !Number.isSafeInteger(cmd.deadline) || cmd.deadline<=now || cmd.type!=='read') return false;
+    return !cmd.kind && Number.isSafeInteger(cmd.limit) && cmd.limit>0 && cmd.limit<=500 &&
+      Number.isSafeInteger(cmd.since) && cmd.since>=0 && cmd.since<=now;
   }
+
   const kinds = new Set(['post','own','notification','profile','following','follower']);
   const sourceKinds = new Map([
     ['feed',['post','own']], ['notifications',['notification','post','own']],

@@ -523,12 +523,18 @@ const PageAgent = (() => {
       requestError(result==='stop'?'Browser navigation stopped. Check sign-in or account verification.':
         'The navigation agent did not reach the requested page.');
     }
-    const current=await chrome.tabs.get(job.tabId);
+    // A feed-view click can commit its SPA route a fraction after the agent
+    // receives the accepted action. Give Chrome a short settle window before
+    // classifying that transition as a route failure.
+    let current=await chrome.tabs.get(job.tabId);
+    for (let attempt=0; attempt<8 && (current.status!=='complete' || current.pendingUrl); attempt++) {
+      await sleep(250);
+      current=await chrome.tabs.get(job.tabId);
+    }
     if (current.status!=='complete' || current.pendingUrl || !matchesTab(job,current.url)) {
-      if (job.feed) failFeed('route');
+      if (job.feed) failFeed('route','Observed '+String(current.url||'')+' after the agent chose the feed action.');
       requestError('The page changed after the navigation decision.');
     }
   }
-  return {receive,reset,read,progress,discover,linkedProfile,feedFrame,enabled:()=>enabled,busy:site=>site===exploring,
-    paired:site=>!!expected[site],matchesPair:(site,account)=>!expected[site] || expected[site]===account};
+  return {receive,reset,read,progress,discover,linkedProfile,feedFrame,enabled:()=>enabled,busy:site=>site===exploring};
 })();

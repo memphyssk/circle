@@ -112,15 +112,15 @@ func (c Card) approvedMediaText() string {
 }
 
 func approvedPublishBrief(c Card, cmd Object, _ bool) (string, editor.PublishBrief, bool) {
-	return agenticPublishBrief(c, cmd)
+	return publishBrief(c, cmd)
 }
 
-// agenticPublishBrief deliberately carries the task envelope without making
+// publishBrief deliberately carries the task envelope without making
 // browser-side decisions about identity, target, wording, audience, or prior
 // delivery. The connected publishing agent makes those decisions from the
 // current page observation. This function only keeps the native packet
 // bounded and names the service that should receive it.
-func agenticPublishBrief(c Card, cmd Object) (string, editor.PublishBrief, bool) {
+func publishBrief(c Card, cmd Object) (string, editor.PublishBrief, bool) {
 	var invalid editor.PublishBrief
 	if cmd["type"] != "execute" || (c.Network != "" && c.Network != "x") {
 		return "", invalid, false

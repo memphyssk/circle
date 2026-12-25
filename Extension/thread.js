@@ -15,17 +15,13 @@
   // Distinguish the viewer's pressed state from available picker options,
   // reactions in comments and reaction counts for other people.
   function reactionSurface(cmd,h) {
-    const {shown,visible,single,text,authorInfo,postLink,postBody,postText,reshare,outer,POST,COMMENT,B}=h;
-    const agentic=cmd.agentic===true && cmd.judgment===true;
+    const {shown,visible,single,text,authorInfo,postLink,postBody,postText,outer,POST,COMMENT,B}=h;
     const root=single(outer(document,POST).filter(el=>postLink(el)===cmd.url));
-    if(!root || root.closest('[aria-busy="true"]') || !agentic && reshare(root))return null;
+    if(!root || root.closest('[aria-busy="true"]'))return null;
     const actor=authorInfo(root),body=postBody(root);
-    if(!body || body.closest(POST)!==root || body.closest(COMMENT) || !agentic && actor.profile!==cmd.profile)return null;
+    if(!body || body.closest(POST)!==root || body.closest(COMMENT))return null;
     const controls=css=>shown(root,css).filter(el=>el.closest(POST)===root &&
       !el.closest(COMMENT+',a[href],[hidden],[aria-hidden="true"],[inert],[aria-busy="true"]') && !body.contains(el));
-    const authors=shown(root,postActor).filter(el=>el.closest(POST)===root && !el.closest(COMMENT));
-    if(!agentic && (!authors.length || authors.some(a=>B.profile(a.href)!==cmd.profile) ||
-       shown(root,'[aria-label*="as a page" i],.feed-shared-actor-switcher a[href*="/company/"]').some(el=>!el.closest(COMMENT))))return null;
     const base=single(controls(trigger).filter(el=>!el.closest(picker)));
     if(!base)return null;
     const labels=el=>[text(el),el.getAttribute('aria-label'),el.title].map(s=>s?.trim()).filter(Boolean);
@@ -34,18 +30,14 @@
       .some(el=>el!==base && el.closest(picker));
     const neutral=!activeOption && pressed==='false' && values.length>0 &&
       values.every(s=>/^(?:Like|React Like|Reaction button state: no reaction|React to post)$/i.test(s));
-    const selected=pressed==='true' && values.length && (agentic ?
-      values.find(s=>!/^(?:Reaction button state: |Remove |Undo )?Like(?: reaction)?$/i.test(s)) || values[0] :
-      names.find(n=>{
-        const active=new RegExp('^(?:(?:Reaction button state: |Remove |Undo )?'+n+'(?: reaction)?)$','i');
-        return values.every(s=>active.test(s));
-      }));
+    const selected=pressed==='true' && values.length &&
+      (values.find(s=>!/^(?:Reaction button state: |Remove |Undo )?Like(?: reaction)?$/i.test(s)) || values[0]);
     const own=selected && visible(base)?[{url:cmd.url,receipt:'',text:selected,
       detail:'Selected on the approved LinkedIn post. '+B.clip(values.join(' · '),200)}]:[];
     return {root,controls,base,labels,values,neutral,own,parent:B.clip(postText(root),1600)};
   }
   function deliveryEvidence(cmd,h) {
-    const valid=cmd?.agentic===true && cmd.judgment===true && cmd.kind==='reaction' && cmd.type==='execute' &&
+    const valid=cmd?.kind==='reaction' && cmd.type==='execute' &&
       h.B.activity(location.href)===cmd.url;
     return {candidates:valid?reactionSurface(cmd,h)?.own||[]:[],links:[]};
   }
@@ -121,17 +113,15 @@
   }
 
   async function run(cmd, h) {
-    const judge=cmd.kind==='reply' && cmd.agentic===true && cmd.judgment===true;
     const { $, all, shown, visible, single, enabled, text, norm, fail, ensure, until, delay,
-      authorInfo, commentLink, commentBody, postLink, postBody, postText, reshare, outer,
+      authorInfo, commentLink, commentBody, postLink, postBody, postText, outer,
       fill, editorValue, button, click, submit, POST, COMMENT, B } = h;
     ensure();
-    const agentic=cmd.agentic===true&&cmd.judgment===true;
     if (cmd.type !== 'execute' || B.activity(cmd.url) !== cmd.url ||
-        !cmd.profile || !cmd.author || !cmd.body || !agentic && (B.profile(cmd.profile) !== cmd.profile || cmd.profile === cmd.account || !cmd.targetText))
+        !cmd.profile || !cmd.author || !cmd.body)
       fail('Missing activity task fields.');
 
-    if(cmd.kind==='reaction' && cmd.agentic===true && cmd.judgment===true)return guidedReaction(cmd,h);
+    if(cmd.kind==='reaction')return guidedReaction(cmd,h);
     const eligible = el => visible(el) && !el.closest('[aria-hidden="true"],[hidden],[inert],[aria-busy="true"]');
     const labels = el => [text(el), el.getAttribute('aria-label'), el.title].filter(Boolean).map(s => s.trim());
     function expose(el) {
@@ -139,21 +129,9 @@
       if (!visible(el)) el.scrollIntoView({block:'center', behavior:'instant'});
       if (!eligible(el)) fail('The target is not visible.');
     }
-    function authorMatches(node, profile, name, isComment = false) {
-      const info = authorInfo(node, isComment);
-      const links = shown(node, isComment ? commentActor : postActor).filter(a =>
-        isComment ? a.closest(COMMENT) === node : !a.closest(COMMENT) && a.closest(POST) === node);
-      return links.length && links.every(a => B.profile(a.href) === profile) &&
-        info.profile === profile && (!name || info.author === name);
-    }
     function exactPost() {
-      const node = single(outer(document, POST).filter(p => postLink(p) === cmd.url));
-      if (!node || !judge && reshare(node) || node.closest('[aria-busy="true"]')) return null;
-      if (cmd.kind === 'reply' && judge) return node;
-      if (cmd.kind === 'reply') return authorMatches(node, cmd.account) ? node : null;
-      const body = postBody(node);
-      return authorMatches(node, cmd.profile, cmd.author) && body && !body.closest(COMMENT) &&
-        body.closest(POST) === node && postText(node) === cmd.targetText ? node : null;
+      const node=single(outer(document,POST).filter(p=>postLink(p)===cmd.url));
+      return node && !node.closest('[aria-busy="true"]') ? node : null;
     }
     const post = await until(() => exactPost(), 4000);
     if (!post) fail('The original post or its author could not be verified.');
@@ -174,8 +152,7 @@
       const links = all(node, 'a[href*="commentUrn="]').filter(a => a.closest(COMMENT) === node);
       if (ids.some(id => id !== target) || links.some(a => B.activity(a.href) !== cmd.url ||
           B.url(a.href)?.searchParams.get('commentUrn') !== target)) return null;
-      if ($(node, commentContent)?.closest(COMMENT) !== node ||
-          !judge && (!authorMatches(node, cmd.profile, cmd.author, true) || commentBody(node) !== cmd.targetText)) return null;
+      if ($(node, commentContent)?.closest(COMMENT) !== node) return null;
       return node;
     }
     // Accept nesting or an explicit reference to this comment. Disagreement
@@ -193,8 +170,8 @@
         fail('Missing exact comment reference.');
       }
       const existing = new Set(all(post, COMMENT).map(ref).filter(Boolean));
-      if(cmd.agentic===true) {
-        const scope=judge?h.responseForms:boxes;
+      {
+        const scope=h.responseForms;
         // Search and expand only within the approved activity. A present but
         // conflicting comment is never treated as another page of results.
         await h.planConversation(cmd,{
@@ -210,63 +187,8 @@
           findBoxes:node=>shown(post,scope).filter(el=>el.closest(POST)===post &&
             !el.parentElement.closest(scope)&&childOf(el,node,target))
         });
-        if(judge)return {status:'submitted',reason:'Awaiting verification.'};
-      }else{
-        const node = await until(() => exactPost() === post && exactComment(post, target), 4000);
-        if (!node) fail('Target comment, author or original text changed.');
-        expose(node);
-        const owned = () => all(post, COMMENT).some(el => authorInfo(el, true).profile === cmd.account &&
-          (node.contains(el) || childOf(el, node, target) || commentBody(el) === cmd.body));
-        const collapsed = () => shown(node, 'button,[role="button"]').some(el =>
-          el.closest(COMMENT) === node && labels(el).some(s =>
-            /^(?:(?:view|load|see|show)\s+)?(?:\d+\s+)?(?:more\s+|previous\s+)?repl(?:y|ies)\b/i.test(s) &&
-            !/^Reply(?: to .*)?$/i.test(s)) && el.getAttribute('aria-expanded') !== 'true');
-        const safe = () => exactPost() === post && exactComment(post, target) === node && !owned() && !collapsed();
-        if (!safe()) fail('A reply is already present or part of the conversation is hidden.');
-        const getBox = () => single(shown(post, boxes).filter(el =>
-          !el.parentElement.closest(boxes) && childOf(el, node, target)));
-        if (!getBox()) {
-          const open = single(shown(node, 'button').filter(el =>
-            el.closest(COMMENT) === node && !el.closest(boxes) && el.getAttribute('type') !== 'submit' && (!el.form || el.type === 'button') &&
-            labels(el).some(s => /^Reply(?: to (?:this )?comment)?$/i.test(s) ||
-              s === 'Reply to ' + cmd.author)));
-          if (!open) fail('No unique Reply control on the approved comment.');
-          expose(open);
-          if (!safe()) fail('The comment changed before the editor could open.');
-          click(open);
-        }
-        const box = await until(getBox, 3500);
-        if (!box || !safe()) fail('No verified nested reply editor.');
-        const editor = single(shown(box, editors));
-        if (!editor) fail('Ambiguous reply editor.');
-        expose(editor);
-        const cleanBox = () => safe() && getBox() === box && single(shown(box, editors)) === editor &&
-          eligible(editor) && !$(box,'[data-mention-id],.comments-comment-box__media-preview,.ql-editor img,[aria-label*="as a page" i],a[href*="/company/"]') &&
-          !all(box,'a[href*="/in/"]').some(a => B.profile(a.href) !== cmd.account);
-        if (!cleanBox()) fail('Reply editor includes unexpected content or identity.');
-        fill(editor, cmd.body);
-        const validate = () => cleanBox() && norm(editorValue(editor)) === cmd.body &&
-          button(box, 'button.comments-comment-box__submit-button,button[type="submit"]',
-            /^(Reply|Post reply|Submit reply|Send reply)$/i);
-        if (!await until(validate, 3000)) fail('Reply preview no longer matches the approval.');
-        await submit(validate);
+        return {status:'submitted',reason:'Awaiting verification.'};
       }
-      const readReceipt = () => {
-        const root = exactPost();
-        const parent = root && exactComment(root, target);
-        if (!parent) return null;
-        const match = single(shown(root, COMMENT).filter(el => childOf(el, parent, target) &&
-          eligible(el) && authorMatches(el, cmd.account, '', true) && commentBody(el) === cmd.body &&
-          $(el, commentContent)?.closest(COMMENT) === el && ref(el) && !existing.has(ref(el))));
-        return match && commentLink(match, cmd.url);
-      };
-      const receipt = await until(readReceipt, 8500);
-      if (!receipt) fail('No verified nested reply receipt. Check the conversation before acting.');
-      // A temporary DOM entry may disappear when the server rejects a write.
-      await delay(450);
-      ensure();
-      if (readReceipt() !== receipt) fail('The reply changed after submission. Check the conversation.');
-      return {status:'confirmed', url:cmd.url, receipt, reason:'Verified reply ID, parent comment, account and exact text.'};
     }
 
     async function reaction() {

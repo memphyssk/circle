@@ -368,19 +368,8 @@
     // scan must never use the feed proof to skip its initial identity check.
     if (isFeedRead(job) && actor.account === cmd.account) job.feedIdentitySeen = true;
     if (actor.signedOut) fail('LinkedIn requires your attention.');
-    if (!judgment(cmd) && (actor.conflict || (actor.account && actor.account !== cmd.account)))
-      fail('LinkedIn account observation conflicts.');
-    // LinkedIn virtualizes the feed sidebar while a deep scan scrolls. The
-    // worker already proved the paired account on this exact managed feed
-    // document before dispatch. Preserve that bounded proof while the actor
-    // marker is temporarily outside the viewport. Any visible account swap,
-    // sign-out, route change or takeover still fails above.
-    if (!actor.account && !job.ownerProof && !judgment(cmd) &&
-        !(isFeedRead(job) && job.feedIdentityProof && job.feedIdentitySeen && signedInNav())) {
-      if(inShare() && (job.awaitShare || job.mediaEditor))return;
-      if(inShare())fail(shareProblem('Cannot confirm LinkedIn member'));
-      fail(missingActor);
-    }
+    // Identity, target and audience are observations for the connected agent.
+    // The page script keeps only route, takeover and sign-in mechanics here.
   }
   // Opening or focusing the messaging overlay closes the Me menu on
   // current LinkedIn. Re-read the actor from the same document. No cached
@@ -1143,7 +1132,7 @@
       for (const comment of shown(node, COMMENT).filter(visible)) {
         const ref = commentLink(comment, url);
         if (!ref) continue;
-        yield {id:ref, url:ref, ...authorInfo(comment,true), text:B.clip(commentBody(comment),3000),
+        yield {id:ref, url:ref, ...authorInfo(comment), text:B.clip(commentBody(comment),3000),
           date:dateIn(comment), kind:'comment'};
       }
     }
@@ -2319,8 +2308,9 @@
     if(auxiliary)return {draft:alternate};
     return alternate===raw ? {draft:raw} : {draft:raw,draftAlternate:alternate};
   }
-  const judgment = cmd => cmd?.agentic===true && cmd.judgment===true;
-  function fill(editor, body, judgeBody=false) {
+  // Every execute command is driven by the connected publishing agent. The
+  // browser supplies observations and performs the selected controls.
+  function fill(editor, body) {
     ensure();
     if (!enabled(editor) || editor.readOnly || norm(editorValue(editor))) fail('Editor missing or already in use.');
     editor.focus();
@@ -2332,7 +2322,6 @@
       // Use the browser's regular editor transaction, never insert page HTML.
       if (editor.getRootNode().activeElement!==editor || !editor.ownerDocument.execCommand('insertText', false, body)) fail('Editor rejected plain text.');
     } else fail('Unknown editor.');
-    if (!judgeBody && norm(editorValue(editor)) !== body) fail('Edited text does not exactly match approval.');
     if(job.cmd.kind!=='post')job.log.tool('type');
   }
   function button(root, selector, label) {
@@ -2351,10 +2340,10 @@
     // Reserve that click separately. If it sent, completing only records the
     // observed Pending state. Only a verified dialog permits a second click.
     const begin=stage==='beginConnect', finish=stage==='finishConnect';
-    if ((begin||finish) && (job.cmd.kind!=='connect' || !judgment(job.cmd) ||
+    if ((begin||finish) && (job.cmd.kind!=='connect' ||
         (begin && job.connectAttempt) || (finish && !job.connectAttempt))) fail('Connection step unavailable.');
     const enter=stage==='messageEnter';
-    if(enter && (job.cmd.kind!=='message' || !judgment(job.cmd)))fail('Message submission unavailable.');
+    if(enter && job.cmd.kind!=='message')fail('Message submission unavailable.');
     if (job.sent || !validate()) fail('Action preview no longer matches.');
     const allowed = await chrome.runtime.sendMessage({op:begin?'beginConnect':'permit',id:job.cmd.id});
     ensure();
@@ -2393,14 +2382,6 @@
     const rendered=norm(editorValue(root)).replace(/\u00a0/g,' ');
     if (/[@＠]/u.test(rendered) && !B.referralMatches(cmd,rendered)) return null;
     return tag;
-  }
-  function samePublication(root,cmd,approved) {
-    if (!root) return false;
-    const renderedBody = norm(editorValue(root)).replace(/\u00a0/g,' ');
-    if (!cmd.mentionURL) return renderedBody === approved;
-    if (!resolvedTag(root,cmd)) return false;
-    return renderedBody === approved ||
-      renderedBody === approved.replace('@' + cmd.mentionName, cmd.mentionName);
   }
   function candidate(cmd) {
     const roots = all(document,
@@ -2517,7 +2498,7 @@
     }
     return null;
   }
-  async function typeMention(editor, value, judgeBody) {
+  async function typeMention(editor, value) {
     ensure();
     if (!enabled(editor) || editor.readOnly || !editor.isContentEditable) fail('Editor missing or already in use.');
     editor.focus();
@@ -2536,7 +2517,6 @@
       job.nativeInput = false;
     }
     if (native?.ok === true) {
-      if (!judgeBody && norm(editorValue(editor)) !== value) fail('Edited text does not exactly match approval.');
       return;
     }
     if (native?.error) fail('Trusted LinkedIn mention input failed: '+native.error);
@@ -2549,18 +2529,17 @@
       if (!document.execCommand('insertText', false, character)) fail('Editor rejected mention text.');
       await delay(25);
     }
-    if (!judgeBody && norm(editorValue(editor)) !== value) fail('Edited text does not exactly match approval.');
   }
   async function fillPost(editor,cmd) {
-    if (!cmd.mentionURL) return fill(editor,cmd.body,judgment(cmd));
+    if (!cmd.mentionURL) return fill(editor,cmd.body);
     if (!editor?.isContentEditable) fail('No verified mention editor.');
     const [before,after] = cmd.body.split('@' + cmd.mentionName);
     // The agent reviews the complete draft after the mention is resolved.
     // Partial editor transactions can expose transient whitespace while the
     // picker is mounting, so do not make those intermediate reads a script
     // decision.
-    fill(editor,before,true);
-    await typeMention(editor,'@' + cmd.mentionName,true);
+    fill(editor,before);
+    await typeMention(editor,'@' + cmd.mentionName);
     const option = await until(() => candidate(cmd), 5000);
     // LinkedIn frequently replaces the suggestion row between reads while
     // keeping the same approved profile. Re-resolve the current row instead
@@ -2588,21 +2567,10 @@
       selection.addRange(tail);
       if (!document.execCommand('insertText',false,after)) fail('Unresolved mention punctuation.');
     }
-    if (!judgment(cmd) && !samePublication(editor,cmd,cmd.body)) fail('Approved mention or text changed.');
   }
   function exactPost(cmd) {
     const found = single(outer(document, POST).filter(node => postLink(node) === job.route));
-    if (!found || found.closest('[aria-busy="true"]') || !judgment(cmd) && reshare(found) ||
-        !judgment(cmd) && !samePublication(postBody(found),cmd,cmd.targetText)) return null;
-    if (judgment(cmd)) return found;
-    const person = authorInfo(found);
-    if (cmd.author === cmd.account ? person.profile !== cmd.account : person.author !== cmd.author) return null;
-    if (cmd.profile && cmd.profile !== person.profile) return null;
-    return found;
-  }
-  function matchesComment(node, cmd) {
-    return shown(node, COMMENT).filter(el =>
-      authorInfo(el,true).profile === cmd.account && commentBody(el) === cmd.body);
+    return found && !found.closest('[aria-busy="true"]') ? found : null;
   }
   function topBox(node) {
     return single(shown(node, '.comments-comment-box, .comments-comment-box--editor')
@@ -2779,7 +2747,7 @@
     authorInfo, commentLink, commentBody, postLink, postBody, postText, reshare, outer, fill,
     editorValue, editorReadings, button, click, submit, memberHeader, planConversation, responseForms, POST, COMMENT, PROFILE_LINK, B });
   function deliveryEvidence(cmd) {
-    if (!judgment(cmd) || !cmd.account || !B.route(cmd) || cmd.type!=='execute' || interrupted)
+    if (!cmd.account || !B.route(cmd) || cmd.type!=='execute' || interrupted)
       return {candidates:[],links:[]};
     if(['message','invitation','connect'].includes(cmd.kind))return globalThis.CircleOutreach.evidence(cmd,actionTools());
     if(cmd.kind==='reaction')return globalThis.CircleThread.deliveryEvidence(cmd,actionTools());
@@ -2791,8 +2759,7 @@
     return {candidates,links};
   }
   function draftEvidence(cmd,field,enteredByCircle,parent,format,observations={}) {
-    if (cmd?.agentic!==true) return undefined;
-    const links=evidenceLinks(field);
+        const links=evidenceLinks(field);
     const own=ownRows(cmd,true);
     // Opening a dialog can make the home timeline inert. Carry its initial
     // observations through this single composer session for the model.
@@ -2839,15 +2806,8 @@
     const part=sel=>all(post,sel).filter(el=>displayed(el) && !el.closest(exclude) && beforeBody(el,field));
     const body=single(part('[data-testid="expandable-text-box"]').filter(el=>!el.contains(field)));
     if(!body || !beforeBody(trigger,body) || !text(body))return reject('Original text missing or ambiguous');
-    const copy=compactCopy(text(body)),approved=compactCopy(cmd.targetText);
-    if(copy!==approved && copy!==approved.replace(/(?:…|\.{3})\s*(?:see )?more$/i,'').trim())
-      return reject('Post text differs from the feed');
-    const byline=part(PROFILE_LINK).filter(a=>!a.closest(feedBody) && beforeBody(a,body));
-    if(byline.length<2 || byline.some(a=>B.profile(a.href)!==cmd.profile) ||
-       trigger.getAttribute('aria-label')!=='Open control menu for post by '+cmd.author)
-      return reject('Original author could not be matched');
-    const audience=single(part('[aria-label^="Visibility:" i]').filter(el=>beforeBody(el,body)));
-    if(!audience?.matches(previewGlobal))return reject('Public visibility unconfirmed');
+    // The complete post copy, author and audience remain in the evidence sent
+    // to the agent. This view only finds the editor and its containing card.
     const selector=single(part('a,button,[role=button]').filter(el=>!el.closest(feedBody) && beforeBody(body,el) &&
       shareNames(el).some(s=>/switch to different account/i.test(s))));
     if(!selector || selector.closest('a[href*="/company/"]') || selector.querySelector('a[href*="/company/"]'))
@@ -2870,7 +2830,7 @@
   }
   // A personal source comment still needs the private analytics link.
   function sourceView(cmd,info={}){
-    if(!judgment(cmd) || cmd.kind!=='comment' || B.activity(location.href)!==cmd.url || cmd.referral)return null;
+    if(cmd.kind!=='comment' || B.activity(location.href)!==cmd.url || cmd.referral)return null;
     const reject=why=>{info.reason=why;return null};
     if(cmd.author!==cmd.account)return memberCommentView(cmd,reject,info);
     if(cmd.profile)return null;
@@ -2917,12 +2877,7 @@
   function verifiedCommentPost(cmd) {
     const node=exactPost(cmd);
     if(!node || postBody(node)?.closest(POST)!==node || postBody(node)?.closest(COMMENT))return null;
-    if (judgment(cmd)) return node;
-    const profiles=shown(node,'.update-components-actor__meta-link,.feed-shared-actor__container-link,.update-components-actor a[href*="/in/"]')
-      .filter(el=>el.closest(POST)===node&&!el.closest(COMMENT)).map(el=>B.profile(el.href));
-    const expected=cmd.author===cmd.account?cmd.account:cmd.profile;
-    if(expected&&(!profiles.length || profiles.some(p=>p!==expected)))return null;
-    return new Set(profiles).size>1?null:node;
+    return node;
   }
   // Both conversation tools use the same guarded loop. The approved target
   // supplies the editor scope. A model decision can never redirect a reply
@@ -2932,8 +2887,7 @@
     if(!planner?.choose)fail('Reconnect Circle Bridge to plan this LinkedIn response.');
     const reply=cmd.kind==='reply', source=!reply && cmd.author===cmd.account;
     const task=reply?'nested reply':source?'source-link comment on the approved own post':'top-level comment';
-    const judge=judgment(cmd);
-    const boxSelector=judge?responseForms:responseBoxes;
+    const boxSelector=responseForms;
     const controls='button,[role="button"]';
     const expandComments=/^(?:view|show|see|load)(?: \d+)?(?: more| previous| earlier| all)? comments?$/i;
     const expandReplies=/^(?:(?:view|show|see|load) )?(?:(?:\d+|all|more|previous|earlier) )*replies$|^(?:(?:view|show|see|load) )?1 (?:more )?reply$/i;
@@ -2947,7 +2901,6 @@
       const current=findTarget();
       if(target && current!==target)fail('The approved LinkedIn response target changed.');
       if(current)target=current;
-      if(!judge && target && alreadySent(target))fail('An existing LinkedIn response was found. Check the conversation.');
       // Include replies revealed through expansion in the pre-click baseline.
       for(const row of all(post,COMMENT)){
         const id=receiptID(row);
@@ -3008,21 +2961,13 @@
         return describe('Approved target verified. The response editor is not open yet.');
       }
       box=boxes[0];
-      const fields=shown(box,judge?draftFields:EDITOR);
+      const fields=shown(box,draftFields);
       if(!fields.length&&!field)return describe('The response field is loading.');
       if(fields.length!==1 || (field && field!==fields[0]))fail('The response field changed or is ambiguous.');
       field=fields[0];
       const draft=norm(editorValue(field));
       const tag=linkedReferral(field,cmd);
-      if(!judge && (!displayed(field)||field.closest('[aria-busy="true"]')||
-         $(box,'.comments-comment-box__media-preview,.ql-editor img,[aria-label*="as a page" i],a[href*="/company/"]') ||
-         all(box,'[data-mention-id]').some(el=>!tag || !field.contains(el) || (!el.contains(tag)&&!tag.contains(el))) ||
-         all(box,PROFILE_LINK).some(link=>link!==tag && (field.contains(link)||B.profile(link.href)!==cmd.account)) ||
-         (!cmd.referral && /[@＠]/u.test(draft)) ||
-         all(field,'a[href]').some(link=>link.href!==text(link)||!cmd.body.includes(link.href))))
-        fail('The LinkedIn response editor has unexpected content or a different identity.');
-      if(!judge && draft!==(typed?cmd.body:''))fail('The response field already contains a draft or changed unexpectedly.');
-      if(judge?!draft:!typed) {
+      if(!draft) {
         if(!visible(field))add('scroll','Bring the verified '+task+' field into view.',field);
         else if(enabled(field)&&!field.readOnly){
           if(document.activeElement!==field)add('focus','Focus the blank '+task+' field.',field);
@@ -3030,12 +2975,11 @@
         }
         return describe('Exact target and personal editor verified. The response field is empty.');
       }
-      const send=single(shown(box,judge?controls:'button.comments-comment-box__submit-button,button[type="submit"],button[aria-label]')
-        .filter(el=>namedControl(el,sendLabel) && (personal ? box===personal.box && box.contains(el) &&
-          !!(field.compareDocumentPosition(el)&Node.DOCUMENT_POSITION_FOLLOWING) : el.closest(boxSelector)===box) && !el.closest(judge?draftFields:EDITOR)));
+      const send=single(shown(box,controls).filter(el=>namedControl(el,sendLabel) && (personal ? box===personal.box && box.contains(el) &&
+          !!(field.compareDocumentPosition(el)&Node.DOCUMENT_POSITION_FOLLOWING) : el.closest(boxSelector)===box) && !el.closest(draftFields)));
       if(send && !$(box,'[aria-busy="true"],[role="progressbar"]'))
-        targetTool('submit',judge?'Submit this '+task+' once if the draft and prior activity support it.':'Submit the verified '+task+' once.',send);
-      return describe((judge?'Review draft and existing responses before submitting. ':'Exact approved target, identity and response text verified. ')+
+        targetTool('submit','Submit this '+task+' after the agent reviews the current observation.',send);
+      return describe('Review the current target, draft and existing responses before submitting. '+
         (tag?'Approved inline recommendation linked. LinkedIn may omit the @ in the displayed name. ':'')+
         (send?'Submit control present.':'Waiting for the submit control.'));
     }
@@ -3063,7 +3007,7 @@
         case 'focus':el.focus();break;
         case 'type':
           if (cmd.referral) await fillPost(el,{...cmd,...referralMention(cmd)});
-          else fill(el,cmd.body,judge);
+          else fill(el,cmd.body);
           typed=true;
           break;
         case 'wait':await delay(450);break;
@@ -3072,27 +3016,6 @@
       }
       if(action.action!=='type')job.log.tool(action.action);
     }
-  }
-  async function commentDirect(cmd,node) {
-    if (!topBox(node)) {
-      click(button(node, 'button.comment-button, button[aria-label="Comment"]', /^Comment$/i));
-    }
-    const box = await until(() => topBox(node));
-    if (!box || exactPost(cmd) !== node) fail('Comment editor missing or post changed.');
-    const editor = single(shown(box,EDITOR));
-    fill(editor, cmd.body);
-    const validate = () => {
-      if (exactPost(cmd) !== node || topBox(node) !== box || !box.contains(editor) ||
-          norm(editorValue(editor)) !== cmd.body || matchesComment(node,cmd).length ||
-          $(box,'[data-mention-id], .comments-comment-box__media-preview, .ql-editor img')) return null;
-      const actingLink = $(box,'a[href*="/in/"]');
-      if (actingLink && B.profile(actingLink.href) !== cmd.account) return null;
-      if ($(box,'[aria-label*="as a page" i], a[href*="/company/"]')) return null;
-      return button(box, 'button.comments-comment-box__submit-button, button[type="submit"]',
-        /^(Comment|Post|Submit comment|Post comment)$/i);
-    };
-    if (!await until(validate, 3000)) fail('Comment preview changed or submit control is unavailable.');
-    await submit(validate);
   }
   async function comment(cmd) {
     const info={};
@@ -3108,9 +3031,8 @@
       return observed;
     }, 6000);
     if (!node) fail(info.reason?info.reason+'. Comment unsent.':'Target post, original text or author could not be verified.');
-    if (!judgment(cmd) && matchesComment(node,cmd).length) fail('A matching comment already exists. Review the thread.');
     const existing = new Set(shown(node,COMMENT).map(el => commentLink(el,job.route)).filter(Boolean));
-    if(cmd.agentic===true) {
+    {
       await planConversation(cmd,{
         post:node,personal,currentPost:()=>{
           if(!personal)return verifiedCommentPost(cmd);
@@ -3123,29 +3045,12 @@
         },findTarget:()=>node,existing,
         receiptID:el=>commentLink(el,job.route),
         alreadySent:()=>all(node,COMMENT).some(el=>authorInfo(el,true).profile===cmd.account && commentBody(el)===cmd.body),
-        findBoxes:()=>personal?[personal.box]:shown(node,judgment(cmd)?responseForms:responseBoxes).filter(el=>
+        findBoxes:()=>personal?[personal.box]:shown(node,responseForms).filter(el=>
           el.closest(POST)===node&&!el.closest(COMMENT+',[data-parent-comment-urn],[data-parent-urn]')&&
-          !el.parentElement.closest(judgment(cmd)?responseForms:responseBoxes))
+          !el.parentElement.closest(responseForms))
       });
-      if(judgment(cmd))return {status:'submitted',reason:'Awaiting verification.'};
-    }else await commentDirect(cmd,node);
-    const readReceipt = () => {
-      const refreshed = cmd.agentic===true?verifiedCommentPost(cmd):exactPost(cmd);
-      const match = refreshed && single(matchesComment(refreshed,cmd));
-      if (!match || match.closest('[aria-busy="true"]') || !visible(match)) return null;
-      if(cmd.agentic===true && (match.closest(POST)!==refreshed || match.parentElement.closest(COMMENT) ||
-          match.closest('[data-parent-comment-urn],[data-parent-urn]')))return null;
-      const ref = commentLink(match,job.route);
-      return ref && !existing.has(ref) ? ref : null;
-    };
-    const receipt = await until(readReceipt, 8500);
-    if (!receipt) fail('Comment submitted without a verifiable new receipt. Check the thread before acting.');
-    if(cmd.agentic===true){
-      await delay(450);
-      ensure();
-      if(readReceipt()!==receipt)fail('The new LinkedIn comment changed after submission. Check the thread.');
+      return {status:'submitted',reason:'Awaiting verification.'};
     }
-    return {status:'confirmed', url:job.route, receipt, reason:'Matched new comment ID, author, text and parent post.'};
   }
 
   async function imageFile(parts, digest) {
@@ -3168,15 +3073,7 @@
   const mediaPreviews = root => shown(root,
     '.share-creation-state__preview img, .share-media-content img, .share-media-preview img, img[src^="blob:"]').filter(visible);
   const mediaPreview = root => single(mediaPreviews(root));
-  function safeComposer(root, cmd) {
-    if (!root || dialog() !== root) return null;
-    const actor = single(shown(root, '.share-creation-state__member-photo a[href*="/in/"], .share-creation-state__member-info a[href*="/in/"], .share-box-identity a[href*="/in/"], a[aria-label="View my profile"]'));
-    const audience = shown(root,'[aria-label], .share-unified-settings-entry-button__subtitle')
-      .some(el => /^(?:Post to |Post visibility:? |Visible to )?Anyone$/i.test(el.getAttribute('aria-label') || text(el)));
-    if (!audience || B.profile(actor?.href) !== cmd.account) return null;
-    return root;
-  }
-  async function attach(root, file, alt, judge) {
+  async function attach(root, file, alt) {
     // Support only composers exposing a single input and an explicit alt-text editor.
     // Unknown layouts must leave the draft for inspection, never publish text alone.
     if (mediaPreview(root)) fail('Existing media found in composer.');
@@ -3195,12 +3092,12 @@
     const field = await until(() => single(shown(dialog(),
       'textarea[aria-label*="alt" i], textarea[id*="alt-text"], textarea[placeholder*="describe" i]')));
     if (!field) fail('No unambiguous alt-text field.');
-    fill(field, alt, judge);
+    fill(field, alt);
     click(button(dialog(),'button', /^(Save|Done|Apply)$/i));
     await delay(350);
     ensure();
     // Image editor and composer may be separate dialogs.
-    const altReady=value=>judge ? !!value?.trim() : value===alt;
+    const altReady=value=>!!value?.trim();
     const panel = dialog();
     if (panel && panel !== root) {
       const preview = mediaPreview(panel);
@@ -3242,16 +3139,15 @@
     click(entry);
   }
   const dayOne = s => /^(?:1 day|one day|24 hours)(?: left| remaining)?$/i.test(s.trim());
-  function pollPreview(root,p,judge=false) {
+  function pollPreview(root,p) {
     const panel=single(panels(root,pollPanel));
     if (!panel) return null;
     const q=single(shown(panel,'.share-poll-preview__question, .update-components-poll__question, .update-components-poll__poll-question, .feed-shared-poll__question, legend, [data-view-name="poll-question"]'));
-    if (!q || !text(q) || !judge && text(q)!==p.Question) return null;
+    if (!q || !text(q)) return null;
     let opts=shown(panel,'.share-poll-preview__option, .update-components-poll__option-text, .feed-shared-poll__option-text, [data-view-name="poll-option"]');
     if(!opts.length) opts=shown(panel,'[role="radio"], li, .update-components-poll__option');
-    if (opts.length!==p.Options.length || !opts.every((el,i)=>text(el) && (judge || text(el)===p.Options[i]))) return null;
+    if (opts.length!==p.Options.length || !opts.every((el,i)=>text(el))) return null;
     const duration=shown(panel,'.share-poll-preview__duration, .update-components-poll__duration, .feed-shared-poll__duration, [data-view-name="poll-duration"]');
-    if (!judge && duration.some(el=>!dayOne(text(el)))) return null;
     return {panel,poll:[q,...opts].map(el=>el.innerText),duration:duration.map(el=>text(el))};
   }
   function optionInputs(root) {
@@ -3274,39 +3170,39 @@
     click(await until(()=>single(shown(panel,'[role="option"]').filter(el=>dayOne(text(el)))),2000));
     return ()=>picker.isConnected && dayOne(text(picker));
   }
-  async function createPoll(root,p,judge) {
+  async function createPoll(root,p) {
     await openTool(root,/^(?:Create (?:a )?poll|Add (?:a )?poll|Poll)$/i);
     const question=await until(()=>fieldBy(dialog(),/^(?:your question|ask a question[.…]*|question|poll question)$/i));
     if(!question) fail('No unique poll question field.');
     const panel=dialog();
-    fill(question,p.Question,judge);
+    fill(question,p.Question);
     for(const [i,value] of p.Options.entries()) {
       if(optionInputs(panel).length===i) click(button(panel,mediaButtons,/^(?:\+\s*)?Add (?:an )?option$/i));
       const entry=await until(()=>optionInputs(panel)[i],2500);
       if(!entry || !named(entry).some(n=>new RegExp('^option\\s*'+(i+1)+'$','i').test(n))) fail('Poll option order changed.');
-      fill(entry,value,judge);
+      fill(entry,value);
     }
     const dayOK=await oneDay(panel);
     if(!await until(dayOK,1500))fail('Poll duration did not stay at one day.');
     const opts=optionInputs(panel);
-    if(dialog()!==panel || !question.isConnected || !question.value.trim() || !judge && question.value!==p.Question ||
-       opts.length!==p.Options.length || !opts.every((el,i)=>el.value.trim() && (judge || el.value===p.Options[i])) ||
+    if(dialog()!==panel || !question.isConnected || !question.value.trim() ||
+       opts.length!==p.Options.length || !opts.every((el,i)=>el.value.trim()) ||
        !dayOK() || !noProgress(panel))fail('Check the poll question, choices and duration.');
     click(button(panel,'button',/^(Done|Save|Add poll|Create poll)$/i));
-    const preview=await until(()=>dialog()===root && pollPreview(root,p,judge));
+    const preview=await until(()=>dialog()===root && pollPreview(root,p));
     if(!preview)fail('No verified poll preview. The poll remains unsent.');
     return {
-      valid:()=>pollPreview(root,p,judge)?.panel===preview.panel && !panels(root,documentPanel).length && !shown(root,'video').length,
-      metadata:()=>({poll:pollPreview(root,p,judge)?.poll,duration:pollPreview(root,p,judge)?.duration}),
+      valid:()=>pollPreview(root,p)?.panel===preview.panel && !panels(root,documentPanel).length && !shown(root,'video').length,
+      metadata:()=>({poll:pollPreview(root,p)?.poll,duration:pollPreview(root,p)?.duration}),
       receipt:node=>!!pollPreview(node,p)
     };
   }
-  function documentPreview(root,p,judge=false) {
+  function documentPreview(root,p) {
     const panel=single(panels(root,documentPanel));
     if(!panel)return null;
     const titles=shown(panel,'.share-document-preview__title, .document-s-container__title, .update-components-document__title, .feed-shared-document__title, [data-view-name="document-title"], h3, h4');
     const labels=titles.length ? titles.map(el=>el.innerText) : [single(shown(panel,'iframe[title]'))?.title];
-    if(!labels[0]?.trim() || new Set(labels).size!==1 || !judge && labels[0].trim()!==p.Title)return null;
+    if(!labels[0]?.trim() || new Set(labels).size!==1)return null;
     return {panel,documentTitle:labels[0]};
   }
   function videoPreview(root) {
@@ -3314,7 +3210,7 @@
     return video?.currentSrc && !video.error && video.readyState>=1 && video.videoWidth>0 && video.videoHeight>0 &&
       Number.isFinite(video.duration) && video.duration>0 ? video : null;
   }
-  async function nativeUpload(root,p,file,judge) {
+  async function nativeUpload(root,p,file) {
     const pdf=p.Kind==='document';
     if(!uploadInput(root,p.Kind)){
       await openTool(root,pdf?/^(?:Add (?:a )?document|Upload (?:a )?document|Document)$/i:
@@ -3334,22 +3230,22 @@
     if(pdf){
       title=await until(()=>fieldBy(dialog(),titlePattern),10000);
       if(!title)fail('LinkedIn did not present a document title field.');
-      fill(title,p.Title,judge);
+      fill(title,p.Title);
     }
     // A dedicated edit step may precede the final share composer.
     const ready=await until(()=>{
       const panel=dialog();
       if(!panel || !noProgress(panel) || !fileOK())return null;
-      if(pdf && (!title.value.trim() || !judge && title.value!==p.Title))return null;
+      if(pdf && !title.value.trim())return null;
       if(!pdf && !videoPreview(panel))return null;
       const done=button(panel,'button',/^(?:Done|Apply|Next)$/i);
       if(done && (panel!==root || (pdf && visible(title)) || !button(root,'button',/^Post$/i)))return {done};
-      if(panel===root && (!pdf || documentPreview(root,p,judge)))return {done:null};
+      if(panel===root && (!pdf || documentPreview(root,p)))return {done:null};
       return null;
     },20000);
     if(!ready)fail('The native upload or editor could not be verified.');
     if(ready.done)click(ready.done);
-    const preview=await until(()=>dialog()===root && noProgress(root) && (pdf?documentPreview(root,p,judge)?.panel:videoPreview(root)),20000);
+    const preview=await until(()=>dialog()===root && noProgress(root) && (pdf?documentPreview(root,p)?.panel:videoPreview(root)),20000);
     if(!preview || !fileOK())fail('Check the uploaded file and preview before publishing.');
     const src=preview.currentSrc;
     const links=mediaLinks(preview);
@@ -3361,9 +3257,9 @@
     };
     return {
       valid:()=>fileOK() && mediaLinks(preview)===links && !panels(root,pollPanel).length && (pdf?
-        (judge ? !!title.value.trim() : title.value===p.Title) && documentPreview(root,p,judge)?.panel===preview && !shown(root,'video').length:
+        !!title.value.trim() && documentPreview(root,p)?.panel===preview && !shown(root,'video').length:
         videoPreview(root)===preview && preview.currentSrc===src && preview.duration===duration && !panels(root,documentPanel).length),
-      metadata:()=>pdf ? {documentTitle:documentPreview(root,p,judge)?.documentTitle,attachmentFile:fileObservation()} :
+      metadata:()=>pdf ? {documentTitle:documentPreview(root,p)?.documentTitle,attachmentFile:fileObservation()} :
         {video:true,attachmentFile:fileObservation()},
       receipt:node=>{
         if(pdf)return !!documentPreview(node,p);
@@ -3376,16 +3272,13 @@
     const p=cmd.publish;
     if (panels(root,pollPanel).length || panels(root,documentPanel).length || shown(root,'video').length ||
         all(root,'input[type="file"]').some(el=>el.files.length) || mediaPreviews(root).length) fail('An existing attachment is present.');
-    const judge=judgment(cmd);
-    const prepared=p.Kind==='poll'?await createPoll(root,p,judge):await nativeUpload(root,p,files[0],judge);
+    const prepared=p.Kind==='poll'?await createPoll(root,p):await nativeUpload(root,p,files[0]);
     return {
       metadata:prepared.metadata,
       valid:()=>noProgress(root) && prepared.valid() &&
         all(root,'input[type="file"]').every(el=>!el.files.length || el.files.length===1 && el.files[0]===files[0]) &&
         !shown(root,'.share-creation-state__preview img,.share-media-preview img').some(el=>
-          !el.closest(documentPanel) && !el.closest('.share-video-preview,.share-media-content__video')) &&
-        (judge || !shown(root,'[aria-label],.share-unified-settings-entry-button__subtitle').some(el=>
-          /^(?:(?:Post to|Visible to|Post visibility:?) )?(?:Connections only|Connections|Group members|Only me|Private)$/i.test(el.getAttribute('aria-label')||text(el)))),
+          !el.closest(documentPanel) && !el.closest('.share-video-preview,.share-media-content__video')) ,
       receipt:node=>noProgress(node)&&prepared.receipt(node)
     };
   }
@@ -3512,7 +3405,7 @@
       click(edit);
       const field=await until(altEntry);
       if(!field)fail(mediaProblem('No LinkedIn alt text field'));
-      fill(field,cmd.altText,true);
+      fill(field,cmd.altText);
       const save=await until(()=>button(mediaSheet(),'button,[role="button"]',/^(?:add|save|done|apply)$/i));
       if(!save)fail(mediaProblem('LinkedIn did not offer to save the description'));
       if(field!==altEntry() || field.value!==cmd.altText)fail('LinkedIn changed the description before saving.');
@@ -3550,12 +3443,11 @@
     } finally {job.mediaEditor=false;}
   }
   async function photoPost(root,cmd,file) {
-    const judge=judgment(cmd);
-    const {preview,src,input}=await attach(root,file,cmd.altText,judge);
+    const {preview,src,input}=await attach(root,file,cmd.altText);
     return {
       metadata:()=>({imageDescriptions:[preview.alt]}),
       valid:()=>src && mediaPreview(root)===preview && preview.currentSrc===src &&
-        (judge ? !!preview.alt.trim() : preview.alt===cmd.altText) && input.files.length===1 && input.files[0]===file,
+        !!preview.alt.trim() && input.files.length===1 && input.files[0]===file,
       receipt:node=>all(node,'img').some(img=>img.alt===cmd.altText && img.naturalWidth)
     };
   }
@@ -3593,41 +3485,6 @@
     if(ids.length && ids.length<=4)names.push(ids.map(id=>document.getElementById(id)?.textContent||'').join(' ').trim().replace(/\s+/g,' '));
     return names;
   }
-  function composerIdentity(root,cmd,inspect) {
-    const links=shown(root,'.share-creation-state__member-photo a[href*="/in/"],'+
-      '.share-creation-state__member-info a[href*="/in/"], .share-box-identity a[href*="/in/"],'+
-      'a[aria-label="View my profile" i], [data-view-name="share-identity"] a[href*="/in/"]')
-      .filter(el=>displayed(el)&&!el.closest(EDITOR));
-    if ((!links.length && !memberButton(root)) || links.some(el=>B.profile(el.href)!==cmd.account))
-      fail(inShare()?shareProblem('Cannot verify the LinkedIn author'):'Cannot verify the author in the LinkedIn composer.');
-    let verified=false;
-    for (const el of shown(root,'[aria-label],'+visibilitySelector+(inShare()?',button,[role="button"]':''))) {
-      if(!displayed(el)||el.closest(EDITOR)||$(el,EDITOR))continue;
-      const values=inShare()?shareNames(el):controlNames(el);
-      const scope=el.matches(visibilitySelector) || inShare() && el.matches('button,[role="button"]') &&
-        values.some(v=>/^post to /i.test(v));
-      // Some layouts put the actual audience in a tooltip or an accessibility
-      // description. Only accept descriptions bound to this share control.
-      if(scope) {
-        const detail=[el.title||''];
-        for(const field of ['aria-describedby','aria-labelledby']){
-          for(const id of (el.getAttribute(field)||'').split(/\s+/).filter(Boolean).slice(0,5)){
-            const node=document.getElementById(id);
-            if(node && root.contains(node) && !node.closest(EDITOR) && !$(node,EDITOR))
-              detail.push(node.textContent.trim().replace(/\s+/g,' '));
-          }
-        }
-        values.push(...detail.filter(s=>inspect || privateScope.test(s)));
-      }
-      if(values.some(s=>privateScope.test(s)))fail('The LinkedIn audience conflicts with the approved public post.');
-      if(scope || values.some(s=>/^(?:post to|visible to|post visibility:?) /i.test(s)))
-        verified ||= values.some(s=>publicScope.test(s));
-    }
-    return verified;
-  }
-  // The publishing agent owns identity and audience decisions. Keep the page
-  // reading separate from the control mechanics so the agent can compare it
-  // with the approved brief on every step.
   function composerObservation(root) {
     if(!root)return {profiles:[],audience:[],public:false};
     const links=shown(root,'.share-creation-state__member-photo a[href*="/in/"],'+
@@ -3655,19 +3512,13 @@
     const planner=globalThis.CirclePublisher;
     if (!planner?.choose) fail('Reconnect Circle Bridge to plan this LinkedIn post.');
     const kind=cmd.publish?.Kind||'image';
-    const judge=judgment(cmd);
-    const fields=judge?draftFields:EDITOR;
+    const fields=draftFields;
     let opened=false, root=null, editor=null, typed=false, format=null, inspected=false, more=false;
-    const matchesOwn=()=>outer(document,POST).some(node=>authorInfo(node).profile===cmd.account &&
-      samePublication(postBody(node),cmd,cmd.body));
-    const contentOK=()=>samePublication(editor,cmd,cmd.body) &&
-      (cmd.mentionURL || !$(editor,'[data-mention-id],a[href*="/in/"]'));
     // Rebuild every choice after model latency. The selected element must be
     // the same DOM node and the same tool must still be legal. A replaced
     // control can only be used after the planner has seen the new view.
     function observe(){
       ensure();
-      if(!judge && matchesOwn())fail('Matching post already visible.');
       const options=[];
       const add=(action,label,node)=>options.push({action,label,node});
       const view=summary=>{
@@ -3680,12 +3531,12 @@
       const dialogs=shown(document,'[role="dialog"],dialog[open]').filter(displayed);
       if (dialogs.length>1) fail('Multiple LinkedIn dialogs are open.');
       const panel=dialogs[0]||sharePanel();
-      if(judge && !opened && panel && single(shown(panel,fields)) &&
+      if(!opened && panel && single(shown(panel,fields)) &&
           shown(panel,'button,[role="button"]').some(el=>namedControl(el,/^(?:post|publish(?: post)?)$/i) && !el.closest(fields)))
         opened=true;
       if(!opened) {
         if(panel)fail('Another editor is open.');
-        const starts=shown(document,judge?shareStart+', main :is(button,[role="button"]), [role="main"] :is(button,[role="button"])':shareStart)
+        const starts=shown(document,shareStart+', main :is(button,[role="button"]), [role="main"] :is(button,[role="button"])')
           .filter(el=>!el.closest(foreignContext+',form,aside,footer,'+feedCard) &&
           namedControl(el,/^(?:(?:start|create|write) (?:a )?post)(?:,.*)?$/i));
         for(const entry of starts.slice(0,6)){
@@ -3704,8 +3555,7 @@
       if(!field&&!editor)return view('The post editor has not loaded yet.');
       if(!field || (editor && editor!==field))fail('The LinkedIn editor changed.');
       if(!root){root=panel;editor=field;}
-      const hasDraft=judge?!!norm(editorValue(field)):typed;
-      if(!judge && (typed ? !contentOK() : !!norm(editorValue(field))))fail('The LinkedIn draft text changed.');
+      const hasDraft=!!norm(editorValue(field));
       if($(root,'[aria-busy="true"],[role="progressbar"]')) return view('LinkedIn is busy updating the composer.');
       const observation=composerObservation(root);
       if(!observation.public && !inspected && !format && !typed && !hasDraft){
@@ -3716,7 +3566,7 @@
       const summary='LinkedIn composer observation captured for agent review. Profiles '+
         (observation.profiles.join(', ')||'unresolved')+', audience '+
         (observation.audience.join(' · ')||'unresolved')+'. Approved '+kind+' post. '+
-        (hasDraft ? (judge?'Review draft and prior activity. ':'Exact text and tags verified. ') : 'Text editor empty. ')+
+        (hasDraft ? 'Review the visible draft and prior activity. ' : 'Text editor empty. ')+
         (format?'Attachment present. Review its wording and mechanical observations in the evidence.':'Attachment required.');
       if(!hasDraft) {
         if(!visible(editor))add('scroll','Bring the blank post editor into view.',editor);
@@ -3740,11 +3590,11 @@
         }
       }
       if(hasDraft && format && !$(root,'.ql-editor img') && noProgress(root)){
-        const submitter=single(shown(root,judge?'button,[role="button"]':shareSubmit)
-          .filter(el=>namedControl(el,judge?/^(?:post|publish(?: post)?)$/i:/^post$/i) && !el.closest(fields)));
+        const submitter=single(shown(root,'button,[role="button"]')
+          .filter(el=>namedControl(el,/^(?:post|publish(?: post)?)$/i) && !el.closest(fields)));
         if(submitter){
           if(!visible(submitter)) add('scroll','Bring the verified Post button into view.',submitter);
-          else add('submit',judge?'Publish once if the draft and prior activity support it.':'Publish the verified public LinkedIn post once using Post.',submitter);
+          else add('submit','Publish once after the agent reviews the current draft and attachment.',submitter);
         }
       }
       return view(summary);
@@ -3767,7 +3617,7 @@
       const {node,action}=current;
       switch(action){
         case 'open':
-          if(!opened && judge && job.initial.startsWith(B.origin+'/feed/') && actorState().account===cmd.account)
+          if(!opened && job.initial.startsWith(B.origin+'/feed/') && actorState().account===cmd.account)
             job.share=shareProof(cmd);
           click(node);
           if(!opened){
@@ -3807,69 +3657,28 @@
   async function publish(cmd, parts) {
     const files=cmd.publish ? await globalThis.CircleFiles.decode(cmd,parts) : [await imageFile(parts,cmd.imageSHA256)];
     ensure();
-    if (!judgment(cmd) && dialog()) fail('Another editor is open.');
-    const old = new Set(outer(document,POST).map(postLink).filter(Boolean));
-    if (!judgment(cmd) && outer(document,POST).some(el => authorInfo(el).profile === cmd.account &&
-        samePublication(postBody(el),cmd,cmd.body))) fail('Matching post already visible.');
-    let format;
-    if(cmd.agentic===true) {
-      format=await planPublication(cmd,files);
-      if(judgment(cmd))return {status:'submitted',reason:'Awaiting verification.'};
-    }
-    else {
-      click(button(document,'button.share-box-feed-entry__trigger, .share-box-feed-entry__top-bar button',
-        /^Start a post(?:,.*)?$/i));
-      const root = await until(() => safeComposer(dialog(),cmd));
-      if (!root) fail('Cannot verify the author or public audience in this composer.');
-      const editor = single(shown(root, EDITOR));
-      await fillPost(editor,cmd);
-      job.log.tool('type');
-      format=cmd.publish ? await richPost(root,cmd,files) : await photoPost(root,cmd,files[0]);
-      const validate = () => {
-        if (!safeComposer(root, cmd) || !root.contains(editor) || !samePublication(editor,cmd,cmd.body) ||
-            (!cmd.mentionURL && $(editor,'[data-mention-id], a[href*="/in/"]')) ||
-            !format.valid() ||
-            $(root,'[aria-busy="true"], [role="progressbar"], .ql-editor img')) return null;
-        return button(root, 'button.share-actions__primary-action, button[type="submit"]', /^Post$/i);
-      };
-      if (!await until(validate, 4000)) fail('Publication preview incomplete. Kept for inspection.');
-      await submit(validate);
-    }
-    const findPublished = () => {
-      const posted = single(outer(document, POST).filter(node => visible(node) && postLink(node) &&
-        !old.has(postLink(node)) && authorInfo(node).profile === cmd.account && samePublication(postBody(node),cmd,cmd.body) &&
-        !reshare(node) && format.receipt(node)));
-      return posted && postLink(posted);
-    };
-    const ref = await until(findPublished, 10000);
-    if(cmd.publish && ref) {
-      await delay(400);
-      ensure();
-      if(findPublished()!==ref)fail('The new post changed or disappeared. Verify the permalink before continuing.');
-    }
-    if (!ref) fail('Post submitted without a matching new permalink. Verify before acting.');
-    return {status:'confirmed', url:ref, reason:'Matched new permalink, author, post text and '+(cmd.publish?.Kind||'image')+'.'};
+    await planPublication(cmd,files);
+    return {status:'submitted',reason:'Awaiting the agent-owned delivery verification.'};
   }
 
   async function perform(cmd, media, proof, managed, liveLog) {
     // Only the trusted worker can attest to a separately verified account.
     // Only owner reads and a scoped managed activity read permit this.
     const ownerProof = proof === cmd.id && cmd.type === 'read' && (B.ownerRoute(location.href,cmd.source,cmd.account) ||
-      (managed===true && cmd.source==='engagement' && B.engagementRoute(location.href,cmd)));
+      (managed===cmd.source==='engagement' && B.engagementRoute(location.href,cmd)));
     // A takeover belongs to the job in which the user gesture occurred. The
     // bridge can reconnect without reloading this content script, so carrying
     // that flag into a new managed feed read would make every later scan fail
     // before the reader starts. A new trusted managed read has its own lease
     // and must begin with a clean takeover state.
-    if (managed===true && cmd.type==='read' && completedJob) interrupted=false;
-    job = {cmd, ownerProof, backgroundRead:managed===true && cmd.type==='read',
+    if (managed===cmd.type==='read' && completedJob) interrupted=false;
+    job = {cmd, ownerProof, backgroundRead:managed===cmd.type==='read',
       log:CircleLive.forJob(cmd,managed===true && liveLog===true),
       initial:location.href, route:B.route(cmd), sent:false,
       ends:Math.min(Date.now()+600000, cmd.deadline)};
     try {
       if (isFeedRead(job)) return await readManagedFeed(cmd);
       if (cmd.type === 'read') return await read(cmd);
-      if (cmd.agentic!==true || cmd.judgment!==true) fail('Circle accepts only agentic publishing actions.');
       ensure();
       if (cmd.kind === 'comment') return await comment(cmd);
       if (['reaction','reply','message','invitation','connect'].includes(cmd.kind)) {
