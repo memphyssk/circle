@@ -1,0 +1,32 @@
+.planner-page{display:grid;gap:20px;overflow-wrap:anywhere}
+.planner-page h2{font-size:22px;letter-spacing:-.55px;margin:0}.planner-heading,.planner-line,.planner-stat{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.planner-heading,.planner-stat{justify-content:space-between}
+.planner-body,.planner-small{color:#526961;font-size:13.5px;line-height:1.54}
+.planner-small{font-size:12.5px}.planner-body{margin:6px 0}
+.planner-banner{padding:23px 26px;border-radius:17px;background:radial-gradient(ellipse at 110% 40%,#2f745f 0,transparent 63%),#133e37;position:relative;color:#fff;overflow:hidden}
+.planner-banner:after{content:"";display:block;position:absolute;width:200px;height:200px;border:1px solid #b1d9c166;border-radius:100%;right:-76px;top:-68px;box-shadow:0 0 0 26px #12382c22,0 0 0 27px #b1d9c133,0 0 0 54px #12382c11,0 0 0 55px #b1d9c12e;pointer-events:none}
+.planner-label{letter-spacing:.09em;font-weight:650;font-size:10.5px;color:var(--green);text-transform:uppercase}
+.planner-banner .planner-label{color:#afe6cd}.planner-banner h2{max-width:74%;line-height:1.28;margin:7px 0 16px}
+.planner-banner .planner-small,.planner-banner .planner-body{color:#d7e7df}.planner-banner .planner-body{max-width:68%;margin:8px 0 17px}
+.planner-banner .btn.primary{color:#11473a;background:#b5f2cf;border-color:transparent}
+.planner-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.planner-tile{background:#fff;display:grid;grid-template-columns:18px 1fr;align-items:center;gap:9px;border:1px solid var(--line);border-radius:13px;text-align:left;color:#43605a;padding:14px;font-size:13px;cursor:pointer}
+.planner-tile strong{grid-column:1/-1;font-size:25px;color:var(--ink);line-height:1.15}.planner-tile .icon{color:var(--green);width:18px;height:18px}.planner-tile:hover{background:#f3f8f3;border-color:#a9cdbc}
+.planner-grid{display:grid;gap:20px;grid-template-columns:minmax(0,1fr) minmax(235px,30%);align-items:start}
+.planner-plans,.planner-side{display:grid;gap:13px;min-width:0}.planner-side>h3{line-height:33px}
+.planner-card{background:white;padding:18px;border-radius:15px;border:1px solid var(--line)}
+.planner-plan summary{cursor:pointer;list-style:none}.planner-plan summary:before{content:"+";float:right;color:var(--green);font-size:19px}
+.planner-plan[open] summary:before{content:"−"}.planner-plan h3{font-size:18px;margin-top:4px}.planner-tabs{padding:3px;display:flex;align-items:center;background:#f2f5f2;border-radius:10px}
+.planner-tab{white-space:nowrap;border:0;background:transparent;padding:5px 10px;color:#53655e;font-size:12px;border-radius:7px;cursor:pointer}
+.planner-tab[aria-pressed=true]{background:white;color:#18573f;box-shadow:0 1px 4px #18372d18}
+.planner-challenge,.planner-review{background:#fff7e6;padding:12px 15px;font-size:13px;color:#725128;margin:14px 0;border-radius:10px}
+.planner-challenge .planner-body{margin:3px 0 0;color:#684d30}.planner-step{display:grid;grid-template-columns:27px 1fr;gap:9px;padding:15px 0;border-top:1px solid var(--line)}
+.planner-step .planner-label{margin-bottom:4px}.planner-step .planner-line{gap:16px}
+.planner-number{color:#18694e;background:#eaf4eb;display:grid;place-items:center;width:24px;height:24px;border-radius:50%;font-weight:650;font-size:12px}
+.planner-stat{padding:10px 0;border-bottom:1px solid var(--line);font-size:13px}.planner-stat:first-child{padding-top:0}
+.planner-side .link{display:flex;gap:8px;margin-top:15px;align-items:center;font-size:13px;text-align:left}.planner-side .link .icon{width:16px;height:16px}
+.planner-measure{border-top:1px solid var(--line);padding:13px 0;font-size:13px}
+.planner-choice{display:flex;align-items:center;gap:9px;margin:14px 0}.planner-choice input{accent-color:var(--green);height:16px;width:16px}
+#modal .planner-line{margin-top:15px;justify-content:flex-end}.planner-review summary{display:flex;align-items:center;gap:7px;cursor:pointer;font-weight:600}.planner-review summary .icon{width:16px;height:16px}.planner-review p{margin:6px 0 12px}
+.planner-objectives:empty{display:none}
+@media(max-width:1080px){.planner-tile{padding:10px;gap:4px}.planner-grid{grid-template-columns:1fr}.planner-side{grid-template-columns:1fr 1fr}.planner-side>h3,.planner-side>.planner-small{grid-column:1/-1}}

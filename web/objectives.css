@@ -1,0 +1,30 @@
+.obj-brief{display:flex;align-items:center;gap:12px;padding:0 var(--pad);height:39px;background:#f2f7f2;border-bottom:1px solid var(--line);color:#4d655c;font-size:12.5px}
+.obj-brief strong{color:#1c5441}
+.obj-brief span{min-width:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.obj-brief button,.obj-controls button{flex-shrink:0;margin-left:auto;font-size:12.5px}
+.obj-box{border:1px solid #dce7df;background:#f7faf7;border-radius:13px;color:#344f46;font-size:13px}
+.obj-controls,.obj-line,.obj-links{display:flex;gap:14px;flex-wrap:wrap;align-items:center}
+.obj-controls{padding:13px 16px}
+.obj-controls label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:#465f56}
+.obj-controls select{background:white;color:#143d31;border:1px solid #d9e3dd;padding:5px 9px;min-width:132px;max-width:209px;border-radius:8px;font-size:13px}
+.obj-controls .obj-check{flex-direction:row;align-items:center;font-size:12.5px;gap:5px}
+.obj-check input{width:15px;height:15px;accent-color:var(--green)}
+.obj-controls button:after{content:" ＋"}
+.obj-controls button[aria-expanded=true]:after{content:" −"}
+.obj-controls button:not([aria-expanded]):after{content:""}
+.obj-detail:not(:empty){padding:0 16px 15px}
+.obj-caption{font-size:12.5px;color:#526961;line-height:1.55}
+.obj-report{margin-top:14px;border-top:1px solid #dce7df;padding-top:14px}
+.obj-line{justify-content:space-between}
+.obj-line strong{font-size:15px}
+.obj-line span,.obj-metrics small{font-size:12px;color:#516b60}
+.obj-metrics{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(126px,1fr));margin:12px 0}
+.obj-metrics strong{display:block;font-size:20px;font-variant-numeric:tabular-nums}
+.obj-metrics strong span{font-size:12px;font-weight:500;margin-left:7px;color:#536c64}
+.obj-learn{display:block;margin-top:13px}
+.obj-report p{margin:5px 0}
+.obj-report ul{margin:5px 0 0;padding-left:18px}
+.obj-report li{margin-bottom:4px}
+.obj-report .obj-next{margin-top:14px;font-weight:550;color:#1a5946}
+.obj-links{margin-top:12px}
+.obj-links .link{font-size:12.5px}

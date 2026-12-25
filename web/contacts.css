@@ -1,0 +1,54 @@
+.contact-settings {
+  margin: 16px 0 0;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--faint);
+  overflow: hidden;
+}
+.contact-settings details {padding: 0 14px}
+.contact-settings details + details {border-top: 1px solid var(--line)}
+.contact-settings details[open] {padding-bottom: 14px}
+.contact-settings summary {
+  padding: 12px 0;
+  cursor: pointer;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+.contact-settings summary:hover {color: var(--green)}
+.contact-settings summary span {float: right; color: var(--green); font-weight: 500}
+.contact-settings summary + .field {margin-top: 0}
+.contact-settings .field {margin-bottom: 8px}
+.contact-settings .cc-mute {
+  display:flex;
+  align-items:center;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 550;
+  margin: 12px 0 5px;
+}
+.contact-settings .cc-mute input {margin: 0; accent-color: var(--green)}
+.contact-settings .btn {margin-top: 11px}
+.contact-settings .cc-match {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+.contact-settings select {
+  min-width: 0;
+  max-width: 100%;
+  text-overflow: ellipsis;
+}
+.contact-settings .cc-match:not([hidden]) {
+  padding: 10px 12px;
+  background: var(--paper, #fff);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.cc-review {margin:12px 0;padding:10px 14px;background:var(--faint);border:1px solid var(--line);border-radius:11px}
+.cc-review summary {color:var(--green);cursor:pointer;font-size:13px;font-weight:600}
+.cc-candidate {width:100%;display:flex;align-items:center;justify-content:space-between;text-align:left;gap:9px;border-top:1px solid var(--line);padding:10px 0;font-size:13px;overflow-wrap:anywhere}
+.cc-candidate span {color:var(--muted);font-size:12px}
+.cc-candidate:hover strong {color:var(--green);text-decoration:underline}

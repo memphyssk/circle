@@ -1,0 +1,42 @@
+.ar-card {
+  margin: 18px 0;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 17px 19px;
+  overflow-wrap: anywhere;
+}
+.ar-head,.ar-foot,.ar-receipt,.ar-counts {display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+.ar-head {gap:16px}
+.ar-title {flex:1;min-width:190px}
+.ar-title h3 {font-size:15px}
+.ar-title .sc-help {margin:2px 0 0}
+.ar-card .ar-icon {background:#e3f1fc;color:#1564a5;font:700 20px Arial,sans-serif;letter-spacing:-1px}
+.ar-receipt {margin-top:14px;padding-top:14px;border-top:1px solid var(--line);gap:6px 12px;font-size:13px}
+.ar-receipt small {color:var(--muted);margin-left:auto}
+.ar-counts {color:#526762;font-size:13px;gap:6px 18px;font-variant-numeric:tabular-nums}
+.ar-receipt .ar-counts {flex:1 1 75%}
+.ar-groups {padding:0;border:none;min-width:0;margin:20px 0 14px}
+.ar-groups legend {font-weight:600;font-size:14px;padding:0 0 8px}
+.ar-group {display:grid;grid-template-columns:20px minmax(0,1fr) auto;align-items:center;gap:12px;cursor:pointer;padding:11px 6px;border-top:1px solid var(--line)}
+.ar-group:last-of-type {border-bottom:1px solid var(--line)}
+.ar-group:hover {background:var(--faint)}
+.ar-group input {accent-color:var(--green);width:17px;height:17px;margin:0}
+.ar-group strong {font-size:14px;font-weight:600}
+.ar-detail {display:block;color:#62746f;font-size:13px;line-height:1.45}
+.ar-amount {text-align:right;font-variant-numeric:tabular-nums}
+.ar-matching {background:#f2f7f4;padding:12px 14px;border-radius:10px;margin-bottom:14px}
+.ar-matching .sc-help {margin-bottom:0}
+.ar-sample {margin-top:10px;font-size:13px}
+.ar-sample summary {color:var(--green);cursor:pointer;font-weight:600}
+.ar-contact {display:grid;grid-template-columns:1fr 1fr 1.5fr;gap:10px;color:#47645b;border-top:1px solid #dae7e1;padding:8px 0;margin-top:6px}
+.ar-warn,.ar-warnings {color:#94472c}
+.ar-warnings {font-size:13px;padding:10px 14px 10px 30px;border-radius:9px;background:#fff4e4}
+.ar-foot {margin-top:16px}
+.ar-foot .ar-detail {margin-right:auto}
+.ar-card .error {margin-bottom:0}
+@media (max-width:960px) {
+  .ar-card {padding:15px 13px}
+  .ar-head {gap:12px}
+  .ar-contact {grid-template-columns:1fr 1fr}
+  .ar-contact span:last-child {grid-column:1/-1}
+}

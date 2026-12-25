@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Circle Bridge</title>
+  <link rel="stylesheet" href="popup.css">
+  <script defer src="popup.js"></script>
+</head>
+<body>
+  <header>
+    <svg aria-hidden="true" width="38" height="38" viewBox="0 0 40 40">
+      <rect width="40" height="40" rx="12" fill="#14664e"/>
+      <path d="M29 26a11 11 0 1 1-3-15" stroke="#fefdf1" stroke-width="5" stroke-linecap="round" fill="none"/>
+      <circle cx="30" cy="16" r="4" fill="#ffb054"/>
+    </svg>
+    <div>
+      <h1>Circle Bridge</h1>
+      <p id="mac" role="status">Checking Mac connection…</p>
+    </div>
+    <button id="refresh" title="Refresh all connections" aria-label="Refresh all connections">
+      <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M20 5v6h-6M20 11a8 8 0 1 0-1.6 6"/>
+      </svg>
+    </button>
+  </header>
+  <main>
+    <section id="linkedin" aria-labelledby="linkedin-title">
+      <div class="heading">
+        <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24">
+          <rect width="24" height="24" rx="4" fill="#0a66c2"/>
+          <circle cx="6.3" cy="6.3" r="1.7" fill="white"/>
+          <path fill="white" d="M4.8 9.5h3V19h-3zm5 0h2.9v1.3c.6-1 1.7-1.6 3.1-1.6 2.8 0 3.6 1.8 3.6 4.5V19h-3v-4.9c0-1.4-.3-2.2-1.7-2.2-1.4 0-1.9 1-1.9 2.4V19h-3z"/>
+        </svg>
+        <h2 id="linkedin-title">LinkedIn</h2>
+      </div>
+    </section>
+    <section id="x" aria-labelledby="x-title">
+      <div class="heading">
+        <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24">
+          <rect width="24" height="24" rx="4" fill="#141817"/>
+          <path d="M5 5h4.5L19 19h-4.5zM5 19l6-6.7M13 10.8 18.5 5" stroke="white" stroke-width="1.5" fill="none"/>
+        </svg>
+        <h2 id="x-title">X</h2>
+      </div>
+    </section>
+    <template id="controls">
+      <span class="state" role="status">Checking…</span>
+      <p class="detail" dir="auto"></p>
+      <div class="actions">
+        <label title="Reopen this tab in the background if it closes">
+          <input type="checkbox" role="switch" disabled>
+          Keep open
+        </label>
+        <button class="check" disabled>Check</button>
+        <button class="open" disabled>Open tab</button>
+      </div>
+    </template>
+    <div id="vision-panel">
+      <label><input id="vision" type="checkbox" role="switch" aria-describedby="vision-hint" disabled>Allow AI screenshots</label>
+      <p id="vision-hint">Chrome requires access to all sites for automatic screenshots. Circle sends screenshots only from its own LinkedIn and X tabs to OpenAI. Images can contain private content and pass through your workspace service when connected.</p>
+      <p id="vision-status" role="status" hidden></p>
+      <button id="remove-vision" hidden>Remove unused all-sites access</button>
+    </div>
+    <button id="debug-tab" title="Start a local 15-minute Chrome DevTools session on the active tab">
+      <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18v14H3zM7 10l3 2-3 2m6 0h4"/></svg>
+      Debug this tab <span>15 min · Local</span>
+    </button>
+    <p id="debug-notice" role="status" hidden></p>
+    <p id="notice" role="status" hidden></p>
+  </main>
+  <footer>
+    <p id="tip">Circle uses its own window. Keep open restores tabs.</p>
+    <p>Pair profiles in <b>Circle → Settings → Accounts</b>.</p>
+  </footer>
+</body>
+</html>

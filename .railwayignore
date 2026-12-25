@@ -1,0 +1,10 @@
+dist
+.git
+node_modules
+ChatGPT
+Mac
+Extension
+web
+tests
+docs
+prebuilt

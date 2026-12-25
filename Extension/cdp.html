@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tab diagnostics · Circle Bridge</title>
+  <link rel="stylesheet" href="cdp.css">
+  <script defer src="cdp-view.js"></script>
+  <script defer src="cdp.js"></script>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <svg aria-hidden="true" width="36" height="36" viewBox="0 0 40 40">
+        <rect width="40" height="40" rx="12" fill="#14664e"/>
+        <path d="M29 26a11 11 0 1 1-3-15" stroke="#fefdf1" stroke-width="5" stroke-linecap="round" fill="none"/>
+        <circle cx="30" cy="16" r="4" fill="#ffb054"/>
+      </svg>
+      <div>
+        <div class="eyebrow">Circle Bridge <span id="version"></span></div>
+        <h1>Tab diagnostics</h1>
+      </div>
+    </div>
+    <div class="controls">
+      <button id="stop" type="button" disabled>
+        <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12"><rect x="1" y="1" width="10" height="10" rx="2" fill="currentColor"/></svg>
+        Stop
+      </button>
+      <button id="save" type="button" disabled>
+        <svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none">
+          <path d="M8 1.5v9M4.5 7 8 10.5 11.5 7M1.5 10.5v2a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-2"/>
+        </svg>
+        Save JSON
+      </button>
+      <button id="copy" type="button" disabled>
+        <svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.5" fill="none">
+          <rect x="5.5" y="5.5" width="9" height="9" rx="2"/><path d="M3 11H2.5a1 1 0 0 1-1-1V3a1.5 1.5 0 0 1 1.5-1.5h7a1 1 0 0 1 1 1V3"/>
+        </svg>
+        Copy report
+      </button>
+    </div>
+    <p id="feedback" role="status" hidden></p>
+  </header>
+  <div id="session" data-state="starting">
+    <strong id="status" role="status">Starting</strong>
+    <bdi id="host" dir="ltr"></bdi>
+    <time id="countdown" role="timer" aria-label="Time remaining"></time>
+    <p id="message" role="status" hidden></p>
+  </div>
+  <main>
+    <section class="activity" aria-labelledby="activity-title">
+      <div class="heading">
+        <h2 id="activity-title">Recent activity</h2>
+        <button type="button" id="clear" disabled>Clear</button>
+      </div>
+      <div class="filters" role="group" aria-label="Filter events">
+        <button type="button" data-filter="all" aria-pressed="true">All <span>0</span></button>
+        <button type="button" data-filter="error" aria-pressed="false">Errors <span>0</span></button>
+        <button type="button" data-filter="network" aria-pressed="false">Network <span>0</span></button>
+        <button type="button" data-filter="console" aria-pressed="false">Console <span>0</span></button>
+        <button type="button" data-filter="page" aria-pressed="false">Page <span>0</span></button>
+      </div>
+      <ol id="events" tabindex="0" aria-label="Recorded events, newest first"></ol>
+      <div id="empty">
+        <svg aria-hidden="true" width="56" height="36" viewBox="0 0 56 36" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M2 19h12l5-10 8 21L34 4l5 15h15"/>
+        </svg>
+        <strong id="empty-title">Connecting to Chrome…</strong>
+        <p id="empty-detail"></p>
+      </div>
+    </section>
+    <aside aria-label="Latest tab measurements">
+      <section>
+        <div class="heading">
+          <h2>Performance</h2>
+        </div>
+        <div class="heap">
+          <div>
+            <div class="muted">JS heap</div>
+            <strong id="heap">—</strong><span> MB</span>
+          </div>
+          <svg id="trend" viewBox="0 0 144 42" role="img" aria-label="Recent JS heap samples, newest on the right">
+            <path d="M1 40H143" stroke="#d7e2db" stroke-dasharray="3 3"/>
+            <polyline fill="none" stroke="#167458" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </div>
+        <dl id="metrics"></dl>
+      </section>
+      <section>
+        <div class="heading">
+          <h2>Page</h2>
+          <span id="ready" class="muted"></span>
+        </div>
+        <dl id="dom"></dl>
+      </section>
+      <section>
+        <div class="heading">
+          <h2>Editors</h2>
+          <select id="editor" aria-label="Editor in page order" hidden></select>
+        </div>
+        <p id="editor-status" class="muted">Waiting for the first reading…</p>
+        <dl id="measurements" hidden></dl>
+      </section>
+    </aside>
+  </main>
+  <footer>
+    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4">
+      <rect x="3" y="7" width="10" height="8" rx="2"/><path d="M5 7V4a3 3 0 0 1 6 0v3M8 10v2"/>
+    </svg>
+    <p>Reports include measurements, timing and event categories. They exclude page text, passwords, URLs, headers, payloads and console messages.</p>
+  </footer>
+</body>
+</html>

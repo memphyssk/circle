@@ -1,0 +1,13 @@
+.cs-page .astra .astra-login {background:#161616;color:#fff;border-color:#161616;border-radius:18px;padding-inline:18px}
+.cs-page .astra .astra-login:hover:enabled {background:#343434}
+.cs-page .astra details {margin-top:18px;padding-top:14px;border-top:1px solid var(--cs-line)}
+.cs-page .astra .astra-progress {color:var(--cs-brand);font-weight:600}
+.astra-account {display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:12px;padding-top:12px;border-top:1px solid var(--cs-line)}
+.astra-account-info {flex:1 1 175px}
+.cs-page .astra-account .cs-note {margin:2px 0}
+dialog.astra-welcome {padding:26px 28px;border:1px solid #dce5df;border-radius:18px;width:min(410px,90vw);height:auto;background:#fffefa;color:#183c36;line-height:1.5;box-shadow:0 12px 56px #1234}
+dialog.astra-welcome::backdrop {background:#132d2b50}
+dialog.astra-welcome h2 {font-size:20px;margin:0}
+.astra-welcome .cs-actions {display:flex;gap:12px;justify-content:end}
+.astra-welcome .cs-button {border-radius:9px;color:#116449;padding:9px 14px;cursor:pointer}
+.astra-welcome .cs-primary {background:#16745c;color:#fff}

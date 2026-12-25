@@ -1,0 +1,204 @@
+package app
+
+import (
+	"bytes"
+	"encoding/json"
+	"github.com/local/circle/internal/service16"
+	"github.com/local/circle/internal/storage"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+type roundtrip16 struct{ h http.Handler }
+
+func (r roundtrip16) RoundTrip(req *http.Request) (*http.Response, error) {
+	w := httptest.NewRecorder()
+	r.h.ServeHTTP(w, req)
+	return w.Result(), nil
+}
+func TestServiceRoundTrip16(t *testing.T) {
+	cloudDir := t.TempDir()
+	cfg := Params{
+		Live: true, URL: "https://cloud-fixture.up.railway.app",
+		Secret: strings.Repeat("a", 64), Data: strings.Repeat("b", 64), Key: strings.Repeat("c", 64),
+	}
+	var logs bytes.Buffer
+	var stopService func()
+	server := func() roundtrip16 {
+		h, close, err := service16.ForTest(cloudDir, cfg.Data, cfg.Secret, &logs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(close)
+		stopService = close
+		return roundtrip16{h}
+	}
+	create := func(rt roundtrip16) (*Engine, *storage.Store) {
+		dir := t.TempDir()
+		if err := os.Chmod(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("CIRCLE_HOME", dir)
+		db, err := storage.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(db.Close)
+		a, err := New(db, func(string, any) {})
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.backup.transport = rt
+		return a, db
+	}
+	rt := server()
+	source, db := create(rt)
+	const profile = "https://www.linkedin.com/in/cloud-fixture/"
+	const author = "Fixture contact"
+	const text = "Fixture private feed note"
+	source.st.Settings.Account = profile
+	source.st.Settings.AIKey = "private-client-test-key"
+	source.st.Settings.Installation = "private-local-installation"
+	source.st.Settings.Write = true
+	source.st.Real.People = []Person{{Name: author, Star: true}}
+	source.st.Real.Cards = []Card{{ID: "fixture", Day: day(time.Now()), Created: time.Now().UnixMilli(), Status: "approved", ApprovedHash: "test-only", Approved: 100, Body: "Fixture text"}}
+	when := time.Now().UnixMilli()
+	f := feedPost{Site: "linkedin", Owner: profile, Observation: Observation{Text: text, Seen: when, URL: "https://www.linkedin.com/feed/update/urn:li:activity:123456789/"}, Extra: &feedExtra{}}
+	key := feedKey(f.Site, f.Owner, f.URL)
+	payload, err := json.Marshal(feedRecord{Post: &f})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = db.FeedPut(map[string][]byte{key: payload}, map[string]int64{key: when}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = source.Handle("backupConnect", cfg); err != nil {
+		t.Fatal(err)
+	}
+	wait := func() {
+		for i := 0; i < 2000; i++ {
+			source.mu.Lock()
+			done, msg := source.backup.cancel == nil, source.backup.message
+			source.mu.Unlock()
+			if done {
+				if msg != "" {
+					t.Fatal(msg)
+				}
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		t.Fatal("backup timeout")
+	}
+	wait()
+	v1 := source.st.Backup.Head
+	if !backupHash.MatchString(v1) {
+		t.Fatal("invalid receipt")
+	}
+	source.mu.Lock()
+	source.st.Real.People = append(source.st.Real.People, Person{Name: "Another contact"})
+	err = db.Save(&source.st)
+	source.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = source.Handle("backupNow", cfg); err != nil {
+		t.Fatal(err)
+	}
+	wait()
+	v2 := source.st.Backup.Head
+	if v1 == v2 || !backupHash.MatchString(v2) {
+		t.Fatal("new version missing")
+	}
+	for _, id := range []string{v1, v2} {
+		raw, err := os.ReadFile(filepath.Join(cloudDir, id+".circle"))
+		if err != nil || digest(raw) != id {
+			t.Fatal("lost remote object")
+		}
+		for _, value := range []string{cfg.Key, cfg.Data, cfg.Secret, author, text, profile, source.st.Settings.AIKey} {
+			if bytes.Contains(raw, []byte(value)) {
+				t.Fatal("plaintext leaked")
+			}
+		}
+	}
+	for i, id := range []string{v2, v1} {
+		dest, recovered := create(rt)
+		if _, err := dest.Handle("state", Params{}); err != nil {
+			t.Fatal(err)
+		}
+		resp, err := dest.Handle("backupList", cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		obj := resp.(Object)
+		if obj["Fresh"] != true || len(obj["Versions"].([]backupVersion)) != 2 {
+			t.Fatal("restore unavailable", obj)
+		}
+		p := cfg
+		p.ID = id
+		p.Key = strings.Repeat("d", 64)
+		rev := recovered.Revision()
+		if _, err = dest.Handle("backupRestore", p); err == nil || recovered.Revision() != rev {
+			t.Fatal("bad key modified profile")
+		}
+		p.Key = cfg.Key
+		if _, err = dest.Handle("backupRestore", p); err != nil {
+			t.Fatal(err)
+		}
+		var state State
+		if err = recovered.Load(&state); err != nil {
+			t.Fatal(err)
+		}
+		if len(state.Real.People) != 2-i || state.Real.People[0].Name != author || !state.Real.People[0].Star {
+			t.Fatal("contacts lost")
+		}
+		if state.Settings.AIKey != "" || state.Settings.Installation != "" || state.Settings.Write || len(state.Real.Cards) != 1 || state.Real.Cards[0].Status != "review" || state.Real.Cards[0].ApprovedHash != "" {
+			t.Fatal("unsafe credentials or cards")
+		}
+		if state.Backup.Paused != (i == 1) {
+			t.Fatal("old version not paused")
+		}
+		row, err := recovered.FeedGet(key)
+		if err != nil || !bytes.Equal(row, payload) {
+			t.Fatal("feed lost")
+		}
+		if _, err = dest.Handle("backupRestore", p); err == nil {
+			t.Fatal("restore over live profile")
+		}
+	}
+	if _, err = source.Handle("backupDisconnect", cfg); err != nil {
+		t.Fatal(err)
+	}
+	stopService()
+	old := cfg
+	cfg.Secret = strings.Repeat("e", 64)
+	cfg.Data = strings.Repeat("f", 64)
+	rt = server()
+	source.backup.transport = rt
+	if _, err = source.Handle("backupList", old); err == nil {
+		t.Fatal("old service token accepted")
+	}
+	resp, err := source.Handle("backupList", cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.(Object)["Resume"] != true {
+		t.Fatal("rotation lost resume")
+	}
+	cfg.ID = v2
+	if _, err = source.Handle("backupConnect", cfg); err != nil {
+		t.Fatal(err)
+	}
+	wait()
+	if source.st.Backup.Head == v2 || !backupHash.MatchString(source.st.Backup.Head) {
+		t.Fatal("resume did not commit")
+	}
+	if logs.Len() != 0 {
+		t.Fatal("sensitive cloud operation details logged")
+	}
+}

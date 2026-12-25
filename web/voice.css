@@ -1,0 +1,65 @@
+.cv-voice {
+  margin: -6px 0 25px;
+  background: #f3f7f4;
+  color: var(--ink);
+  padding: 17px 19px;
+  border-radius: 13px;
+}
+.cv-voice h3 { font-size: 15px }
+.cv-voice .cv-score { color: #37614f; font-size: 12px }
+.cv-voice .cv-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+  margin: 15px 0;
+}
+.cv-voice .cv-metrics div { display: flex; flex-direction: column-reverse }
+.cv-voice dt, .cv-voice .cv-note, .cv-voice .cv-vote span { font-size: 12px; color: #506c62 }
+.cv-voice dd { margin: 0; font-size: 22px; font-weight: 620; font-variant-numeric: tabular-nums }
+.cv-voice details { margin-top: 14px; border-top: 1px solid #dce7de; padding-top: 11px; font-size: 13px }
+.cv-voice summary { color: var(--green); cursor: pointer; font-weight: 560 }
+.cv-voice .cv-vote { margin-top: 10px }
+.cv-voice .cv-note { margin-top: 8px; line-height: 1.5 }
+
+.cv-controls {
+  display:flex;
+  align-items:center;
+  gap:8px;
+  margin:4px 0 9px;
+  width:fit-content;
+}
+.cv-controls .cv-record {
+  font-size:12px;
+  color:#17654f;
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+  font-weight:600;
+  background:#ebf6ef;
+  padding:5px 10px;
+  border-radius:20px;
+  white-space:nowrap;
+}
+.cv-controls .cv-record:hover { background:#dbefe4 }
+.cv-record .icon { width:15px; height:15px }
+.cv-controls select { font-size:12px; width:auto; padding:3px; border:none; color:var(--muted) }
+.ag-notes .cv-controls { flex-direction:column; margin:0 }
+#cv-recorder .cv-timer { font-variant-numeric:tabular-nums; color:#58726b; font-size:13px }
+#cv-recorder .cv-indicator {
+  display:flex;
+  align-items:center;
+  gap:9px;
+  background:var(--faint);
+  font-size:13px;
+  padding:10px 13px;
+  border-radius:10px;
+  margin-bottom:13px;
+}
+#cv-recorder .cv-indicator i { width:9px; height:9px; background:#98aea6; border-radius:50% }
+#cv-recorder[data-phase=recording] i { background:#c94138; box-shadow:0 0 0 4px #c9413819 }
+#cv-recorder[data-phase=done] i { background:var(--green) }
+#cv-recorder textarea { font-size:15px; line-height:1.55 }
+#cv-recorder .cv-caption { display:flex; gap:9px; justify-content:space-between; color:#51665f; font-size:12px }
+#cv-recorder .cv-error, #cv-recorder .cv-limit { font-size:13px; color:#923925 }
+#cv-recorder .cv-error:not(:empty) { margin-top:10px }
+#cv-recorder [hidden] { display:none }

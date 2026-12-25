@@ -1,0 +1,86 @@
+{
+  "manifest_version": 3,
+  "name": "Circle Bridge",
+  "description": "Connect Circle on your Mac to LinkedIn and X. Discover public Reddit discussions in temporary background tabs.",
+  "version": "0.38.44",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAyaPPWJPHXzWMc/nwMZw+Adw2xLxwE0VGtI3zNY3asGoYf6+NR2BnKswXQdgpQWAIwhfxoH4vRC6Fi/43Tm9igccGLNlnNn1tIuGQqlE/piTvLYqXl5FX/+frg5ZYvdDIZXOJl3DUv021wllRwgn8FxX+LVSaAwTscpwHxqZFjl8GDrswoYpoJvG/YFkilbmmt95ZVFj9Z1Wgb6Onb3SIvMyMt34chdkeFP02qucVchuKpWBtwgDu/QvrW0cUQ4g5igRJR0SPNo+j/9aUqx4v67hvtdU0j/qNZiuqKdwjmQSXXhBYkHg9nfebMBatQYGD00ifHQIDbQdmCNFWECLCLQIDAQAB",
+  "minimum_chrome_version": "116",
+  "permissions": [
+    "nativeMessaging",
+    "storage",
+    "alarms",
+    "activeTab",
+    "debugger"
+  ],
+  "host_permissions": [
+    "https://www.linkedin.com/*",
+    "https://x.com/*",
+    "https://www.reddit.com/*"
+  ],
+  "background": {
+    "service_worker": "worker.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.linkedin.com/*"
+      ],
+      "js": [
+        "protocol.js",
+        "feed.js",
+        "navigator.js",
+        "thread.js",
+        "outreach.js",
+        "linkedin.js"
+      ],
+      "run_at": "document_start",
+      "world": "ISOLATED"
+    },
+    {
+      "matches": [
+        "https://x.com/*"
+      ],
+      "js": [
+        "protocol.js",
+        "feed.js",
+        "navigator.js",
+        "x.js"
+      ],
+      "run_at": "document_start",
+      "world": "ISOLATED"
+    },
+    {
+      "matches": [
+        "https://www.reddit.com/*"
+      ],
+      "include_globs": [
+        "https://www.reddit.com/search*",
+        "https://www.reddit.com/r/*/comments/*"
+      ],
+      "js": [
+        "reddit.js"
+      ],
+      "run_at": "document_idle",
+      "world": "ISOLATED"
+    }
+  ],
+  "incognito": "not_allowed",
+  "action": {
+    "default_title": "Circle Bridge · LinkedIn, X and Reddit",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "circle-16.png",
+      "32": "circle-32.png",
+      "64": "circle-64.png"
+    }
+  },
+  "icons": {
+    "16": "circle-16.png",
+    "32": "circle-32.png",
+    "64": "circle-64.png",
+    "128": "circle-128.png"
+  },
+  "optional_host_permissions": [
+    "<all_urls>"
+  ]
+}

@@ -1,0 +1,48 @@
+.sc-header{flex-wrap:wrap;margin:0 0 7px}
+.sc-help{color:#62746f;line-height:1.5;font-size:13px;margin:5px 0;overflow-wrap:anywhere}
+.sc-nav,.sc-tabs,.sc-record{display:flex;align-items:center;gap:12px}
+.sc-nav{margin:24px 0 13px;justify-content:space-between;flex-wrap:wrap}
+.sc-nav input[type=search]{max-width:340px;flex:1;min-width:200px}
+.sc-tabs{padding:3px;border-radius:10px;background:#edf1ed;gap:1px}
+.sc-tab{font-weight:550;font-size:13px;padding:7px 13px;color:#536a62;border-radius:8px}
+.sc-tab[aria-pressed=true]{background:#fff;color:#185f4a;box-shadow:0 1px 3px #21372c1a}
+.sc-status{margin:10px 0;min-height:26px}
+.sc-list{border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.sc-record{padding:17px 19px;width:100%;gap:16px;text-align:left;overflow-wrap:anywhere}
+.sc-record+.sc-record,.sc-record+.sc-trial,.sc-trial+.sc-trial,.sc-trial+.sc-record{border-top:1px solid var(--line)}
+.sc-trial{display:flex;align-items:center;padding-right:16px}
+.sc-trial .sc-record{flex:1;min-width:0}
+.sc-record .grow{min-width:0}
+.sc-record strong{display:block;color:var(--ink);font-size:15px;margin:3px 0}
+.sc-open:hover{background:var(--faint)}
+.sc-icon{flex:0 0 40px;height:40px;display:grid;place-items:center;background:#f5eedb;color:#835c19;border-radius:12px;font-weight:700;font-size:17px}
+.sc-WhatsApp{background:#dcf4e7;color:#18573d}
+.sc-Telegram{background:#e1effa;color:#285f8a}
+.sc-YouTube{background:#ffe3dd;color:#983625}
+.sc-Podcast{background:#eee8fc;color:#6b3b8d}
+.sc-preview{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:#526762;font-size:13px}
+.sc-date{white-space:nowrap}
+.sc-arrow{color:#74847f;font-size:20px}
+.sc-blank>h3{padding:24px 22px 0}
+.sc-blank>.sc-help{padding:0 22px 20px}
+.sc-guide{margin:20px 0;max-width:730px}
+.sc-guide summary{color:var(--green);font-size:13px;font-weight:550;cursor:pointer}
+.sc-guide p{margin-top:10px}
+.sc-dialog h3{margin:4px 0;overflow-wrap:anywhere}
+.sc-stat{padding:10px 14px;border-radius:9px;background:var(--mint);color:#154e3d;margin:14px 0;font-size:13px}
+.sc-message,.sc-entry{border-top:1px solid var(--line);padding:13px 0;font-size:14px;overflow-wrap:anywhere}
+.sc-message p{white-space:pre-wrap;line-height:1.5}
+.sc-scroll{overflow:auto;max-height:35vh}
+.sc-issue{color:#914526;overflow-wrap:anywhere}
+.sc-dialog .field{overflow-wrap:anywhere}
+.sc-dialog select{max-width:100%}
+@media(max-width:1060px){.sc-tab{padding:7px 10px}.sc-record{padding:15px 13px;gap:12px}}
+
+.sc-dialog [hidden],#modal .actions button[hidden]{display:none!important}
+.sc-Substack{background:#ffead8;color:#b44d0a}
+.sc-Reddit{background:#ffdfd2;color:#a63c1a}
+.sc-follow,.sc-follow-add{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.sc-follow{margin:15px 0 18px}
+.sc-follow>small{margin-right:4px}
+.sc-follow .sc-follow-add{font-size:13px;padding:6px 12px 6px 7px;gap:6px}
+.sc-follow .sc-icon{flex-basis:24px;width:24px;height:24px;border-radius:7px;font-size:12px}

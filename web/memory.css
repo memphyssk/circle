@@ -1,0 +1,31 @@
+.mem-page {overflow-wrap:anywhere}
+.mem-line,.mem-row,.mem-check,.mem-contact {display:flex;align-items:center;gap:11px;flex-wrap:wrap}
+.mem-line,.mem-contact {justify-content:space-between}
+.mem-help,.mem-page small {line-height:1.5;color:#61746d;font-size:13px}
+.mem-help {margin:7px 0 12px}
+.mem-page h2,.mem-page h3 {margin:0}
+.mem-page .mem-search {margin:6px 0 17px}
+.mem-grid {display:grid;grid-template-columns:minmax(155px,24%) minmax(0,1fr);gap:21px}
+.mem-contacts {max-height:66vh;overflow:auto}
+.mem-contact {padding:10px 12px;width:100%;border-radius:10px;margin-bottom:3px;font-weight:540}
+.mem-contact[aria-pressed=true],.mem-contact:hover {background:var(--mint);color:var(--green)}
+.mem-tabs {margin-bottom:12px;flex-wrap:wrap}
+.mem-tabs .mem-tab {padding:7px 12px}
+.mem-card,.mem-editor {border:1px solid var(--line);border-radius:14px;padding:16px 19px;margin-bottom:12px}
+.mem-card .link {font-size:13px}
+.mem-card .mem-line .link {font-size:16px}
+.mem-label,.mem-complete {border-radius:7px;padding:4px 9px;background:var(--mint);color:var(--green);font-size:12px;font-weight:550}
+.mem-date,.mem-complete {display:block;margin:10px 0;font-size:13px;color:var(--green)}
+.mem-now {color:#995324}
+.mem-text {margin:10px 0;white-space:pre-wrap}
+.mem-actions {margin-top:11px;gap:14px}
+.mem-draft {margin-top:12px;border-top:1px solid var(--line);padding-top:12px}
+.mem-draft select {flex:1;min-width:135px;font-size:13px}
+.mem-editor {display:grid;gap:14px;margin-top:18px;background:var(--faint)}
+.mem-editor .mem-help {margin:0}
+.mem-field {display:grid;gap:5px;font-weight:560;font-size:13px}
+.mem-field :is(input,textarea,select) {font-size:14px;font-weight:400}
+.mem-fields {display:grid;grid-template-columns:1fr 1fr;align-items:end;gap:14px}
+.mem-check {margin-bottom:11px;gap:6px}
+.mem-check input {accent-color:var(--green);width:16px;height:16px}
+@media(max-width:960px){.mem-grid{gap:12px}.mem-tabs .mem-tab{font-size:12px;padding:7px 9px}.mem-card {padding:13px}}

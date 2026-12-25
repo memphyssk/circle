@@ -1,0 +1,83 @@
+:root {
+  --green:#136b54;
+  --muted:#576b64;
+  --line:#dce5df;
+  color:#172e2c;
+  background:#f3f5f1;
+  font:13px/1.45 -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+}
+* { box-sizing:border-box }
+[hidden] { display:none !important }
+body { margin:0; width:364px; padding:16px }
+h1, h2, p { margin:0 }
+h1 { font-size:18px; letter-spacing:-.6px; line-height:1.2 }
+h2 { font-size:15px; letter-spacing:-.2px; font-weight:650 }
+header, .heading, .actions, label { display:flex; align-items:center; gap:8px }
+header { gap:11px; margin:0 2px 15px }
+#mac { font-size:12px; color:var(--muted); margin-top:2px }
+#mac::before { content:""; display:inline-block; width:7px; height:7px; margin:0 6px 1px 0; border-radius:50%; background:#879791 }
+#mac[data-state=online]::before { background:#188264 }
+#mac[data-state=offline]::before { background:#d48930 }
+#refresh { margin-left:auto; padding:7px; color:var(--green) }
+section {
+  background:white; border:1px solid var(--line); border-radius:14px; padding:14px;
+  display:grid; grid-template-columns:auto 1fr; align-items:center; gap:7px;
+  box-shadow:0 1px 2px #172e2c06;
+}
+section + section { margin-top:10px }
+.state {
+  justify-self:end; padding:3px 9px; border-radius:14px; font-size:12px;
+  background:#eef1ed; color:var(--muted); font-weight:550;
+}
+.state[data-state=ready] { color:#116449; background:#e2f4ea }
+.state:is([data-state=signedOut], [data-state=conflict], [data-state=unavailable], [data-state=noAccess], [data-state=noScript], [data-state=unidentified]), #notice {
+  color:#764c21; background:#fff3dc;
+}
+.detail, .actions { grid-column:1 / -1 }
+.detail { min-height:19px; color:var(--muted) }
+.detail[title]:not([title=""]) { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.actions { margin-top:4px; padding-top:11px; border-top:1px solid #ecf0ed }
+label { margin-right:auto; font-size:12px; font-weight:550; min-height:30px; cursor:pointer }
+input {
+  appearance:none; cursor:pointer; position:relative; margin:0;
+  width:30px; height:18px; border-radius:12px; background:#80928b;
+}
+input::after {
+  content:""; position:absolute; top:2px; left:2px; width:14px; height:14px;
+  background:white; border-radius:50%; box-shadow:0 1px 2px #132f2850;
+}
+input:checked { background:var(--green) }
+input:checked::after { left:14px }
+button {
+  display:grid; place-items:center; min-height:31px; border:1px solid #d5dfd9; border-radius:8px;
+  padding:0 11px; color:inherit; font:inherit; font-size:12px; font-weight:600; background:white; cursor:pointer;
+}
+button:hover:enabled { background:#eff7f1 }
+.check { min-width:71px }
+.open { background:var(--green); color:white; border-color:var(--green); min-width:78px }
+.open:hover:enabled { background:#105e4a }
+:focus-visible { outline:2px solid #269a7e; outline-offset:3px }
+:disabled { opacity:.55; cursor:default }
+footer, #notice { margin-top:10px; color:var(--muted); font-size:12px; line-height:1.4 }
+footer { padding:0 2px }
+footer b { color:#2d5047; font-weight:600; white-space:nowrap }
+#notice { border-radius:9px; padding:9px 12px; overflow-wrap:anywhere }
+#vision-panel { margin:10px 0 0; padding:6px 14px 10px; border:1px solid var(--line); border-radius:14px; background:white }
+#vision-panel label { font-size:13px }
+#vision-hint, #vision-status { color:var(--muted); font-size:12px; line-height:1.4 }
+#vision-status { margin-top:4px; color:#764c21 }
+#remove-vision { margin-top:8px }
+@media (prefers-reduced-motion:no-preference) {
+  input::after { transition:left .13s }
+  #refresh[aria-busy=true] svg { animation:rotate .9s linear infinite }
+  @keyframes rotate { to { transform:rotate(360deg) } }
+}
+#debug-tab {width:100%;margin-top:9px;min-height:34px;display:flex;align-items:center;gap:7px;color:var(--green)}
+#debug-tab span {margin-left:auto;color:var(--muted);font-size:11px;font-weight:500}
+#debug-notice {margin:5px 3px 0;color:#764c21;font-size:12px}
+
+body.setup { margin: 8vh auto; width: min(100%, 470px) }
+.setup section, .setup #debug-tab, .setup footer, .setup #refresh { display:none }
+.setup #vision-panel { background:white; padding:24px; border:1px solid var(--line); border-radius:14px }
+.setup #vision-panel label { font-size:17px }
+.setup #vision-panel p { margin-top:14px; font-size:14px; line-height:1.55 }

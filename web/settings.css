@@ -1,0 +1,127 @@
+/* Scoped to the settings surface, including every label and native control. */
+.cs-page {
+  --cs-ink:#183c36; --cs-brand:#16745c; --cs-muted:#60736e; --cs-line:#dce5df;
+  width: min(810px, 100%); margin: 0 auto; padding: 4px 2px 40px;
+  color:var(--cs-ink); font:14px/1.48 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  text-align:left; overflow-wrap:anywhere; min-width:0;
+}
+.cs-page, .cs-page * { box-sizing:border-box }
+.cs-page [hidden] { display:none !important }
+.cs-page .cs-panel {
+  background:#fffefa; border:1px solid var(--cs-line); border-radius:16px;
+  margin:0 0 16px; padding:20px 23px; box-shadow:0 2px 3px #183c3603;
+}
+.cs-page :is(.cs-bar,.cs-heading,.cs-actions,.cs-tabs,.cs-toggle,.cs-volume) {
+  display:flex; align-items:center; gap:10px;
+}
+.cs-page .cs-bar { justify-content:space-between; margin-bottom:18px; flex-wrap:wrap }
+.cs-page .cs-heading { margin-bottom:14px }
+.cs-page .cs-icon { color:var(--cs-brand); display:inline-flex; flex:none }
+.cs-page .cs-title { margin:0; color:var(--cs-ink); font-size:17px; font-weight:650; letter-spacing:-.3px }
+.cs-page :is(.cs-state,.cs-ok) {
+  color:var(--cs-muted); background:#eef1ed; margin-left:auto; padding:4px 10px;
+  border-radius:18px; font-weight:550; font-size:12px; text-align:center;
+}
+.cs-page .cs-ok { background:#e2f4ea; color:#116449 }
+.cs-page .cs-navigator { margin:12px 0; border-top:1px solid #e6ede7; padding-top:12px }
+.cs-page .cs-navigator .cs-heading { margin-bottom:6px; flex-wrap:wrap }
+.cs-page .cs-navigator .cs-heading span { margin-left:0 }
+.cs-page .cs-navigator button { margin-left:auto; padding:5px 10px; min-height:28px; font-size:12px }
+.cs-page .cs-navigation-progress {
+  display:flex; flex-wrap:wrap; gap:4px 12px; background:#edf5ef; color:var(--cs-ink);
+  padding:9px 12px; margin-top:10px; border-radius:9px; font-size:13px;
+}
+.cs-page .cs-note,.cs-page .cs-steps { font-size:13px; line-height:1.55; color:var(--cs-muted); margin:8px 0 }
+.cs-page .cs-steps { padding-left:20px; color:var(--cs-ink); margin-bottom:14px }
+.cs-steps li { padding-left:5px; margin:4px 0 }
+.cs-steps li::marker { color:var(--cs-brand); font-weight:600 }
+.cs-page .cs-identity { font-size:14px; color:var(--cs-ink); margin:8px 0; -webkit-user-select:text; user-select:text }
+.cs-page .cs-warning { padding:10px 14px; background:#fff3dc; border-radius:9px; color:#764c21; margin:8px 0 14px }
+.cs-page .cs-actions { flex-wrap:wrap; margin-top:16px; gap:8px }
+.cs-page .cs-button {
+  appearance:none; padding:8px 13px; border:1px solid #d5dfd9; border-radius:9px;
+  background:#fff; font:550 13px/1.3 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  color:var(--cs-ink); min-height:34px; cursor:pointer; box-shadow:0 1px 2px #20393008;
+  width:auto; letter-spacing:0; text-transform:none; white-space:normal;
+}
+.cs-page .cs-button:hover:enabled { background:#eff7f1 }
+.cs-page .cs-button:disabled { opacity:.5; cursor:default }
+.cs-page .cs-button.cs-primary { background:var(--cs-brand); color:white; border-color:var(--cs-brand) }
+.cs-page .cs-button.cs-primary:hover:enabled { background:#105e4a }
+.cs-page .cs-button.cs-danger { border-color:transparent; color:#9d4141; background:transparent; box-shadow:none }
+.cs-page .cs-button.cs-danger:hover:enabled { background:#fbebeb }
+.cs-page .cs-tabs { padding:3px; gap:2px; background:#e9efea; border-radius:11px; flex-wrap:wrap }
+.cs-page .cs-button.cs-tab { background:transparent; border-color:transparent; box-shadow:none; color:var(--cs-muted); padding:6px 12px; min-height:30px }
+.cs-page .cs-tab[aria-pressed=true] { color:var(--cs-ink); background:#fff; box-shadow:0 1px 4px #163c3620; border-radius:8px }
+.cs-page .cs-details { padding-top:2px }
+.cs-page .cs-details summary { color:var(--cs-brand); font-size:14px; font-weight:550; cursor:pointer }
+.cs-page .cs-field { display:block; font-size:14px; text-transform:none; margin:12px 0 }
+.cs-page .cs-label { color:var(--cs-ink); font-weight:550; font-size:14px; letter-spacing:normal; text-transform:none }
+.cs-page :is(.cs-input,.cs-count) {
+  display:block; width:100%; min-width:0; padding:9px 11px; margin-top:5px; background:#fff;
+  border:1px solid #d2ded7; border-radius:8px; color:var(--cs-ink); font:inherit; line-height:1.35;
+}
+.cs-page .cs-input::placeholder { color:#71827c; opacity:1 }
+.cs-page textarea.cs-input { min-height:75px; max-height:220px; resize:vertical }
+.cs-page .cs-count { margin:0; width:76px; cursor:pointer }
+.cs-page .cs-words { flex:1; min-width:0 }
+.cs-page :is(.cs-toggle,.cs-volume) {
+  align-items:center; justify-content:space-between; padding:12px 0; gap:24px;
+  border-top:1px solid #e6ede7; cursor:pointer; letter-spacing:0; text-transform:none;
+}
+.cs-page .cs-volume { cursor:default }
+.cs-page .cs-toggle .cs-note { margin:2px 0 0; font-weight:400 }
+.cs-page input.cs-switch {
+  appearance:none; -webkit-appearance:none; width:36px; height:22px; min-height:0;
+  position:relative; margin:0; border:0; border-radius:22px; background:#c1cac5; padding:0;
+  flex:none; cursor:pointer; transition:background .15s;
+}
+.cs-page .cs-switch::after {
+  content:""; position:absolute; inset:3px auto auto 3px; width:16px; height:16px;
+  border-radius:50%; background:white; box-shadow:0 1px 3px #143b3530; transition:transform .15s;
+}
+.cs-page .cs-switch:checked { background:var(--cs-brand) }
+.cs-page .cs-switch:checked::after { transform:translateX(14px) }
+.cs-page :is(.cs-switch, .cs-input):disabled { opacity:.52; cursor:default }
+.cs-page :is(input,textarea,select,button,summary):focus-visible { outline:3px solid #56b49999; outline-offset:2px }
+.cs-page :last-child.cs-note { margin-bottom:0 }
+@media (max-width:1020px) {
+  .cs-page .cs-panel { padding:18px }
+  .cs-page .cs-button.cs-tab { padding-inline:9px }
+}
+@media (prefers-reduced-motion:reduce) {
+  .cs-page input.cs-switch,.cs-page .cs-switch::after { transition:none }
+}
+.cs-page .cs-count:disabled { background:#f3f5f2; color:#70817d; cursor:default }
+.cs-page .cs-heading .cs-ok,.cs-page .cs-heading .cs-state { flex-shrink:0 }
+.cs-page .cs-networks {
+  display:grid; gap:0 16px; align-items:start;
+  grid-template-columns:repeat(auto-fit,minmax(min(343px,100%),1fr));
+}
+.cs-networks .cs-panel { min-width:0; width:100% }
+.cs-networks .cs-heading { flex-wrap:wrap; gap:7px; margin-bottom:12px }
+.cs-networks .cs-tab-status {
+  display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:5px 12px;
+  font-size:13px; font-weight:550; color:var(--cs-muted);
+}
+.cs-networks :is(.cs-seen,.cs-unseen,.cs-attention) { display:inline-flex; align-items:center; gap:7px }
+.cs-networks :is(.cs-seen,.cs-unseen,.cs-attention)::before {
+  content:""; width:7px; height:7px; border-radius:50%; background:#93a49c;
+}
+.cs-networks .cs-seen { color:var(--cs-brand) }
+.cs-networks .cs-seen::before { background:#188463 }
+.cs-networks .cs-attention { color:#804c15 }
+.cs-networks .cs-attention::before { background:#c77d1d }
+.cs-networks .cs-time { font-size:12px; font-weight:400; font-variant-numeric:tabular-nums }
+.cs-networks .cs-tab-status:has(.cs-pending) .cs-time { display:none }
+.cs-networks .cs-pending { font-size:12px; color:var(--cs-brand) }
+.cs-networks .cs-identity { font-size:13px }
+.cs-networks .cs-actions + .cs-toggle { margin-top:14px }
+.cs-networks .cs-toggle:last-child { padding-bottom:0 }
+.cs-networks .cs-toggle { gap:14px }
+
+.cs-page .cs-review-options{display:grid;grid-template-columns:1fr 1.15fr 1.45fr;gap:14px;align-items:end}
+.cs-page .cs-review-options .cs-field{min-width:0;margin-block:10px}
+.cs-page .cs-review-options .cs-input{width:100%;height:39px;padding:7px 9px;font-size:13px}
+.cs-page .cs-advanced>summary{cursor:pointer;color:var(--green);font-weight:550;margin:12px 0}
+@media(max-width:980px){.cs-page .cs-review-options{grid-template-columns:1fr 1fr}.cs-page .cs-review-options>label:last-child{grid-column:span 2}}

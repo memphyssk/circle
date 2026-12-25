@@ -1,0 +1,8 @@
+.cs-page .phone-panel .phone-address { width:auto; min-width:140px }
+.phone-panel :is(.phone-url,.phone-code,.phone-fingerprint) {
+ display:block; user-select:text; -webkit-user-select:text; overflow-wrap:anywhere; color:#183c36;
+ font-variant-numeric:tabular-nums;
+}
+.phone-panel .phone-code { font-size:26px; letter-spacing:.1em; margin:4px 0 10px; color:#12644f }
+.phone-panel .phone-url { font-size:17px; font-weight:600 }
+.phone-panel .phone-fingerprint { padding:10px 12px; background:#eff3f0; border-radius:8px; font-size:12px; line-height:1.6 }

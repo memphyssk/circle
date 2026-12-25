@@ -1,0 +1,9 @@
+.pubBox{margin:18px 0;padding:18px;border:1px solid #dbe6de;border-radius:14px;background:#f6f9f6;overflow-wrap:anywhere}
+.pubBox .eyebrow{margin-bottom:9px;color:var(--green)}
+.pubChoice{margin-top:9px;border-radius:10px;padding:10px 14px;border:1px solid #b5cfbf;background:white;color:#144e40;font-weight:540}
+.pubState{font-size:13px;color:#476257;padding:9px 0;overflow-wrap:anywhere}
+.pubGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:12px}
+.pubGrid figure{margin:0}.pubGrid figcaption{font-size:12px;text-align:center;color:var(--muted)}
+.pubGrid img,.pubGrid video{width:100%;border-radius:9px}.pubGrid.pubVideo{display:block;max-width:490px;margin:12px auto 0}
+.pubControls{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.pubControls:empty,.pubFiles:empty{display:none}.pubControls .btn{font-size:12px;padding:5px 9px}
