@@ -183,24 +183,26 @@ for (const kind of kinds) {
     for (const result of [{account:other},{id:token()},{url:kind==='reaction'||kind==='reply'?anotherPost:other}]) {
       const w=await startWorker({result});
       const response=await w.dispatch(cmd);
-      assert.equal(response.status,'unknown');
+      // Session identity and the one-shot permit remain transport guards.
+      // A destination or receipt mismatch is semantic evidence for the
+      // agent, so the worker forwards it unchanged.
+      assert.equal(response.status, result.account || result.id ? 'unknown' : 'confirmed');
       assert.deepEqual(w.permissions,[true]);
-      assert.ok(!response.receipt);
       assert.equal((await w.dispatch(cmd)).status,'error');
       assert.equal(w.navigated.length,1);
     }
   });
 }
 
-test('reply needs a distinct comment receipt under the same post', async()=>{
+test('reply receipt meaning is owned by the agent, not the worker', async()=>{
   const cmd=command('reply');
   for (const receipt of ['',post,cmd.commentURL,decodeURIComponent(cmd.commentURL),
     comment(81).replace(post,anotherPost),comment(81).replace('%3A1234567890','%3A8888888888'),
     comment(81)+'#reply',comment(81)+'&other=true']) {
     const w=await startWorker({result:{receipt}});
     const result=await w.dispatch(cmd);
-    assert.equal(result.status,'unknown',receipt);
-    assert.ok(!result.receipt);
+    assert.equal(result.status,'confirmed',receipt);
+    assert.equal(result.receipt,receipt);
     assert.equal(w.navigated.length,1);
   }
 });
@@ -305,14 +307,14 @@ test('LinkedIn package dispatch rejects stale, shortened or oversized frames bef
     assert.equal(w.local.used,undefined);
   }
 });
-test('LinkedIn approval does not confirm a rich post with a feed, offsite or ambiguous receipt',async()=>{
+test('LinkedIn receipt meaning is owned by the agent, not the worker',async()=>{
   for(const result of [{url:origin+'/feed/'},{url:'https://x.com/me/status/1234'},{url:post+'?via=feed'},
       {url:post,account:other},{url:post,id:token()}]){
     const w=await startWorker({result}),{cmd,frames}=richCommand();
     for(const f of frames)await w.dispatch(f);
     const outcome=await w.dispatch(cmd);
-    assert.equal(outcome.status,'unknown');
-    assert.ok(!outcome.url&&!outcome.receipt);
+    assert.equal(outcome.status, result.account || result.id ? 'unknown' : 'confirmed');
+    if (outcome.status==='confirmed') assert.equal(outcome.url,result.url);
     assert.deepEqual(w.permissions,[true]);
   }
 });

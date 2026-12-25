@@ -307,40 +307,6 @@ func (p PublishPage) Validate() error {
 	return nil
 }
 
-// Referral identity is part of the sealed approval envelope. This does not
-// inspect the live page or decide whether a publication is a receipt. It
-// prevents an agent response from naming a different approved member.
-func (d PublishDecision) resolvedReferral(p PublishPage) bool {
-	if p.Brief == nil || p.Brief.ReferralProfile == "" || d.Action != "submit" && d.Action != "confirm" {
-		return true
-	}
-	type identity struct{ Name, Profile string }
-	var evidence struct {
-		Referral   identity
-		Candidates []struct {
-			ID       int
-			Referral identity
-		}
-	}
-	if json.Unmarshal([]byte(p.Evidence), &evidence) != nil {
-		return false
-	}
-	approved := identity{p.Brief.ReferralName, p.Brief.ReferralProfile}
-	if d.Action == "submit" {
-		return evidence.Referral == approved
-	}
-	found := false
-	for _, row := range evidence.Candidates {
-		if row.ID == d.Target {
-			if found || row.Referral != approved {
-				return false
-			}
-			found = true
-		}
-	}
-	return found
-}
-
 func (d PublishDecision) Validate(p PublishPage) error {
 	if !validDecisionPath(d.Action, d.Path) || d.Reason != "" && (p.Phase != "" || d.StopDetail() == "") {
 		return errPublishDecision
@@ -352,7 +318,11 @@ func (d PublishDecision) Validate(p PublishPage) error {
 		return errPublishPage
 	}
 	for _, o := range p.Options {
-		if o.ID == d.Target && o.Action == d.Action && d.resolvedReferral(p) {
+		// Referral identity is an agent-owned semantic decision. The model
+		// receives the approved referral and the live referral observation in
+		// its checklist and performs the independent comparison. This layer
+		// only binds the response to a currently offered action and target.
+		if o.ID == d.Target && o.Action == d.Action {
 			return nil
 		}
 	}

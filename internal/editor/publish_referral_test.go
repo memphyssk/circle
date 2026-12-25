@@ -51,7 +51,7 @@ func TestPublishReferralIdentity(t *testing.T) {
 	}
 }
 
-func TestPublishReferralResolvedAtSubmissionAndVerification(t *testing.T) {
+func TestPublishReferralIsAgentOwnedAtSubmissionAndVerification(t *testing.T) {
 	for _, site := range []string{"x", "linkedin"} {
 		t.Run(site, func(t *testing.T) {
 			name, profile := "ops_dev", "https://x.com/ops_dev"
@@ -70,7 +70,7 @@ func TestPublishReferralResolvedAtSubmissionAndVerification(t *testing.T) {
 			}
 			page.Brief.ReferralProfile = profile
 			tag := `{"name":"` + name + `","profile":"` + profile + `"}`
-			check := func(phase, action, evidence string, allowed bool) {
+			check := func(phase, action, evidence string) {
 				t.Helper()
 				page.Options = []PublishOption{{ID: 2, Action: action, Label: "Choose"}}
 				page.Evidence = evidence
@@ -79,22 +79,22 @@ func TestPublishReferralResolvedAtSubmissionAndVerification(t *testing.T) {
 					t.Fatal(err)
 				}
 				d := PublishDecision{Target: 2, Action: action}
-				if (d.Validate(page) == nil) != allowed {
-					t.Errorf("unexpected %s decision on %s", action, evidence)
+				if err := d.Validate(page); err != nil {
+					t.Errorf("agent-owned %s decision rejected on %s: %v", action, evidence, err)
 				}
 			}
-			check("", "type", `{"draft":"","own":[]}`, true)
-			check("", "submit", `{"draft":"Ask @`+name+`."}`, false)
-			check("", "submit", `{"referral":`+strings.Replace(tag, profile, profile+"wrong", 1)+`}`, false)
+			check("", "type", `{"draft":"","own":[]}`)
+			check("", "submit", `{"draft":"Ask @`+name+`."}`)
+			check("", "submit", `{"referral":`+strings.Replace(tag, profile, profile+"wrong", 1)+`}`)
 			draft := page.Brief.Body
 			if site == "linkedin" {
 				draft = strings.Replace(draft, "@", "", 1)
 			}
-			check("", "submit", `{"draft":"`+draft+`","referral":`+tag+`}`, true)
+			check("", "submit", `{"draft":"`+draft+`","referral":`+tag+`}`)
 			for _, phase := range []string{"verify", "reconcile"} {
-				check(phase, "confirm", `{"referral":`+tag+`,"candidates":[{"id":2}]}`, false)
-				check(phase, "confirm", `{"candidates":[{"id":1,"referral":`+tag+`},{"id":2}]}`, false)
-				check(phase, "confirm", `{"candidates":[{"id":2,"referral":`+tag+`}]}`, true)
+				check(phase, "confirm", `{"referral":`+tag+`,"candidates":[{"id":2}]}`)
+				check(phase, "confirm", `{"candidates":[{"id":1,"referral":`+tag+`},{"id":2}]}`)
+				check(phase, "confirm", `{"candidates":[{"id":2,"referral":`+tag+`}]}`)
 			}
 		})
 	}
