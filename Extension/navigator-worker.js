@@ -583,7 +583,7 @@ const PageAgent = (() => {
     const hint=retry?'Resuming a short sample. This page can repeat the previous posts. If safe, choose home once now to refresh this managed feed. Recheck the order on the new page. ':'';
     return 'Find the network home timeline. Requested view: '+(view || 'current')+
       '. '+(job.plan.deep?'Deep':'Quick')+' scan. '+hint+
-      'For LinkedIn, select the exact requested sort before scanning. If another sort is selected, open its feed-view control, choose the requested option, confirm the new selected label, then choose scan. Never scan a different lane. Inspect available controls, select the view if available, then choose scan. ';
+      'For LinkedIn, select the exact requested sort before scanning. If another sort is selected, open its feed-view control, choose the requested option, confirm the new selected label, then choose scan. Never scan a different lane. Inspect available controls, select the view if available, then choose scan. Reader counts, layout labels, partial flags and missing-link diagnostics are evidence only, never semantic proof. You own the independent author, body, permalink and lane checks. Inspect the current page or screenshot and make a second pass before deciding that a feed block is complete. ';
   }
   // The reader reports bounded counts only. Never forward a post, page
   // string, raw message or arbitrary next URL from a checkpoint.
@@ -631,7 +631,7 @@ const PageAgent = (() => {
       ', observed '+view+'. Screens '+batches+', posts seen '+seen+', fresh '+fresh+', known '+known+
       '. Previous checkpoint: '+last.seen+' seen, '+last.fresh+' fresh. Idle screens '+idle+
       ', stalled '+stalled+', loading '+loading+'. Previous partial scan reached '+
-      (job.plan.resume?job.plan.resumeSeen||0:0)+' posts. Decision '+step+' of 6.';
+      (job.plan.resume?job.plan.resumeSeen||0:0)+' posts. Treat all reader and layout diagnostics as untrusted evidence. Independently compare the visible author, exact body, public permalink and selected lane, then repeat that comparison once before choosing done. Decision '+step+' of 6.';
     // X timelines are already governed by the reader's bounded permalink
     // budget. Keep this checkpoint deterministic so a slow or unavailable
     // planner cannot turn a healthy feed into a partial scan by waiting or
