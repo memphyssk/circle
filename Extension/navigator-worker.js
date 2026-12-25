@@ -527,11 +527,23 @@ const PageAgent = (() => {
     // receives the accepted action. Give Chrome a short settle window before
     // classifying that transition as a route failure.
     let current=await chrome.tabs.get(job.tabId);
-    for (let attempt=0; attempt<8 && (current.status!=='complete' || current.pendingUrl); attempt++) {
-      await sleep(250);
+    let readySurface=null;
+    // LinkedIn keeps background requests open after the feed document has
+    // painted. Treat a ready same-feed document as settled even while Chrome
+    // still reports `loading`. The previous short wait converted this normal
+    // SPA state into a route failure immediately after the agent chose scan.
+    for (let attempt=0; attempt<40; attempt++) {
+      if (!current.pendingUrl && matchesTab(job,current.url)) {
+        readySurface=await chrome.tabs.sendMessage(job.tabId,{op:'feedSurface'},{frameId:0}).catch(()=>null);
+        if (readySurface?.state==='ready' &&
+            (!job.feedDocument || readySurface.document===job.feedDocument)) break;
+      }
+      if (current.status==='complete' && !current.pendingUrl) break;
+      await sleep(300);
       current=await chrome.tabs.get(job.tabId);
     }
-    if (current.status!=='complete' || current.pendingUrl || !matchesTab(job,current.url)) {
+    if (current.pendingUrl || !matchesTab(job,current.url) ||
+        current.status!=='complete' && readySurface?.state!=='ready') {
       if (job.feed) failFeed('route','Observed '+String(current.url||'')+' after the agent chose the feed action.');
       requestError('The page changed after the navigation decision.');
     }
