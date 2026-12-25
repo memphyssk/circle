@@ -258,6 +258,18 @@ test('worker forwards verified LinkedIn second-degree public posts to native wit
   }
 });
 
+test('LinkedIn preview evidence leaves completion semantics to the reader agent',async()=>{
+  const preview={profile:other,author:'Morgan Lee',text:'A visible excerpt.'};
+  const w=await startWorker({gate:()=>{},result:{status:'ok',items:[],previews:[preview],scan:{lane:'relevant',stop:'end of feed',seen:1,batches:1,known:0,partial:false}}});
+  const cmd={type:'read',id:token(),installation,account,url:origin+'/feed/',source:'feed',since:0,limit:5,
+    deadline:start+120000,feed:{deep:true,lane:'relevant',known:[]}};
+  const result=await w.dispatch(cmd);
+  assert.equal(result.status,'ok',result.reason);
+  assert.deepEqual(result.previews,[preview]);
+  assert.equal(result.scan.stop,'end of feed');
+  assert.deepEqual(w.permissions,[]);
+});
+
 const sha256=bytes=>crypto.createHash('sha256').update(bytes).digest('hex');
 function richCommand(kind='document'){
   const data=kind==='poll'?Buffer.alloc(0):kind==='document'?Buffer.from('%PDF-1.7\nTest PDF\n%%EOF'):

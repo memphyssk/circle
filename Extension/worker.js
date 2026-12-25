@@ -1403,13 +1403,12 @@ async function run(job, cmd, media) {
     const extra={};
     if(result.previews!==undefined && job.feed && !job.legacy && job.site==='linkedin' && result.status==='ok'){
       const rows=result.previews;
-      const scan=result.scan;
-      const complete=scan?.stop==='post window reached' && scan.seen>=(job.plan.deep?24:12);
-      const continued=scan?.stop==='continued window reached' && job.plan.resume && job.plan.prior?.length &&
-        scan.seen+job.plan.prior.length>=24;
-      const reached=(complete||continued) && scan.partial===false && scan.lane===job.plan.lane &&
-        Number.isSafeInteger(scan.unlinked) && rows?.length===Math.min(scan.unlinked,40);
-      if((!scan?.partial && !reached) || !Array.isArray(rows) || rows.length>40 || rows.some(o=>
+      // The reader agent owns lane completeness and continuation semantics.
+      // The Bridge only bounds and shapes the excerpts it forwards. Requiring
+      // a particular stop phrase here turned valid agent decisions into a
+      // generic reader failure whenever the page supplied another usable
+      // completion reason.
+      if(!Array.isArray(rows) || rows.length>40 || rows.some(o=>
         !o || typeof o.profile!=='string' || o.profile===cmd.account || !o.profile || B.profile(o.profile)!==o.profile ||
         !publishingText(o.author,240) || !publishingText(o.text,2000)))failFeed('reader');
       extra.previews=rows.map(({profile,author,text})=>({profile,author,text}));
