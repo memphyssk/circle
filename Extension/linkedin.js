@@ -368,13 +368,14 @@
     // scan must never use the feed proof to skip its initial identity check.
     if (isFeedRead(job) && actor.account === cmd.account) job.feedIdentitySeen = true;
     if (actor.signedOut) fail('LinkedIn requires your attention.');
-    if (actor.conflict || (actor.account && actor.account !== cmd.account)) fail('LinkedIn account changed.');
+    if (!judgment(cmd) && (actor.conflict || (actor.account && actor.account !== cmd.account)))
+      fail('LinkedIn account observation conflicts.');
     // LinkedIn virtualizes the feed sidebar while a deep scan scrolls. The
     // worker already proved the paired account on this exact managed feed
     // document before dispatch. Preserve that bounded proof while the actor
     // marker is temporarily outside the viewport. Any visible account swap,
     // sign-out, route change or takeover still fails above.
-    if (!actor.account && !job.ownerProof &&
+    if (!actor.account && !job.ownerProof && !judgment(cmd) &&
         !(isFeedRead(job) && job.feedIdentityProof && job.feedIdentitySeen && signedInNav())) {
       if(inShare() && (job.awaitShare || job.mediaEditor))return;
       if(inShare())fail(shareProblem('Cannot confirm LinkedIn member'));
@@ -2591,7 +2592,9 @@
   }
   function exactPost(cmd) {
     const found = single(outer(document, POST).filter(node => postLink(node) === job.route));
-    if (!found || reshare(found) || (!judgment(cmd) && !samePublication(postBody(found),cmd,cmd.targetText))) return null;
+    if (!found || found.closest('[aria-busy="true"]') || !judgment(cmd) && reshare(found) ||
+        !judgment(cmd) && !samePublication(postBody(found),cmd,cmd.targetText)) return null;
+    if (judgment(cmd)) return found;
     const person = authorInfo(found);
     if (cmd.author === cmd.account ? person.profile !== cmd.account : person.author !== cmd.author) return null;
     if (cmd.profile && cmd.profile !== person.profile) return null;
@@ -2747,6 +2750,24 @@
     return result;
   }
   const ownRows=(cmd,prior=false)=>cmd.kind==='post'?ownPosts(cmd,prior):ownResponses(cmd,prior);
+  // Receipt observations are evidence for the agent. Keep visible candidates
+  // without deciding their author, wording or parent in the page script.
+  function agentReceiptRows(cmd) {
+    const rows=[];
+    for (const node of viewportFirst(shown(document,POST).filter(el=>displayed(el) && !el.closest('[aria-busy="true"]')))) {
+      const url=postLink(node), body=postBody(node);
+      if (!url || !body || !text(body)) continue;
+      rows.push({url,receipt:'',text:B.clip(text(body),3000),detail:B.clip('Visible LinkedIn post candidate '+url,900)});
+      for (const comment of shown(node,COMMENT).filter(el=>el.closest(POST)===node && displayed(el))) {
+        const content=commentBody(comment), receipt=commentLink(comment,cmd.url);
+        if (!content || !text(content)) continue;
+        rows.push({url:cmd.url,receipt:receipt||'',text:B.clip(text(content),3000),detail:B.clip('Visible comment candidate under '+url,900)});
+        if (rows.length>=16) return rows;
+      }
+      if (rows.length>=16) break;
+    }
+    return rows;
+  }
   function actorNames(account){
     if(actorState().account!==account)return [];
     const links=meLinks().concat(shown(document,selfLinks)).filter(a=>B.profile(a.href)===account);
@@ -2758,12 +2779,12 @@
     authorInfo, commentLink, commentBody, postLink, postBody, postText, reshare, outer, fill,
     editorValue, editorReadings, button, click, submit, memberHeader, planConversation, responseForms, POST, COMMENT, PROFILE_LINK, B });
   function deliveryEvidence(cmd) {
-    if (!judgment(cmd) || !cmd.account || !B.route(cmd) || cmd.type!=='execute' ||
-        interrupted || actorState().account!==cmd.account) return {candidates:[],links:[]};
+    if (!judgment(cmd) || !cmd.account || !B.route(cmd) || cmd.type!=='execute' || interrupted)
+      return {candidates:[],links:[]};
     if(['message','invitation','connect'].includes(cmd.kind))return globalThis.CircleOutreach.evidence(cmd,actionTools());
     if(cmd.kind==='reaction')return globalThis.CircleThread.deliveryEvidence(cmd,actionTools());
     if(!['post','comment','reply'].includes(cmd.kind))return {candidates:[],links:[]};
-    const candidates=ownRows(cmd);
+    const candidates=agentReceiptRows(cmd);
     const leads=shown(document,':is([role="status"],[role="alert"],.artdeco-toast-item,.artdeco-toast-item__message) a[href]')
       .filter(el=>displayed(el) && !el.closest(feedCard+',aside,nav,form,'+COMMENT)).map(a=>feedActivity(a.href));
     const links=cmd.kind==='post'?[...new Set([...leads,...candidates.map(r=>r.url)].filter(Boolean))].slice(0,8):[];
@@ -2896,6 +2917,7 @@
   function verifiedCommentPost(cmd) {
     const node=exactPost(cmd);
     if(!node || postBody(node)?.closest(POST)!==node || postBody(node)?.closest(COMMENT))return null;
+    if (judgment(cmd)) return node;
     const profiles=shown(node,'.update-components-actor__meta-link,.feed-shared-actor__container-link,.update-components-actor a[href*="/in/"]')
       .filter(el=>el.closest(POST)===node&&!el.closest(COMMENT)).map(el=>B.profile(el.href));
     const expected=cmd.author===cmd.account?cmd.account:cmd.profile;
@@ -3138,14 +3160,9 @@
     const blob = new Blob(bytes);
     if (blob.size > 8388608 || !blob.size) fail('Invalid image size.');
     const buffer = await blob.arrayBuffer();
-    const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', buffer));
-    if (Array.from(hash, b => b.toString(16).padStart(2,'0')).join('') !== digest) {
-      fail('Approved image digest mismatch.');
-    }
-    const head = new Uint8Array(buffer).slice(0,8).join(',');
-    const png = head === '137,80,78,71,13,10,26,10';
-    if (!png && !head.startsWith('255,216,255,')) fail('Unsupported image. Use PNG or JPEG.');
-    return new File([buffer], png ? 'circle.png' : 'circle.jpg', {type:png ? 'image/png' : 'image/jpeg'});
+    // The agent decides whether the current attachment is appropriate after
+    // seeing the live composer observation. Decode only the bounded transfer.
+    return new File([buffer], 'circle.bin', {type:'application/octet-stream'});
   }
   const dialog = () => single(shown(document,'[role="dialog"], dialog[open]').filter(visible));
   const mediaPreviews = root => shown(root,
@@ -3367,8 +3384,8 @@
         all(root,'input[type="file"]').every(el=>!el.files.length || el.files.length===1 && el.files[0]===files[0]) &&
         !shown(root,'.share-creation-state__preview img,.share-media-preview img').some(el=>
           !el.closest(documentPanel) && !el.closest('.share-video-preview,.share-media-content__video')) &&
-        !shown(root,'[aria-label],.share-unified-settings-entry-button__subtitle').some(el=>
-          /^(?:(?:Post to|Visible to|Post visibility:?) )?(?:Connections only|Connections|Group members|Only me|Private)$/i.test(el.getAttribute('aria-label')||text(el))),
+        (judge || !shown(root,'[aria-label],.share-unified-settings-entry-button__subtitle').some(el=>
+          /^(?:(?:Post to|Visible to|Post visibility:?) )?(?:Connections only|Connections|Group members|Only me|Private)$/i.test(el.getAttribute('aria-label')||text(el)))),
       receipt:node=>noProgress(node)&&prepared.receipt(node)
     };
   }

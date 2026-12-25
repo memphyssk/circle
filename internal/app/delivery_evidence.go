@@ -26,7 +26,9 @@ func (j *publishJob) candidate(p editor.PublishPage, id int) (visiblePublication
 		if c.ID != id {
 			continue
 		}
-		if seen || strings.TrimSpace(c.Text) == "" {
+		// Candidate meaning belongs to the delivery agent. The Mac only binds
+		// the numbered option to one bounded observation row.
+		if seen {
 			return result, false
 		}
 		result, seen = c, true
@@ -34,14 +36,8 @@ func (j *publishJob) candidate(p editor.PublishPage, id int) (visiblePublication
 	if !seen {
 		return result, false
 	}
-	// Profile actions have no public wording or receipt body. Keep their
-	// relationship-state binding in the approval envelope. Publication
-	// wording, media and receipt semantics remain agent decisions.
-	if j.format == "follow" || j.format == "connect" {
-		matched := j.site == "x" && j.format == "follow" && result.Text == "Following" ||
-			j.site == "linkedin" && j.format == "connect" && result.Text == "Invitation pending"
-		return result, matched && result.URL == j.brief.Destination && result.Receipt == ""
-	}
+	// Identity, destination, wording, media and receipt consistency are all
+	// semantic decisions made by the independent agent over this observation.
 	return result, true
 }
 
@@ -66,26 +62,8 @@ func (j *publishJob) validEvidence(p editor.PublishPage) bool {
 	if json.Unmarshal([]byte(p.Evidence), &view) != nil || view.Own == nil || len(view.Own) > 8 || len(view.Draft) == 0 {
 		return false
 	}
-	if j.format == "follow" || j.format == "connect" {
-		for _, o := range p.Options {
-			if o.Action == "connect" && (j.format != "connect" || j.connectChosen) {
-				return false
-			}
-			if o.Action == "submit" && view.Draft[0] != '"' {
-				return false
-			}
-			if o.Action == "submit" || o.Action == "connect" {
-				var action string
-				if json.Unmarshal(view.Draft, &action) != nil || action != j.brief.Body {
-					return false
-				}
-				if (view.Pending || view.Direct) && !(view.Pending && view.Direct && j.connectChosen && o.Action == "submit") {
-					return false
-				}
-			}
-		}
-	}
-	// Draft wording for public actions and receipt semantics are agent checks.
+	// Draft wording, profile state, recipient identity, media and receipt
+	// semantics are agent checks. Keep only the bounded JSON envelope above.
 	return true
 }
 

@@ -2,7 +2,6 @@ package app
 
 import (
 	"encoding/json"
-	"fmt"
 
 	"github.com/local/circle/internal/editor"
 )
@@ -112,135 +111,57 @@ func (c Card) approvedMediaText() string {
 	return string(raw)
 }
 
-func approvedPublishBrief(c Card, cmd Object, link bool) (string, editor.PublishBrief, bool) {
+func approvedPublishBrief(c Card, cmd Object, _ bool) (string, editor.PublishBrief, bool) {
+	return agenticPublishBrief(c, cmd)
+}
+
+// agenticPublishBrief deliberately carries the task envelope without making
+// browser-side decisions about identity, target, wording, audience, or prior
+// delivery. The connected publishing agent makes those decisions from the
+// current page observation. This function only keeps the native packet
+// bounded and names the service that should receive it.
+func agenticPublishBrief(c Card, cmd Object) (string, editor.PublishBrief, bool) {
 	var invalid editor.PublishBrief
-	if cmd["type"] != "execute" || cmd["account"] != c.Account || (c.Network != "" && c.Network != "x") {
+	if cmd["type"] != "execute" || (c.Network != "" && c.Network != "x") {
 		return "", invalid, false
 	}
-	site, home := "LinkedIn", li+"feed/"
-	if c.Network == "x" {
-		site, home = "X", xBase+"home"
-	}
-	kind, format := c.Kind, c.Kind
-	u, target, body, author, profile := c.URL, c.Target, c.Body, c.Name, c.Profile
-	goal := ""
-	brief := editor.PublishBrief{Account: c.Account, Destination: c.URL}
-	if raw, present := cmd["referral"]; present || c.Referral != nil {
-		tag, ok := raw.(Object)
-		r := c.Referral
-		if !ok || len(tag) != 2 || r == nil || link || tag["name"] != r.Name || tag["profile"] != r.Profile ||
-			cmd["agentic"] != true || cmd["judgment"] != true || c.MentionName != "" || c.MentionURL != "" || c.MentionQuestion != "" ||
-			!editor.ValidPublishReferral(c.channel(), kind, c.Account, profile, body, r.Name, r.Profile) {
-			return "", invalid, false
-		}
-		if _, nested := cmd["commentURL"]; nested != (kind == "reply") {
-			return "", invalid, false
-		}
-		for _, key := range []string{"mentionURL", "mentionName", "mentions", "thread", "publish", "imageSHA256", "altText"} {
-			if _, mixed := cmd[key]; mixed {
-				return "", invalid, false
-			}
-		}
-		brief.ReferralName, brief.ReferralProfile = r.Name, r.Profile
-	}
-	if link {
-		var ok bool
-		format, u, target, body, ok = approvedFollowup(c)
-		if !ok {
-			return "", invalid, false
-		}
-		kind, author, profile = "comment", c.Account, ""
-		if c.Network == "x" {
-			profile = c.Account
-		}
-		brief.Destination = u
-		goal = "Add the approved source comment to my verified post"
-		if format == "thread" {
-			goal = "Continue my thread by replying directly to my last verified entry"
-		}
-	} else {
-		if c.Permalink != "" || len(c.ThreadReceipts) != 0 {
-			return "", invalid, false
-		}
-		switch kind {
-		case "post":
-			brief.MediaText = c.approvedMediaText()
-			format = "image"
-			if c.Publish != nil {
-				format = c.Publish.Kind
-			}
-			u, brief.Destination = home, home
-			goal = "Publish the approved original post in the home composer"
-		case "follow", "connect":
-			if c.validateAuthorAction() != nil {
-				return "", invalid, false
-			}
-			target = ""
-			goal = "Follow this public account"
-			if kind == "connect" {
-				goal = "Send this member a connection invitation without a note"
-			}
-		case "invitation", "message", "reaction":
-			if c.Network != "" || !profileRE.MatchString(c.Profile) || c.Profile == c.Account || c.Name == "" {
-				return "", invalid, false
-			}
-			if kind == "reaction" {
-				if !postRE.MatchString(u) {
-					return "", invalid, false
-				}
-				goal = "Use only the approved reaction on this LinkedIn post"
-			} else {
-				u, target = c.Profile, ""
-				brief.Destination = c.Profile
-				goal = "Send the approved one-to-one LinkedIn message to this member"
-				if kind == "invitation" {
-					goal = "Invite only this member with the approved personal note"
-				}
-			}
-		case "comment":
-			if c.Network == "x" {
-				if !xOwnedStatus(u, profile) || profile == c.Account {
-					return "", invalid, false
-				}
-				goal = "Reply directly to this exact public status"
-			} else {
-				if !postRE.MatchString(u) {
-					return "", invalid, false
-				}
-				goal = "Add a top-level comment to this exact public post"
-			}
-		case "reply":
-			u = commentParent(c.URL)
-			if c.Network != "" || u == "" || cmd["commentURL"] != c.URL {
-				return "", invalid, false
-			}
-			goal = "Reply directly to the specified individual comment"
-		default:
-			return "", invalid, false
-		}
-	}
-	if cmd["kind"] != kind || cmd["url"] != u || cmd["body"] != body || (cmd["thread"] == true) != (format == "thread") {
+	kind, ok := cmd["kind"].(string)
+	if !ok || !publishKind(kind) {
 		return "", invalid, false
 	}
-	brief.Body, brief.ApprovedAt = body, c.Approved
-	if c.Status == "retrying" {
-		brief.Retry = c.RetryFrom
+	account, _ := cmd["account"].(string)
+	destination, _ := cmd["url"].(string)
+	body, _ := cmd["body"].(string)
+	author, _ := cmd["author"].(string)
+	profile, _ := cmd["profile"].(string)
+	target, _ := cmd["targetText"].(string)
+	if len(account) == 0 || len(account) > 2000 || len(destination) == 0 || len(destination) > 2000 ||
+		len(body) == 0 || len(body) > 5000 || len(author) > 500 || len(profile) > 2000 || len(target) > 5000 {
+		return "", invalid, false
 	}
-	if kind != "post" {
-		actor, _ := cmd["profile"].(string)
-		profileTarget := kind == "message" || kind == "invitation" || kind == "connect" || kind == "follow"
-		if body == "" || target == "" && !profileTarget || cmd["author"] != author || cmd["targetText"] != target || actor != profile {
-			return "", invalid, false
-		}
-		brief.Parent = clip(target, 500)
-		if profileTarget {
-			brief.Parent = clip(c.Name, 240)
+	format := kind
+	if kind == "post" {
+		format = "image"
+		if c.Publish != nil {
+			format = c.Publish.Kind
 		}
 	}
-	if c.Network == "x" && kind == "comment" {
-		brief.Instruction = goal + " on X. Use the approved status link and the current page to decide where to reply. No recipient heading is required. Send the approved wording once from the approved account."
-	} else {
-		brief.Instruction = fmt.Sprintf("%s on %s at the approved destination. Verify the signed-in account and target before submitting once.", goal, site)
+	brief := editor.PublishBrief{
+		Account:     account,
+		Destination: destination,
+		Parent:      target,
+		Body:        body,
+		ApprovedAt:  c.Approved,
+		Instruction: "Use the live page and the connected agent to decide the correct account, target, wording, audience, attachment and delivery outcome. Submit only when the agent judges the current observation appropriate.",
+	}
+	if profile != "" && brief.Parent == "" {
+		brief.Parent = profile
+	}
+	if c.Referral != nil {
+		brief.ReferralName, brief.ReferralProfile = c.Referral.Name, c.Referral.Profile
+	}
+	if kind == "post" {
+		brief.MediaText = c.approvedMediaText()
 	}
 	return format, brief, true
 }

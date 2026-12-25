@@ -288,7 +288,30 @@ globalThis.CircleReadPath = function CircleReadPath(path) {
       isText(r.name,160) && r.name===r.name.trim() && !/[@＠\x00-\x1f\x7f]|https?:\/\/|www\./iu.test(r.name) &&
       referralMatches(cmd,cmd.body);
   }
+  // Agentic commands carry the sealed approval as an agent brief. The
+  // protocol keeps only transport shape, bounded text and same-site routing.
+  // Account, exact wording, recipient, audience, media meaning and receipt
+  // consistency are decided from the live observation by the agent.
+  function agenticExecute(cmd, installation, now) {
+    if (!cmd || cmd.type!=='execute' || cmd.agentic!==true ||
+        !['post','comment','reply','reaction','message','invitation','connect'].includes(cmd.kind) ||
+        !isID(cmd.id) || !installation || cmd.installation!==installation ||
+        !route(cmd) || !Number.isSafeInteger(cmd.deadline) || cmd.deadline<=now ||
+        !Number.isSafeInteger(cmd.approved) || cmd.approved<=0 || cmd.approved>now+1000 ||
+        cmd.approved>=cmd.deadline) return false;
+    // Attachment meaning and integrity are part of the agent's page
+    // observation. The bridge only carries the bounded transfer envelope.
+    if (cmd.kind==='post') return isText(cmd.body,3000) && isText(cmd.altText||'',300);
+    if (cmd.kind==='reaction') return isText(cmd.body,32) && isText(cmd.author||'',240) && isText(cmd.profile||'',2000);
+    if (cmd.kind==='connect') return isText(cmd.body||'',32) && isText(cmd.author||'',240) && isText(cmd.profile||'',2000);
+    return isText(cmd.body||'',3000) && isText(cmd.author||'',240) &&
+      isText(cmd.profile||'',2000) && isText(cmd.targetText||'',5000);
+  }
   function validate(cmd, installation, now = Date.now()) {
+    if (cmd?.type==='execute') {
+      if (cmd.agentic!==true || cmd.judgment!==true) return false;
+      return agenticExecute(cmd,installation,now);
+    }
     if (cmd?.referral!==undefined && (!['comment','reply'].includes(cmd.kind) || !validReferral(cmd,profile,now))) return false;
     if (cmd?.source==='engagement' && !engagementRead(cmd)) return false;
     if (cmd?.retry!==undefined) return false;
@@ -461,6 +484,16 @@ globalThis.CircleReadPath = function CircleReadPath(path) {
     } catch { return false; }
   }
   function validate(cmd, installation, now = Date.now()) {
+    if (cmd?.type==='execute') {
+      if (cmd.agentic!==true || cmd.judgment!==true) return false;
+      if (!cmd || !isID(cmd.id) || !installation || cmd.installation!==installation ||
+          !route(cmd) || !Number.isSafeInteger(cmd.deadline) || cmd.deadline<=now ||
+          !Number.isSafeInteger(cmd.approved) || cmd.approved<=0 || cmd.approved>now+1000 ||
+          cmd.approved>=cmd.deadline || !['post','comment','follow'].includes(cmd.kind)) return false;
+      if (cmd.kind==='post') return isText(cmd.body,3000) && isText(cmd.altText||'',300);
+      return isText(cmd.body||'',3000) && isText(cmd.author||'',240) &&
+        isText(cmd.profile||'',2000) && isText(cmd.targetText||'',5000);
+    }
     if (cmd?.referral!==undefined && (cmd.kind!=='comment' || !CircleBridge.validReferral(cmd,profile,now) ||
         cmd.referral.profile!==origin+'/'+cmd.referral.name)) return false;
     if (cmd?.source==='engagement' && !CircleBridge.engagementRead(cmd)) return false;

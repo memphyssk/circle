@@ -16,15 +16,16 @@
   // reactions in comments and reaction counts for other people.
   function reactionSurface(cmd,h) {
     const {shown,visible,single,text,authorInfo,postLink,postBody,postText,reshare,outer,POST,COMMENT,B}=h;
+    const agentic=cmd.agentic===true && cmd.judgment===true;
     const root=single(outer(document,POST).filter(el=>postLink(el)===cmd.url));
-    if(!root || root.closest('[aria-busy="true"]') || reshare(root))return null;
+    if(!root || root.closest('[aria-busy="true"]') || !agentic && reshare(root))return null;
     const actor=authorInfo(root),body=postBody(root);
-    if(!body || body.closest(POST)!==root || body.closest(COMMENT) || actor.profile!==cmd.profile)return null;
+    if(!body || body.closest(POST)!==root || body.closest(COMMENT) || !agentic && actor.profile!==cmd.profile)return null;
     const controls=css=>shown(root,css).filter(el=>el.closest(POST)===root &&
       !el.closest(COMMENT+',a[href],[hidden],[aria-hidden="true"],[inert],[aria-busy="true"]') && !body.contains(el));
     const authors=shown(root,postActor).filter(el=>el.closest(POST)===root && !el.closest(COMMENT));
-    if(!authors.length || authors.some(a=>B.profile(a.href)!==cmd.profile) ||
-       shown(root,'[aria-label*="as a page" i],.feed-shared-actor-switcher a[href*="/company/"]').some(el=>!el.closest(COMMENT)))return null;
+    if(!agentic && (!authors.length || authors.some(a=>B.profile(a.href)!==cmd.profile) ||
+       shown(root,'[aria-label*="as a page" i],.feed-shared-actor-switcher a[href*="/company/"]').some(el=>!el.closest(COMMENT))))return null;
     const base=single(controls(trigger).filter(el=>!el.closest(picker)));
     if(!base)return null;
     const labels=el=>[text(el),el.getAttribute('aria-label'),el.title].map(s=>s?.trim()).filter(Boolean);
@@ -33,23 +34,25 @@
       .some(el=>el!==base && el.closest(picker));
     const neutral=!activeOption && pressed==='false' && values.length>0 &&
       values.every(s=>/^(?:Like|React Like|Reaction button state: no reaction|React to post)$/i.test(s));
-    const selected=pressed==='true' && values.length && names.find(n=>{
-      const active=new RegExp('^(?:(?:Reaction button state: |Remove |Undo )?'+n+'(?: reaction)?)$','i');
-      return values.every(s=>active.test(s));
-    });
+    const selected=pressed==='true' && values.length && (agentic ?
+      values.find(s=>!/^(?:Reaction button state: |Remove |Undo )?Like(?: reaction)?$/i.test(s)) || values[0] :
+      names.find(n=>{
+        const active=new RegExp('^(?:(?:Reaction button state: |Remove |Undo )?'+n+'(?: reaction)?)$','i');
+        return values.every(s=>active.test(s));
+      }));
     const own=selected && visible(base)?[{url:cmd.url,receipt:'',text:selected,
       detail:'Selected on the approved LinkedIn post. '+B.clip(values.join(' · '),200)}]:[];
     return {root,controls,base,labels,values,neutral,own,parent:B.clip(postText(root),1600)};
   }
   function deliveryEvidence(cmd,h) {
     const valid=cmd?.agentic===true && cmd.judgment===true && cmd.kind==='reaction' && cmd.type==='execute' &&
-      cmd.profile!==cmd.account && h.B.activity(location.href)===cmd.url;
+      h.B.activity(location.href)===cmd.url;
     return {candidates:valid?reactionSurface(cmd,h)?.own||[]:[],links:[]};
   }
   async function guidedReaction(cmd,h) {
     const {ensure,single,enabled,visible,fail,delay,click,submit}=h;
     const planner=globalThis.CirclePublisher;
-    if(!planner?.choose || !names.includes(cmd.body))fail('No supported reaction for this approval.');
+    if(!planner?.choose)fail('Reconnect Circle Bridge to choose a reaction.');
     function observe(){
       ensure();
       const surface=reactionSurface(cmd,h);
@@ -65,20 +68,23 @@
       else if(neutral && enabled(base)){
         const readChoice=el=>{
           const visibleNames=labels(el).filter(s=>!/^Reaction button state: no reaction$/i.test(s));
-          return visibleNames.length && names.find(n=>{
+          return visibleNames.length && (names.find(n=>{
             const exact=new RegExp('^(?:React (?:with )?)?'+n+'(?: reaction)?$','i');
             return visibleNames.every(s=>exact.test(s));
-          });
+          }) || visibleNames.find(s=>!/^Reaction button state:/i.test(s)));
         };
         const buttons=controls('button,[role="menuitem"],[role="option"],[role="button"]')
           .filter(b=>!b.form || b.type==='button');
         const choices=buttons.filter(b=>b.closest(picker) && !b.matches('[aria-selected="true"],[aria-pressed="true"],[aria-checked="true"]'));
-        const match=single(choices.filter(b=>readChoice(b)===cmd.body));
-        const target=cmd.body==='Like' && readChoice(base)==='Like' ? base : match;
-        if(target && (!target.form || target.type==='button')){
-          if(enabled(target))draft=readChoice(target);
-          offer('submit','Apply '+cmd.body+' on this post.',target);
-        }else if(!choices.length){
+        const targets=choices.filter(b=>readChoice(b));
+        if(readChoice(base)==='Like' && !targets.length)targets.push(base);
+        for(const target of targets){
+          if(target && (!target.form || target.type==='button') && enabled(target)){
+            draft=readChoice(target);
+            offer('submit','Apply '+draft+' on this post.',target);
+          }
+        }
+        if(!targets.length){
           const opener=single(buttons.filter(b=>b!==base && !b.closest(picker) &&
             labels(b).some(s=>/^(?:Open|Show|Choose|Select) (?:a )?reactions?(?: menu| picker)?$/i.test(s))));
           if(opener)offer('open','Open the reaction menu without choosing a reaction.',opener);
@@ -120,9 +126,10 @@
       authorInfo, commentLink, commentBody, postLink, postBody, postText, reshare, outer,
       fill, editorValue, button, click, submit, POST, COMMENT, B } = h;
     ensure();
+    const agentic=cmd.agentic===true&&cmd.judgment===true;
     if (cmd.type !== 'execute' || B.activity(cmd.url) !== cmd.url ||
-        !cmd.profile || B.profile(cmd.profile) !== cmd.profile || cmd.profile === cmd.account ||
-        !cmd.targetText || !cmd.author || !cmd.body) fail('Missing exact activity, profile or text.');
+        !cmd.profile || !cmd.author || !cmd.body || !agentic && (B.profile(cmd.profile) !== cmd.profile || cmd.profile === cmd.account || !cmd.targetText))
+      fail('Missing activity task fields.');
 
     if(cmd.kind==='reaction' && cmd.agentic===true && cmd.judgment===true)return guidedReaction(cmd,h);
     const eligible = el => visible(el) && !el.closest('[aria-hidden="true"],[hidden],[inert],[aria-busy="true"]');
@@ -141,7 +148,8 @@
     }
     function exactPost() {
       const node = single(outer(document, POST).filter(p => postLink(p) === cmd.url));
-      if (!node || reshare(node) || node.closest('[aria-busy="true"]')) return null;
+      if (!node || !judge && reshare(node) || node.closest('[aria-busy="true"]')) return null;
+      if (cmd.kind === 'reply' && judge) return node;
       if (cmd.kind === 'reply') return authorMatches(node, cmd.account) ? node : null;
       const body = postBody(node);
       return authorMatches(node, cmd.profile, cmd.author) && body && !body.closest(COMMENT) &&
@@ -167,7 +175,7 @@
       if (ids.some(id => id !== target) || links.some(a => B.activity(a.href) !== cmd.url ||
           B.url(a.href)?.searchParams.get('commentUrn') !== target)) return null;
       if ($(node, commentContent)?.closest(COMMENT) !== node ||
-          !authorMatches(node, cmd.profile, cmd.author, true) || (!judge && commentBody(node) !== cmd.targetText)) return null;
+          !judge && (!authorMatches(node, cmd.profile, cmd.author, true) || commentBody(node) !== cmd.targetText)) return null;
       return node;
     }
     // Accept nesting or an explicit reference to this comment. Disagreement

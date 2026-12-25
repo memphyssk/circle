@@ -34,6 +34,9 @@ type PublishPage struct {
 
 type PublishBrief struct {
 	// Bound by the engine from a sealed retry. Never accept this from a page.
+	// AgentGuard moves semantic checks into the publishing agent. It is an
+	// engine-only marker and is never serialized to the model or browser.
+	AgentGuard      bool   `json:"-"`
 	ResumeMissing   bool   `json:"-"`
 	CreatedAt       int64  `json:"-"`
 	Prior           string `json:"prior,omitempty"`
@@ -165,6 +168,12 @@ func (p PublishPage) validBrief() bool {
 	if (b.MediaText != "" && (!navText(b.MediaText, 12000) || !json.Valid([]byte(b.MediaText)) || p.response())) || !navText(b.Destination, 2000) || !navText(b.Account, 2000) || !navText(b.Parent, 5000) ||
 		!navText(b.Body, 3000) || !navText(b.Instruction, 800) {
 		return false
+	}
+	if b.AgentGuard {
+		// Account, destination, recipient, exact wording, attachment meaning
+		// and receipt consistency are deliberate agent-owned checks. Keep only
+		// text bounds and the phase-independent transport shape here.
+		return true
 	}
 	if p.response() && (strings.TrimSpace(b.Parent) == "" || strings.TrimSpace(b.Body) == "") {
 		return false

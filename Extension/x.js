@@ -123,7 +123,8 @@
   function ensure() {
     if (!job || job.cancelled || interrupted || (document.hidden && !job.managedRead)) fail('X tab interrupted. Check the tab before resuming.');
     if (Date.now() >= job.expires) fail('X request expired.');
-    if (probe().account !== job.cmd.account) fail('The active X profile changed.');
+    if (job.cmd.agentic!==true && probe().account !== job.cmd.account)
+      fail('The active X account observation conflicts.');
     if (location.href !== job.initial && !(job.mediaRoute && location.href===job.mediaRoute) &&
         !(job.sent && job.view && X.status(location.href) === job.view)) fail('X page changed.');
     if (shown(document,'form[action*="login"],input[type="password"],iframe[src*="captcha"]').length) {
@@ -786,14 +787,9 @@
       if (size > 5242880) fail('X image exceeds the approved size limit.');
       return Uint8Array.from(raw,c => c.charCodeAt(0));
     });
-    const file = new File(bytes,'circle.png',{type:'image/png'});
-    const data = await file.arrayBuffer();
-    const actual = new Uint8Array(await crypto.subtle.digest('SHA-256',data));
-    if (Array.from(actual,x => x.toString(16).padStart(2,'0')).join('') !== hash ||
-        new Uint8Array(data).slice(0,8).join(',') !== '137,80,78,71,13,10,26,10') {
-      fail('Missing or changed X artwork. Use the approved PNG.');
-    }
-    return file;
+    // The agent reviews the live attachment observation. Decode only the
+    // bounded transfer and leave format and meaning to that decision.
+    return new File(bytes,'circle.bin',{type:'application/octet-stream'});
   }
   const isDescription = el =>
       /^(?:\+?\s*alt|add (?:image )?description|add alt text|add a description|image description)$/i.test(label(el)) ||
@@ -1168,6 +1164,7 @@
   // Capture evidence on any page the agent has chosen. Preserve the actual
   // text and permalink of leads even when we cannot establish their parent.
   function ownEvidence(cmd,verifying=false) {
+    const agentic=cmd.agentic===true && cmd.judgment===true;
     const own=[], links=new Set(toastLinks(cmd).map(a=>X.status(a.href))), leads=new Map();
     const posts=timelinePosts(primary()), target=cmd.kind==='comment' && statusParent(cmd.url);
     const parent=target && evidenceStatus(target)?.url===cmd.url ? target : null;
@@ -1180,10 +1177,10 @@
       if (node.closest('[aria-busy="true"],[data-testid="placementTracking"]') ||
           restricted(node) || shown(node,special).length) continue;
       const {url:link,profile}=evidenceStatus(node) || {};
-      if (!link || link===cmd.url || !link.startsWith(cmd.account+'/status/')) continue;
+      if (!link || link===cmd.url || !link.startsWith(X.origin+'/')) continue;
       links.add(link);
       const item=readPost(node,null,false,cmd);
-      if (!item || item.profile!==cmd.account || !item.public || item.url!==link) {
+      if (!item || !agentic && (item.profile!==cmd.account || !item.public || item.url!==link)) {
         if (verifying && profile===cmd.account) {
           const excerpt=plain(one(content(node,'[data-testid="tweetText"]')),null);
           if (excerpt) leads.set(link,{url:link,text:X.clip(excerpt,500),detail:'Incomplete status. Inspect the permalink.'});
@@ -1196,10 +1193,10 @@
       // A thread continuation must be verified on a concrete status page.
       // The author's Replies timeline can expose the same child text and
       // relation marker, but it does not prove the parent conversation.
-      const parentReceipt=cmd.thread && !X.status(location.href) ? '' :
-        replyReceipt(cmd,here,link,node,posts[i-1],parent);
+      const parentReceipt=agentic ? '' : (cmd.thread && !X.status(location.href) ? '' :
+        replyReceipt(cmd,here,link,node,posts[i-1],parent));
       const referral=cmd.referral && observedReferral(cmd,one(content(node,'[data-testid="tweetText"]')),item.text,true);
-      const receipt=verifying && cmd.referral && !referral ? '' : parentReceipt;
+      const receipt=agentic ? '' : (verifying && cmd.referral && !referral ? '' : parentReceipt);
       const detail=['Published '+item.date];
       if (cmd.referral) detail.push(referral ? 'Tagged @'+referral.name+' ('+referral.profile+')' : 'Referral link unconfirmed');
       const relation=node.getAttribute('data-in-reply-to-status-id');
@@ -1244,18 +1241,18 @@
   function deliveryEvidence(cmd) {
     const empty={candidates:[],links:[]};
     if (cmd?.judgment!==true || cmd.agentic!==true || cmd.type!=='execute' ||
-        !X.route(cmd) || interrupted || document.hidden || probe().account!==cmd.account) return empty;
+        !X.route(cmd) || interrupted || document.hidden) return empty;
     if (cmd.kind==='follow') {
       const view=followView(cmd);
-      if (view.state!=='following' || !visible(view.node))return empty;
-      return {candidates:[{url:cmd.profile,receipt:'',text:'Following',
-        detail:'The profile action for '+handle(cmd.profile)+' now shows Following.'}],links:[]};
+      if (!view?.node || !visible(view.node))return empty;
+      return {candidates:[{url:cmd.profile,receipt:'',text:label(view.node)||view.state||'unknown',
+        detail:'Current relationship control for '+handle(cmd.profile)+'.'}],links:[]};
     }
     const {own,links,leads}=ownEvidence(cmd,true);
     // Reply rows remain agent-visible as leads until the same observation
     // proves their approved parent. Only then can a row enter the candidate
     // set. The agent still owns the final receipt decision.
-    const candidates=cmd.kind==='comment' ? own.filter(row=>row.receipt===cmd.url) : own;
+    const candidates=cmd.kind==='comment' && !cmd.agentic ? own.filter(row=>row.receipt===cmd.url) : own;
     const current=currentStatusEvidence(cmd);
     if (current && (cmd.kind!=='comment' || current.receipt===cmd.url) &&
         !candidates.some(row=>row.url===current.url && row.text===current.text)) candidates.push(current);
@@ -1839,11 +1836,21 @@
   // Follow is a profile action. An independent evidence read looks at the
   // resulting button state. A click, toast or matching tweet is no receipt.
   function followView(cmd) {
+    const judgment=cmd.agentic===true&&cmd.judgment===true;
     const unavailable={state:'unavailable'};
-    if(cmd.profile!==cmd.url || cmd.profile===cmd.account || cmd.body!=='Follow' ||
-        shown(document,dialog+','+selectionMenu).length)return unavailable;
+    if(!judgment && (cmd.profile!==cmd.url || cmd.profile===cmd.account || cmd.body!=='Follow' ||
+        shown(document,dialog+','+selectionMenu).length))return unavailable;
     const root=primary();
     const target=handle(cmd.profile);
+    if(judgment){
+      const member=memberHeader(root,cmd.profile);
+      if(!member)return unavailable;
+      const nodes=shown(root,buttonSelector).filter(node=>{
+        if(node.closest('article,aside,nav,form,[role="menu"],[role="listitem"],[role="complementary"],[data-testid="sidebarColumn"],[data-testid="who-to-follow"],[data-testid="HoverCard"],[aria-hidden="true"],'+cell+','+dialog))return false;
+        return [label(node),norm(node.title),text(node)].some(value=>/\b(?:follow|following|unfollow|requested|pending|connect)\b/i.test(value));
+      });
+      return {state:'unresolved',nodes, node:one(nodes),author:member.author,bio:member.summary,label:nodes.map(label).join(' · ')};
+    }
     const exact=/^(?:following|unfollow)\s+@[a-z0-9_]{1,15}$/i;
     // The verified profile route and an exact handle-specific relationship
     // label are sufficient profile evidence even when X omits the usual
@@ -1924,11 +1931,14 @@
     for(let step=0;step<16;step++){
       ensure();
       const view=followView(cmd);
-      if(view.state==='restricted')fail('This X profile is protected, blocked or already has a pending request.');
-      if(view.state==='following')fail('Already following '+target+' on X.');
+      if(view.state==='restricted' && cmd.judgment!==true)fail('This X profile is protected, blocked or already has a pending request.');
+      if(view.state==='following' && cmd.judgment!==true)fail('Already following '+target+' on X.');
       const options=[];
-      if(view.node && !visible(view.node))options.push({action:'scroll',label:'Reveal the profile action for '+target+'.'});
-      if(enabled(view.node))options.push({action:'submit',label:'Follow '+target+' once from this profile.'});
+      const controls=view.nodes||[view.node];
+      for(const node of controls.filter(Boolean)){
+        if(!visible(node))options.push({action:'scroll',label:'Reveal this profile control for agent review.',node});
+        else if(enabled(node))options.push({action:'submit',label:'Use this profile control once after reviewing its current state.',node});
+      }
       options.push({action:'wait',label:'Allow X to finish loading the profile and observe again.'});
       const evidence=JSON.stringify({profile:cmd.profile,name:view.author,bio:view.bio,state:view.state,
         control:view.label,draft:enabled(view.node)?'Follow':null,own:[]});
@@ -1938,11 +1948,12 @@
       ensure();
       const current=()=>{
         const fresh=followView(cmd);
-        return fresh.state==='follow' && fresh.node===view.node && fresh.marker===view.marker &&
+        return cmd.judgment===true ? (fresh.nodes||[fresh.node]).find(node=>node===view.node || node===action.node) :
+          fresh.state==='follow' && fresh.node===view.node && fresh.marker===view.marker &&
           fresh.label===view.label && fresh.author===view.author && fresh.bio===view.bio ? fresh.node : null;
       };
       if(action.action==='submit'){
-        await submit(()=>{const node=current();return enabled(node) ? node : null;});
+        await submit(()=>{const node=action.node&&current();return enabled(node) ? node : null;});
         return {status:'submitted',reason:'Awaiting verification of the follow.'};
       }
       if(action.action==='scroll'){

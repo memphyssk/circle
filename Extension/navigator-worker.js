@@ -82,8 +82,10 @@ const PageAgent = (() => {
   }
   async function feedSafe(ctx,tab,token) {
     const info=await askTab(tab,'identity');
-    if (!info || info.signedOut || info.conflict || info.interrupted || info.account!==ctx.job.account ||
-        (expected[ctx.site] && expected[ctx.site]!==ctx.job.account)) return false;
+    // Account identity is an agent decision. Keep the screenshot bound to the
+    // managed tab and same document, while forwarding the live identity probe
+    // in the surrounding observation for the agent to assess.
+    if (!info || info.signedOut || info.interrupted) return false;
     const safe=await chrome.tabs.sendMessage(tab.id,{op:'checkImage',token},{frameId:0});
     return safe?.ok===true;
   }
@@ -184,7 +186,7 @@ const PageAgent = (() => {
           if(surface?.state==='takeover' || live?.interrupted)failFeed('takeover');
           if(surface?.state==='blocked' || live?.signedOut)failFeed('login');
           if(surface?.state!=='ready' || surface.document!==ctx.job.navigationDocument)failFeed('changed');
-          if(live?.conflict || live?.account!==ctx.job.account || !PageAgent.matchesPair(ctx.site,ctx.job.account))failFeed('account');
+          if(live?.interrupted)failFeed('takeover');
           await checkTab(ctx,tab.url);
           history.push('Loading finished in the same document. Reinspect the controls before making a new choice.');
           return false;
@@ -292,11 +294,12 @@ const PageAgent = (() => {
         if(!info)failFeed('script','Account probe did not answer.');
         if(info.interrupted)failFeed('takeover');
         if(info.signedOut)failFeed('login');
-        if(info.conflict || info.account && info.account!==job.account)failFeed('account');
+        // The navigation agent owns paired-account identity. Signed-out and
+        // takeover states remain page availability signals.
       }
-      if (!info || info.signedOut || info.conflict || info.interrupted) return 'stop';
-      if (info.account && (job && info.account!==job.account ||
-          ctx.owner && info.account!==ctx.owner)) return 'stop';
+      if (!info || info.signedOut || info.interrupted) return 'stop';
+      // Do not turn a transient or conflicting identity marker into a coded
+      // semantic verdict. The current probe is included in the agent view.
       if (info.account && api.profile(info.account)===info.account) ctx.owner=info.account;
       if (!ctx.owner && site==='linkedin' && slot.target===selfRoute && B.profile(tab.url)) {
         const view=await inspect(site,slot,tab,true);
@@ -320,145 +323,16 @@ const PageAgent = (() => {
       const time='Time available for navigation '+Math.ceil((ctx.until-Date.now())/1000)+'s. ';
       const summary=(target+reached+identity+back+time+'Visible page\n'+frame.summary).slice(0,6000);
       const page={site,step,goal,path:frame.path,summary,controls:frame.controls,history:history.slice(-15)};
-      const pixels=frame.imageSafe===true && (!job?.feed || info.account===job.account) ? await picture(ctx,tab,frame.token).catch(()=>'') : '';
+      const pixels=frame.imageSafe===true ? await picture(ctx,tab,frame.token).catch(()=>'') : '';
       if(!await stableObservation(ctx,tab,history))continue;
       if (pixels && await vision()) page.image=pixels;
       if (job && typeof liveLog==='function') liveLog(job,'inspect','inspect','done',tab.url,{step});
-      // X exposes stable Following and For you tabs on the managed home
-      // timeline. Bind feed reads to those exact visible controls before
-      // asking the model for any other navigation. This keeps a slow or
-      // unavailable planning response from turning a lane transition into
-      // a partial scan when the requested view is already explicit.
-      let answer;
-      if (job?.feed && site==='x') {
-        const requested=job.plan?.lane;
-        const laneLabel=value=>{
-          let s=String(value||'').toLowerCase().trim();
-          if (s.includes('(')) s=s.slice(0,s.indexOf('(')).trim();
-          s=s.replace(/\s+selected$/,'').trim();
-          if (s==='following') return 'following';
-          if (s==='for you' || s==='foryou') return 'forYou';
-          return '';
-        };
-        const feedControls=frame.controls.filter(c=>c.region==='feed' &&
-          ['tab','button'].includes(c.role) && !c.path);
-        const selected=feedControls.find(c=>c.selected===true && laneLabel(c.label)===requested);
-        const targetControl=feedControls.find(c=>laneLabel(c.label)===requested);
-        if (targetControl && !selected) {
-          const ok=await choose(ctx,tab,frame,{action:'open',target:targetControl.id});
-          history.push(ok ? 'Selected the requested X timeline tab.' :
-            'The requested X timeline tab was unavailable.');
-          if (ok) continue;
-        } else if (selected) {
-          answer={action:'scan',target:selected.id};
-        } else if (['following','forYou'].includes(requested) && matchesTab(job,tab.url)) {
-          // X can briefly remount the timeline tab group after a lane switch.
-          // Keep the explicit agent request alive for one bounded wait instead
-          // of handing a transient empty control set to the planner, which can
-          // stop the scan before the reader has started.
-          answer={action:'wait',target:0};
-        }
-      }
-      // LinkedIn's feed picker is a bounded two-step state machine. Resolve
-      // the requested sort before consulting the general navigation model so
-      // a planner response cannot start a scan on the visible default sort.
-      // The control snapshot is the only authority for this transition.
-      if (job?.feed && site==='linkedin') {
-        const requested=job.plan?.lane;
-        const laneLabel=value=>{
-          let s=String(value||'').toLowerCase().trim();
-          if (s.includes('(')) s=s.slice(0,s.indexOf('(')).trim();
-          s=s.replace(/^sort by\s*:?\s*/,'').replace(/^select feed view:\s*/,'').trim();
-          s=s.replace(/\s+first$/,'').trim();
-          if (/relevant|relevan|top|relevanz/.test(s)) return 'relevant';
-          if (/recent|latest|newest|fecha|date|neueste/.test(s)) return 'recent';
-          return '';
-        };
-        const controls=frame.controls.filter(c=>!c.path && ['button','tab','menuitem','option'].includes(c.role));
-        const trigger=controls.find(c=>/^(?:sort by|select feed view)\b/i.test(c.label));
-        const selected=controls.find(c=>c.selected===true && c.region==='feed');
-        const current=laneLabel(selected?.label) || laneLabel(trigger?.label);
-        const expanded=!!trigger && /expanded\b/i.test(trigger.label);
-        const option=controls.find(c=>laneLabel(c.label)===requested &&
-          !/^(?:sort by|select feed view)\b/i.test(c.label));
-        if (requested && current!==requested) {
-          if (expanded && option) answer={action:'open',target:option.id};
-          else if (!expanded && trigger) answer={action:'open',target:trigger.id};
-          else if (option) answer={action:'open',target:option.id};
-        } else if (requested && current===requested && !expanded) {
-          answer={action:'scan',target:selected?.id || 0};
-        }
-      }
-      if (!answer) answer=await decide(ctx,page);
-      // A LinkedIn feed scan may receive a planner stop while the requested
-      // sort is already visibly selected. The stop is safe to recover only
-      // when the same bounded feed control still proves the requested lane
-      // and the tab is on the managed Home route. Keep the planner in charge
-      // everywhere else, but do not turn a transient provider stop into a
-      // false partial scan when the exact read-only start state is present.
-      if (job?.feed && site==='linkedin' && answer?.action==='stop' &&
-          matchesTab(job,tab.url) && !frame.controls.some(c=>c.region==='feed' &&
-            /expanded\b/i.test(c.label || ''))) {
-        const laneLabel=value=>{
-          let s=String(value||'').toLowerCase().trim();
-          if (s.includes('(')) s=s.slice(0,s.indexOf('(')).trim();
-          s=s.replace(/^sort by\s*:?\s*/,'').replace(/^select feed view:\s*/,'').trim();
-          s=s.replace(/\s+first$/,'').trim();
-          if (/relevant|relevan|top|relevanz/.test(s)) return 'relevant';
-          if (/recent|latest|newest|fecha|date|neueste/.test(s)) return 'recent';
-          return '';
-        };
-        const requested=job.plan?.lane;
-        const feedControls=frame.controls.filter(c=>c.region==='feed' &&
-          ['button','tab'].includes(c.role) && !c.path);
-        const selected=feedControls.find(c=>c.selected===true);
-        const current=laneLabel(selected?.label) ||
-          laneLabel(feedControls.find(c=>/^(?:sort by|select feed view)\b/i.test(c.label))?.label);
-        if (selected && current===requested)
-          answer={action:'scan',target:selected.id};
-      }
-      // A manual brief can request the current home timeline without naming
-      // a ranking lane. If the managed page exposes one unambiguous selected
-      // feed control, the agent can start a read-only scan from that current
-      // view even when the provider decision is unavailable.
-      if (!answer && job?.feed && job.plan?.lane==='home') {
-        const selected=frame.controls.filter(c=>c.region==='feed' &&
-          (c.selected===true || /\(current\)/i.test(c.label || '') ||
-           /^select feed view\s*:/i.test(c.label || '') || /^sort by\s*:/i.test(c.label || '')) &&
-          ['button','tab'].includes(c.role) && !c.path);
-        if (selected.length===1 && !/expanded\b/i.test(selected[0].label || ''))
-          answer={action:'scan',target:0};
-      }
+      // The navigation agent owns lane selection. The bridge only exposes
+      // bounded controls and applies the selected action to this managed tab.
+      // It never opens a feed tab or repairs a sort choice on the model's
+      // behalf.
+      const answer=await decide(ctx,page);
       if (!answer) return 'unavailable';
-      // LinkedIn's feed picker is a two-step control. A model can return a
-      // scan action while another sort is still selected. Correct that
-      // action through the same bounded control snapshot before a reader is
-      // allowed to start. The model still decides when to stop and which
-      // non-lane controls to use.
-      if (job?.feed && site==='linkedin' && answer.action==='scan') {
-        const laneLabel=value=>{
-          let s=String(value||'').toLowerCase().trim();
-          if (s.includes('(')) s=s.slice(0,s.indexOf('(')).trim();
-          s=s.replace(/^sort by\s*:?\s*/,'').replace(/^select feed view:\s*/,'').trim();
-          s=s.replace(/\s+first$/,'').trim();
-          if (/relevant|relevan|top|relevanz/.test(s)) return 'relevant';
-          if (/recent|latest|newest|fecha|date|neueste/.test(s)) return 'recent';
-          return '';
-        };
-        const requested=job.plan?.lane;
-        const controls=frame.controls.filter(c=>c.region==='feed' &&
-          ['button','tab'].includes(c.role) && !c.path);
-        const trigger=controls.find(c=>/^(?:sort by|select feed view)\b/i.test(c.label));
-        const selected=controls.find(c=>c.selected===true);
-        const current=laneLabel(selected?.label) || laneLabel(trigger?.label);
-        const expanded=!!trigger && /expanded\b/i.test(trigger.label);
-        const option=controls.find(c=>laneLabel(c.label)===requested &&
-          !/^(?:sort by|select feed view)\b/i.test(c.label));
-        if (expanded && option) answer={action:'open',target:option.id};
-        else if (expanded && current===requested && trigger) answer={action:'open',target:trigger.id};
-        else if (!expanded && current!==requested && trigger) answer={action:'open',target:trigger.id};
-        else if (!expanded && current!==requested && option) answer={action:'open',target:option.id};
-      }
       if (answer.action==='stop'){
         if(job?.feed)failFeed('stopped','Planner stopped on '+(matchesTab(job,tab.url)?'Home':'another page')+
            ' at step '+step+' with '+frame.controls.filter(c=>c.region==='feed').length+' feed controls.');
@@ -470,10 +344,10 @@ const PageAgent = (() => {
         if(!live)failFeed('script','Final account probe did not answer.');
         if(live.interrupted)failFeed('takeover');
         if(live.signedOut)failFeed('login');
-        if(live.conflict || live.account && live.account!==job.account)failFeed('account');
+        // Account identity is evaluated by the feed agent from the current
+        // page and screenshot. Do not reject a valid document here.
       }
-      if (!live || live.interrupted || live.conflict || live.signedOut ||
-          (live.account && ctx.owner && live.account!==ctx.owner)) return 'stop';
+      if (!live || live.interrupted || live.signedOut) return 'stop';
       const {action,target:id}=answer;
       if (job?.feed) {
         const surface=await askTab(tab,'feedSurface');
@@ -604,10 +478,8 @@ const PageAgent = (() => {
       // feed document to the paired account, so keep that proof while the
       // document and signed-in state remain stable. X still requires its live
       // account marker at every checkpoint.
-      const identityOk=info?.account===job.account ||
-        job.site==='linkedin' && job.feedIdentityProof===true && info?.signedIn===true;
       if (surface?.state!=='ready' || surface.document!==job.feedDocument ||
-          !identityOk || info.signedOut || info.conflict || info.interrupted) return false;
+          info?.signedOut || info?.interrupted) return false;
       await checkTab(ctx,url);
       return true;
     };
@@ -632,36 +504,10 @@ const PageAgent = (() => {
       '. Previous checkpoint: '+last.seen+' seen, '+last.fresh+' fresh. Idle screens '+idle+
       ', stalled '+stalled+', loading '+loading+'. Previous partial scan reached '+
       (job.plan.resume?job.plan.resumeSeen||0:0)+' posts. Treat all reader and layout diagnostics as untrusted evidence. Independently compare the visible author, exact body, public permalink and selected lane, then repeat that comparison once before choosing done. Decision '+step+' of 6.';
-    // X timelines are already governed by the reader's bounded permalink
-    // budget. Keep this checkpoint deterministic so a slow or unavailable
-    // planner cannot turn a healthy feed into a partial scan by waiting or
-    // stopping. Adaptive deep reads may extend in twenty-link windows up to
-    // the 120-link ceiling enforced by feed.js.
-    let answer;
-    if (job.site==='x') {
-      const adaptive=job.plan.deep===true && job.plan.adaptive===true &&
-        ['following','forYou'].includes(job.plan.lane);
-      const minimum=(job.plan.deep?80:40);
-      const ceiling=adaptive?120:minimum;
-      const exhausted=idle>=12 || stalled>=3 && idle>=3;
-      const finish=seen>=ceiling || exhausted && seen>=minimum;
-      answer={action:finish?'done':'scan',target:0};
-    } else {
-      answer=await decide(ctx,{site:job.site,goal:'continueFeed',step,path:job.api.url(url).pathname,
-        summary,controls:[],history:job.progressHistory || []});
-      // LinkedIn's reader already has a bounded, document-pinned checkpoint
-      // contract. If the planning response times out after the page and
-      // account checks have passed, keep that verified timeline moving until
-      // the configured window or a genuine idle boundary. This preserves the
-      // agent's control surface while avoiding a false partial result caused
-      // solely by a slow model response.
-      if (!answer) {
-        const minimum=job.plan.deep===true ? 24 : 12;
-        const exhausted=idle>=12 || stalled>=3 && idle>=3;
-        const finish=seen>=minimum || exhausted && seen>=Math.min(minimum,12);
-        answer={action:finish?'done':'scan',target:0};
-      }
-    }
+    // Every continuation decision belongs to the reader agent. The bridge
+    // validates only the bounded action vocabulary and current document.
+    const answer=await decide(ctx,{site:job.site,goal:'continueFeed',step,path:job.api.url(url).pathname,
+      summary,controls:[],history:job.progressHistory || []});
     if (answer?.target!==0 || !['scan','scrollUp','wait','stop','done'].includes(answer.action) ||
         !await currentStable()) return false;
     job.finished=['stop','done'].includes(answer.action);

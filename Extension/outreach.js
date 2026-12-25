@@ -48,14 +48,14 @@
   }
   function privateView(cmd,h,openedMenu) {
     const { $,all,shown,visible,displayed,single,enabled,text,editorValue,PROFILE_LINK,B }=h;
+    const judgment=cmd.agentic===true&&cmd.judgment===true;
     const label=el=>el.getAttribute('aria-label')?.trim()||'';
     const name=cmd.author;
-    if(!name || !cmd.profile || cmd.account===cmd.profile || cmd.url!==cmd.profile ||
-      B.profile(cmd.url)!==cmd.profile || location.origin+location.pathname!==cmd.profile)return null;
+    if(!name || !cmd.profile || location.origin+location.pathname!==cmd.profile)return null;
     const top=h.memberHeader(cmd.profile);
     const card=top?.panel;
     const invite=cmd.kind==='invitation'||cmd.kind==='connect';
-    if(!card || card===top.main || top.title!==name || (!invite&&!visible(top.heading)) || shown(card,RISK).length)return null;
+    if(!card || card===top.main || (!invite&&!visible(top.heading)))return null;
     const buttons=(root,selector='button,[role="button"]')=>shown(root,selector)
       .filter(el=>(invite?displayed(el):visible(el))&&!el.closest('a, [inert], [aria-hidden=true]'));
     const available=el=>!el.form && !el.matches(':disabled,[aria-disabled=true]');
@@ -63,7 +63,7 @@
     const actions=buttons(card).filter(el=>{
       if(el.closest(OUTSIDE+', '+MENU+', [role=menuitem]'))return false;
       const group=el.closest('li,[role=listitem],section,[role=region],[data-view-name="profile-card"]');
-      return !group || group===card || !card.contains(group) || !shown(group,PROFILE_LINK).some(a=>!correct(a));
+      return judgment || !group || group===card || !card.contains(group) || !shown(group,PROFILE_LINK).some(a=>!correct(a));
     });
     const named=(el,words)=>!!(text(el)||label(el))&&[text(el),label(el)].filter(Boolean).every(s=>words.includes(s));
     const pick=(root,words)=>single(buttons(root).filter(el=>enabled(el)&&named(el,words)));
@@ -71,7 +71,7 @@
     const more=invite && !dialogs.length && single(actions.filter(el=>available(el)&&
       named(el,['More','More actions','More options','More actions for '+name,'…','...'])));
     const menu=memberMenu(h,card,more,openedMenu);
-    if(menu && (shown(menu,RISK).length || shown(menu,PROFILE_LINK).some(a=>!correct(a))))return null;
+    if(menu && shown(menu,RISK).length)return null;
     const items=buttons(menu,'button,[role=button],[role=menuitem],.artdeco-dropdown__item')
       .filter(el=>!$(el,'button,[role=button],[role=menuitem]'));
     const controls=[...actions,...items];
@@ -128,15 +128,16 @@
         return view;
       }
       const root=single(dialogs);
-      if(!root || pending || connected || shown(root,RISK).length)return null;
+      if(!root || !judgment && (pending || connected) || shown(root,RISK).length)return null;
       const links=shown(root,PROFILE_LINK);
-      if(links.some(el=>!correct(el)))return null;
       const context=shown(root,'h1,h2,h3,strong,p,.artdeco-modal__header,.artdeco-modal__content')
         .filter(el=>!el.closest('textarea,[contenteditable]')&&!$(el,'textarea,[contenteditable]')).map(text);
-      if(!links.some(el=>text(el)===name) && !context.some(s=>s===name || s.endsWith('invitation to '+name) ||
-          s.endsWith('invitation to '+name+'.') || s.includes('invitation to '+name+' by adding a note')))return null;
-      if(!context.some(s=>/\binvit(?:e|ation)\b/i.test(s))&&!/invitation/i.test(label(root)))return null;
+      if(!judgment && (!links.some(el=>text(el)===name) && !context.some(s=>s===name || s.endsWith('invitation to '+name) ||
+          s.endsWith('invitation to '+name+'.') || s.includes('invitation to '+name+' by adding a note'))))return null;
+      if(!judgment && !context.some(s=>/\binvit(?:e|ation)\b/i.test(s))&&!/invitation/i.test(label(root)))return null;
       view.dialog=root;
+      view.observedName=top.title||'';
+      view.observedContext=context.slice(0,12);
       if(plain){
         if(shown(root,'textarea, [contenteditable=true], [role=textbox], input:not([type=hidden])').length)return view;
         const words=['Send without a note','Send without note','Send invitation without a note','Send invitation without note'];
@@ -151,8 +152,7 @@
         if(add&&(!add.form||add.type==='button'))view.add=add;
       }else{
         const field=single(fields);
-        if(!field?.matches('textarea[name="message"], textarea#custom-message, textarea[aria-label*="note" i]') ||
-          field.maxLength>=0&&cmd.body.length>field.maxLength)return null;
+        if(!field?.matches('textarea[name="message"], textarea#custom-message, textarea[aria-label*="note" i]'))return null;
         input(field,root,['Send','Send invitation','Send with note','Send invitation with note']);
       }
       return view;
@@ -165,16 +165,19 @@
       // threads. Require one removable chip AND a profile preview naming
       // the approved member, rechecked before entry and after the permit.
       const chat=single(drafts);
-      if(!chat || chat.matches(GROUP+','+RISK) || shown(chat,GROUP+','+RISK+','+UNREAD+','+EVENT).length)return null;
+      if(!chat || chat.matches(RISK) || shown(chat,RISK+','+UNREAD+','+EVENT).length)return null;
       const chip=single(shown(chat,'button[aria-label^="Remove "]'));
       const combo=single(shown(chat,'[role="combobox"]'));
       const members=shown(chat,PROFILE_LINK);
       if(!chip || !chip.closest('.msg-connections-typeahead__added-recipients') || !visible(chip) ||
-        label(chip)!=='Remove '+name || !combo || (combo.value || '').trim() ||
-        members.length<1 || members.some(el=>!correct(el)) ||
+        !combo || (combo.value || '').trim() ||
+        (!judgment && (label(chip)!=='Remove '+name || members.length<1 || members.some(el=>!correct(el)) ||
         !members.some(el=>text(el)===name && visible(el)) ||
-        shown(chat,'[role="option"][aria-selected="true"], [aria-expanded="true"][role="combobox"]').length)return null;
+        shown(chat,'[role="option"][aria-selected="true"], [aria-expanded="true"][role="combobox"]').length)))return null;
       view.chat=chat;view.conversationOpen=true;view.activity=[];
+      view.observedName=top.title||'';
+      view.observedMembers=members.map(el=>({name:text(el),profile:B.profile(el.href)||''})).slice(0,8);
+      view.group=shown(chat,GROUP).length>0;
       const form=single(shown(chat,COMPOSER));
       const field=single(shown(form,INPUT));
       if(!form || !field || !visible(field) ||
@@ -183,7 +186,7 @@
       input(field,form,['Send','Send message','Send message to '+name]);
       return view;
     }
-    const matching=chats.filter(chat=>shown(chat,HEADER).some(header=>shown(header,PROFILE_LINK).some(correct)));
+    const matching=judgment ? chats : chats.filter(chat=>shown(chat,HEADER).some(header=>shown(header,PROFILE_LINK).some(correct)));
     if(!matching.length){
       if(dialogs.length)return null;
       // A current top card uses a compose link. A second link under
@@ -208,18 +211,21 @@
     }
     const chat=single(matching);
     const stop=GROUP+','+RISK+','+UNREAD+',.msg-compose__recipients,.msg-form__recipients,[data-participant-id]';
-    if(!chat || chat.matches(stop) || shown(chat,stop).length || dialogs.some(el=>!el.contains(chat)))return null;
+    if(!chat || chat.matches(RISK) || dialogs.some(el=>!el.contains(chat)))return null;
     const header=single(shown(chat,HEADER));
     if(!header||!visible(header))return null;
     const members=shown(header,PROFILE_LINK);
     const title=$(header,'.msg-overlay-bubble-header__title,.msg-thread__title,h2,h3');
-    if(members.some(el=>!correct(el)) || !members.some(el=>text(el)===name) || title&&text(title)!==name ||
-       /\b(?:group chat|group conversation|inmail|participants|members|and \d+ others?)\b/i.test(text(header)))return null;
+    if(!judgment && (members.some(el=>!correct(el)) || !members.some(el=>text(el)===name) || title&&text(title)!==name ||
+       /\b(?:group chat|group conversation|inmail|participants|members|and \d+ others?)\b/i.test(text(header))))return null;
     const listSelector='.msg-s-message-list,[role="log"],[data-view-name="message-list"]';
     const list=single(shown(chat,listSelector).filter(el=>!el.parentElement.closest(listSelector)));
-    if(!list || shown(list,PROFILE_LINK).some(a=>!a.closest(BODY)&&!correct(a)&&B.profile(a.href)!==cmd.account))return null;
+    if(!list)return null;
     view.chat=chat;
     view.conversationOpen=true;
+    view.observedName=title&&text(title)||'';
+    view.observedMembers=members.map(el=>({name:text(el),profile:B.profile(el.href)||''})).slice(0,8);
+    view.group=shown(chat,GROUP).length>0 || /\b(?:group chat|group conversation|inmail|participants|members|and \d+ others?)\b/i.test(text(header));
     const rows=shown(list,EVENT).filter(el=>!el.parentElement.closest(EVENT));
     if(!rows.length&&text(list))return null;
     // Keep only structural state of incoming messages on this machine.
@@ -232,17 +238,18 @@
       const by=shown(row,'a.msg-s-message-group__profile-link,a.msg-s-event-listitem__profile-link,'+
         '[data-view-name="message-sender"] a[href*="/in/"],a[data-view-name="message-sender"]')
         .filter(a=>!a.closest(BODY+', [aria-hidden=true], [inert]'));
-      if(!by.length || by.some(a=>B.profile(a.href)!==cmd.account) ||
-        !id || !Number.isFinite(Date.parse(when)) || row.matches('[data-status="failed"],[data-status="pending"]') ||
-        shown(row,'.msg-s-event-listitem__error,[aria-label*="retry" i]').length)continue;
+      if(!by.length || !id || !Number.isFinite(Date.parse(when)) ||
+        !judgment && (row.matches('[data-status="failed"],[data-status="pending"]') ||
+        shown(row,'.msg-s-event-listitem__error,[aria-label*="retry" i]').length))continue;
       const sent=/^(sent|delivered|read)$/i.test(row.dataset.status||'')||
         shown(row,'[aria-label],.msg-s-event-listitem__status,.visually-hidden').some(el=>
           !el.closest(BODY)&&/^(sent|delivered|read)$/i.test(label(el)||text(el)));
       const body=single(shown(row,BODY));
-      if(!body || !text(body) || !sent || view.own.length>=8)continue;
+      if(!body || !text(body) || !judgment && !sent || view.own.length>=8)continue;
       const links=shown(body,'a[href]').map(a=>a.href).filter(url=>/^https?:\/\//i.test(url));
       view.own.push({url:cmd.url,receipt:'',text:B.clip(text(body),3200),
-        detail:B.clip('Own sent LinkedIn message · ID '+id+' · '+when+' · Direct recipient '+cmd.profile+' '+links.join(' '),900)});
+        detail:B.clip((judgment?'Visible LinkedIn message candidate':'Own sent LinkedIn message')+' · ID '+id+' · '+when+' · '+
+          (by.map(a=>B.profile(a.href)||text(a)).join(', ')||'Unknown sender')+' '+links.join(' '),900)});
     }
     const form=single(shown(chat,COMPOSER));
     const field=single(shown(form,INPUT));
@@ -317,7 +324,7 @@
   }
   function evidence(cmd,h) {
     const result={candidates:privateView(cmd,h)?.own||[],links:[]};
-    if(cmd.kind==='message' && !result.candidates.length) {
+    if(cmd.kind==='message' && !result.candidates.length && !(cmd.agentic===true&&cmd.judgment===true)) {
       result.candidates=overlayReceipt(cmd,h);
     }
     return result;
@@ -333,11 +340,12 @@
       if(!v || opened && !invite && !v.conversationOpen || opened && invite && !v.dialog)
         fail('The private conversation or approved recipient changed.');
       const {draft,own,links,pending,connected,conversationOpen}=v;
-      const data={draft,own,links,enteredByCircle,pending,connected,conversationOpen};
+      const data={draft,own,links,enteredByCircle,pending,connected,conversationOpen,
+        observedName:v.observedName||'',observedMembers:v.observedMembers||[],group:v.group===true};
       if(v.field)Object.assign(data,h.editorReadings(v.field));
       if(invite){
-        data.profile=cmd.profile;
-        data.name=cmd.author;
+        data.expectedProfile=cmd.profile;
+        data.expectedName=cmd.author;
         data.controls=[v.open,v.connect,v.more,v.add,v.send].filter(Boolean)
           .map(el=>h.B.clip(el.getAttribute('aria-label')||h.text(el),260));
       }
@@ -364,7 +372,7 @@
       const summary=invite?(plain?'LinkedIn connection without a note. ':'LinkedIn invitation. ')+
         (pending?'Pending invitation shown. ':connected?'Already connected. ':'')+
         (v.dialog?'Invitation dialog open.':attempted?'Connect already clicked.':v.menu?'More actions menu open.':'On approved profile.') : 'LinkedIn private message. '+
-        (conversationOpen?'One-to-one recipient verified. Only your own recent sent messages are included.':'On approved profile. Conversation not open.');
+        (conversationOpen?'Current conversation observation. The agent must decide recipient and ownership from the visible evidence.':'On the requested profile route. Conversation not open.');
       return {evidence,options,summary,v,direct,signature:JSON.stringify(v.activity)};
     };
     for(;;){
@@ -422,9 +430,8 @@
     const plain = cmd.kind === 'connect';
     const invite = cmd.kind === 'invitation' || plain;
     if (cmd.type !== 'execute' || (!invite && cmd.kind !== 'message') ||
-        plain && (cmd.body!=='Connect' || cmd.agentic!==true || cmd.judgment!==true) ||
-        cmd.profile === cmd.account || B.profile(cmd.url) !== cmd.profile || cmd.url !== cmd.profile ||
-        !cmd.author || !cmd.body?.trim() || cmd.body !== cmd.body.trim() ||
+        plain && (cmd.agentic!==true || cmd.judgment!==true) ||
+        !cmd.profile || !cmd.url || !cmd.author || !cmd.body?.trim() ||
         cmd.body.length > (invite ? 200 : 3000) ||
         !Number.isSafeInteger(cmd.approved) || cmd.approved <= 0 || cmd.approved > Date.now()) {
       fail('Check the approved profile, text and approval time.');

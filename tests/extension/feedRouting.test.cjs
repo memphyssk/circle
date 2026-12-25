@@ -471,6 +471,19 @@ test('checkpoint decisions use counts and history, reject repeats and end after 
   assert.doesNotMatch(JSON.stringify(checks),/private payload/);
 });
 
+test('LinkedIn checkpoints keep the bound feed document when the sidebar identity is virtualized',async()=>{
+  const h=await fixture();
+  h.plan=page=>page.goal==='continueFeed'?{action:'scan',target:0}:{action:'scan',target:0};
+  h.read=async (_tab,_packet,progress)=>{
+    h.state[1].probe={account:'',signedIn:false};
+    const answer=await progress({step:1,batches:40,seen:35,fresh:22,known:13,stalled:0,idle:0,loading:false});
+    assert.equal(answer?.action,'scan');
+  };
+  const result=await h.scan('linkedin','relevant');
+  assert.equal(result.status,'ok',result.reason);
+  assert.deepEqual(h.visited,[]);
+});
+
 test('stale or unverified receipts cannot forward content after scan',async()=>{
   for (const [mode,code] of [['reload','changed'],['swap','account'],['takeover','takeover'],
       ['missing','identity'],['login','login'],['route','changed']]) {
