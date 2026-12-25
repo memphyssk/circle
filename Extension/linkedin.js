@@ -1238,10 +1238,13 @@
   const outsideFeedHeader=el=>!el.closest(feedBody+',.update-components-header,.feed-shared-header,[data-view-name="feed-header"]');
   function feedAuthor(scoped,node) {
     const outside=outsideFeedHeader;
-    const actors=scoped(feedActor).filter(outside);
+    let actors=scoped(feedActor).filter(outside);
     const avatar=scoped(activityAvatar).filter(outside);
     let menuAuthor='';
-    const menu=single(scoped(previewMenu).filter(outside));
+    // The post-control button and the authored profile link are both inside
+    // LinkedIn's current actor header. Keep the menu row-scoped, but do not
+    // discard that header before reading its exact post-author label.
+    const menu=single(scoped(previewMenu));
     const menuLabel=menu?.getAttribute('aria-label') || '';
     const menuMatch=menuLabel.match(/^Open control menu for post by\s+(.+)$/i);
     if (menuMatch) menuAuthor=B.clip(menuMatch[1].trim(),240);
@@ -1251,17 +1254,20 @@
       actors.push(...scoped('header a[href*="/in/"]')
         .filter(el=>outside(el) && text(el) && !!B.profile(el.href)));
     }
-    // LinkedIn's current SDUI feed uses generated classes and exposes the
-    // actor only through the post-control label. A separate "liked by" row
-    // may contribute another profile link before the body, so the generic
-    // repeated-link fallback can reject the real author. Bind the provider's
-    // labelled actor to a matching profile link inside this card.
-    if (!actors.length && menuAuthor) {
+    // LinkedIn's current SDUI feed can expose a separate "liked by" profile
+    // through the provider actor selector. The exact post-control label is
+    // stronger evidence for the post author, so prefer the bounded profile
+    // link whose visible label matches that control whenever it is unique.
+    if (menuAuthor) {
       const wanted=compactCopy(menuAuthor).toLowerCase();
       const body=single(scoped(feedBody));
-      actors.push(...scoped(PROFILE_LINK).filter(a=>outside(a) && text(a) &&
-        !!B.profile(a.href) && compactCopy(text(a)).toLowerCase().startsWith(wanted) &&
-        (!body || beforeBody(a,body))).slice(0,2));
+      const menuHeader=menu?.closest('.update-components-header,.feed-shared-header,[data-view-name="feed-header"]');
+      const labelled=scoped(PROFILE_LINK).filter(a=>(outside(a) || !!menuHeader?.contains(a)) &&
+        !!B.profile(a.href) &&
+        compactCopy(text(a) || a.getAttribute('aria-label') || a.title).toLowerCase().startsWith(wanted) &&
+        (!body || beforeBody(a,body)));
+      const labelledProfiles=new Set(labelled.map(a=>B.profile(a.href)).filter(Boolean));
+      if(labelled.length && labelledProfiles.size===1) actors=labelled.slice(0,2);
     }
     if (!actors.length && node)actors.push(...rowAuthors(node,scoped));
     if (!actors.length) return null;
@@ -1503,7 +1509,8 @@
     if(authors.length<2 || authors.some(a=>embedProfile(a.href)!==candidate.profile)){
       const profiles=authors.map(a=>embedProfile(a.href));
       const same=profiles.filter(p=>p===candidate.profile).length;
-      return fail('authors'+authors.length+'_same'+same);
+      const short=p=>String(p||'').split('/in/')[1]?.replace(/\/$/,'').slice(0,32)||'?';
+      return fail('authors'+authors.length+'_same'+same+'_c'+short(candidate.profile)+'_a'+short(profiles[0]));
     }
     // The preview's own action strip links to the real activity. Authored
     // links alone, even an exact URL in the text, never count as proof.
