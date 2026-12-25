@@ -227,11 +227,11 @@ for(const lane of ['relevant','recent'])test('SDUI feed view · '+lane,async()=>
 });
 
 async function opaquePreview(mode='good'){
-  const nested=mode.startsWith('shadow') || mode==='modern-live-duplicate-author' || mode==='modern-live-view-profile';
-  const modern=mode==='modern'||mode==='modern-live'||mode==='modern-live-more'||mode==='modern-live-duplicate-author'||mode==='modern-live-view-profile'||mode==='modern-role-wrapper'||mode==='current-card-liker'||mode==='modern-role-liker'||mode==='modern-outer-role';
+  const nested=mode.startsWith('shadow') || mode==='modern-live-duplicate-author' || mode==='modern-live-view-profile' || mode==='modern-live-degree';
+  const modern=mode==='modern'||mode==='modern-live'||mode==='modern-live-more'||mode==='modern-live-duplicate-author'||mode==='modern-live-view-profile'||mode==='modern-live-degree'||mode==='modern-role-wrapper'||mode==='current-card-liker'||mode==='modern-role-liker'||mode==='modern-outer-role';
   const copy='This is the visible post, with enough text to identify it.';
   const link='/feed/update/urn:li:activity:76543001/?trk=test';
-  const trigger='<button id="menu" aria-label="Open control menu for post by Jo" aria-expanded="false">More options</button>';
+  const trigger='<button id="menu" aria-label="Open control menu for post by '+(mode==='modern-live-degree'?'Jo · 1st degree connection':'Jo')+'" aria-expanded="false">More options</button>';
   const global=modern?'':'<span aria-label="Visibility: '+(mode==='private'?'Connections':'Global')+'">◎</span>';
   const row=mode==='current-card'?'<div class="feed-shared-update-v2"><a class="update-components-actor__container-link" href="/in/jo/">Jo</a>':
     mode==='current-card-liker'?'<div class="feed-shared-update-v2"><a href="/in/other/">Other</a><a href="/in/jo/">Jo</a>':
@@ -366,6 +366,13 @@ test('Current LinkedIn embeds may repeat the actor link after the body',async()=
 });
 test('Current LinkedIn embeds normalize the fixed view-profile author label',async()=>{
   const r=await opaquePreview('modern-live-view-profile');
+  assert.equal(r.status,'ok',r.reason);
+  assert.deepEqual(await page.evaluate(()=>window.opened),['menu','preview','dismiss']);
+  assert.deepEqual(r.items.map(i=>i.url),[post(76543001)]);
+  assert.equal(r.items[0].public,true);
+});
+test('Current LinkedIn embeds ignore the relationship badge in the feed author label',async()=>{
+  const r=await opaquePreview('modern-live-degree');
   assert.equal(r.status,'ok',r.reason);
   assert.deepEqual(await page.evaluate(()=>window.opened),['menu','preview','dismiss']);
   assert.deepEqual(r.items.map(i=>i.url),[post(76543001)]);

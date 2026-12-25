@@ -1159,10 +1159,11 @@
   // Current LinkedIn SDUI rows expose a component key but may omit the
   // legacy expandable-text test id. Keep the component-key row itself in
   // the candidate set so preview verification can bind it through Embed.
-  const feedCard = [activityCard,'[data-testid="mainFeed"] > [role="listitem"]','[data-testid="mainFeed"] > :has(button[aria-label^="Open control menu for post by "])','[role="listitem"][componentkey]','[role="listitem"]:has([data-testid="expandable-text-box"])','[data-view-name="feed-update-v2"]','[data-view-name="feed-activity"]',
+  const feedCard = [activityCard,'[data-testid="mainFeed"] > [role="listitem"]','[data-testid="mainFeed"] > :has(button[aria-label^="Open control menu for post by "])','[data-testid="mainFeed"] > [data-testid*="main-feed-activity-card"]','[role="listitem"][componentkey]','[role="listitem"]:has([data-testid="expandable-text-box"])','[data-view-name="feed-update-v2"]','[data-view-name="feed-activity"]',
     '[data-activity-urn^="urn:li:activity:"]','[data-activity-id]','[role="feed"] > [role="listitem"]'].join(',');
   const feedBody = [activityBody,'.feed-shared-inline-show-more-text','.update-components-update-v2__commentary',
-    '[data-testid="expandable-text-box"]','[data-test-id="main-feed-activity-card__commentary"]'].join(',');
+    '[data-testid="expandable-text-box"]','[data-test-id="main-feed-activity-card__commentary"]','[data-testid="main-feed-activity-card__commentary"]',
+    '.main-feed-activity-card__commentary'].join(',');
   const feedActor = [activityActor,'a.update-components-actor__container-link','a[data-view-name="feed-actor-title"]',
     'a[data-view-name="feed-actor-profile-link"]','a[data-test-id="main-feed-activity-card__actor-link"]',
     '.feed-shared-actor a[href*="/in/"]','[data-view-name="feed-actor-title"] a[href*="/in/"]'].join(',');
@@ -1271,6 +1272,21 @@
         (!body || beforeBody(a,body)));
       const labelledProfiles=new Set(labelled.map(a=>B.profile(a.href)).filter(Boolean));
       if(labelled.length && labelledProfiles.size===1) actors=labelled.slice(0,2);
+      else if (menu && body) {
+        // Current feed rows put a decorative "liked by" profile before the
+        // post menu and the authored profile immediately after it. When the
+        // authored anchor is image-only, its visible label can be empty even
+        // though its sibling carries the same profile. Prefer that bounded
+        // post-menu group before falling back to the generic actor selector.
+        const after=scoped(PROFILE_LINK).filter(a=>!!B.profile(a.href) &&
+          beforeBody(a,body) && (menu.compareDocumentPosition(a)&Node.DOCUMENT_POSITION_FOLLOWING));
+        const afterProfiles=[...new Set(after.map(a=>B.profile(a.href)).filter(Boolean))];
+        const afterMatch=after.filter(a=>embedAuthorMatches(menuAuthor,
+          [text(a) || a.getAttribute('aria-label') || a.title || '']));
+        const afterMatchProfiles=[...new Set(afterMatch.map(a=>B.profile(a.href)).filter(Boolean))];
+        if(afterMatch.length && afterMatchProfiles.length===1) actors=afterMatch.slice(0,2);
+        else if(afterProfiles.length===1) actors=after.slice(0,2);
+      }
     }
     if (!actors.length && node)actors.push(...rowAuthors(node,scoped));
     if (!actors.length) return null;
@@ -1350,9 +1366,15 @@
   const compactCopy=s=>s.normalize('NFC').replace(/[\u200b\u00ad]/g,'').replace(/\s+/g,' ').trim();
   // Embed profile links expose an accessibility label such as
   // "View profile for Shraddha Raghuvanshi" while the feed control names the
-  // same actor as "Shraddha Raghuvanshi". Strip only that fixed LinkedIn UI
-  // prefix before comparing the two bounded labels.
-  const embedAuthorCopy=s=>compactCopy(String(s||'')).replace(/^view profile for\s+/i,'').trim();
+  // same actor as "Shraddha Raghuvanshi". Strip the fixed LinkedIn UI prefix
+  // and the provider's relationship badge suffix before comparing the two
+  // bounded labels. The suffix grammar is deliberately narrow so a display
+  // name containing ordinary punctuation remains part of the identity.
+  const embedAuthorCopy=s=>compactCopy(String(s||''))
+    .replace(/^view profile for\s+/i,'')
+    .replace(/\s*(?:[·•|]\s*)?(?:1st|2nd|3rd|4th)\s*(?:degree\s+)?(?:connection)?\s*$/i,'')
+    .replace(/\s*(?:[·•|]\s*)?(?:in network|following)\s*$/i,'')
+    .trim();
   // Current feed controls can append a handle or decorative glyphs while the
   // public Embed keeps the person's display name. Compare normalized name
   // tokens and permit a shorter Embed label only when the feed label carries

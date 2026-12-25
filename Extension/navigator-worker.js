@@ -390,6 +390,33 @@ const PageAgent = (() => {
         }
       }
       if (!answer) answer=await decide(ctx,page);
+      // A LinkedIn feed scan may receive a planner stop while the requested
+      // sort is already visibly selected. The stop is safe to recover only
+      // when the same bounded feed control still proves the requested lane
+      // and the tab is on the managed Home route. Keep the planner in charge
+      // everywhere else, but do not turn a transient provider stop into a
+      // false partial scan when the exact read-only start state is present.
+      if (job?.feed && site==='linkedin' && answer?.action==='stop' &&
+          matchesTab(job,tab.url) && !frame.controls.some(c=>c.region==='feed' &&
+            /expanded\b/i.test(c.label || ''))) {
+        const laneLabel=value=>{
+          let s=String(value||'').toLowerCase().trim();
+          if (s.includes('(')) s=s.slice(0,s.indexOf('(')).trim();
+          s=s.replace(/^sort by\s*:?\s*/,'').replace(/^select feed view:\s*/,'').trim();
+          s=s.replace(/\s+first$/,'').trim();
+          if (/relevant|relevan|top|relevanz/.test(s)) return 'relevant';
+          if (/recent|latest|newest|fecha|date|neueste/.test(s)) return 'recent';
+          return '';
+        };
+        const requested=job.plan?.lane;
+        const feedControls=frame.controls.filter(c=>c.region==='feed' &&
+          ['button','tab'].includes(c.role) && !c.path);
+        const selected=feedControls.find(c=>c.selected===true);
+        const current=laneLabel(selected?.label) ||
+          laneLabel(feedControls.find(c=>/^(?:sort by|select feed view)\b/i.test(c.label))?.label);
+        if (selected && current===requested)
+          answer={action:'scan',target:selected.id};
+      }
       // A manual brief can request the current home timeline without naming
       // a ranking lane. If the managed page exposes one unambiguous selected
       // feed control, the agent can start a read-only scan from that current
