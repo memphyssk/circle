@@ -1361,14 +1361,14 @@ async function run(job, cmd, media) {
   }
   if (!result || result.id !== job.id || result.account !== job.account ||
       typeof result.reason !== 'string') {
-    if (job.feed) failFeed('reader');
+    if (job.feed) failFeed('reader','response-shape');
     requestError('Invalid response from tab.');
   }
   if (cmd.type === 'read') {
     if (!['ok','paused','error'].includes(result.status) || !Array.isArray(result.items) ||
         result.items.length > Math.min(500, cmd.limit) || !result.items.every(item => job.api.itemOK(item,cmd)) ||
         new TextEncoder().encode(JSON.stringify(result.items)).length > 7 * 1024 * 1024) {
-      if (job.feed) failFeed('reader');
+      if (job.feed) failFeed('reader','evidence-shape');
       requestError('Invalid or oversized evidence.');
     }
     if (result.status==='ok' && job.feed) {
@@ -1410,9 +1410,9 @@ async function run(job, cmd, media) {
       // completion reason.
       if(!Array.isArray(rows) || rows.length>40 || rows.some(o=>
         !o || typeof o.profile!=='string' || o.profile===cmd.account || !o.profile || B.profile(o.profile)!==o.profile ||
-        !publishingText(o.author,240) || !publishingText(o.text,2000)))failFeed('reader');
+        !publishingText(o.author,240) || !publishingText(o.text,2000)))failFeed('reader','preview-shape');
       extra.previews=rows.map(({profile,author,text})=>({profile,author,text}));
-      if(new TextEncoder().encode(JSON.stringify(extra)).length>400000)failFeed('reader');
+      if(new TextEncoder().encode(JSON.stringify(extra)).length>400000)failFeed('reader','preview-size');
     }
     return {...extra,status:result.status, items:(job.feed || job.engagement) && result.status!=='ok'?[]:result.items, reason:B.clip(result.reason, 240),
       ...(job.feed && !job.legacy ? feedScan(job.site,result.scan) : {})};
