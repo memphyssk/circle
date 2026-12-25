@@ -2078,7 +2078,9 @@
           location.search || location.hash || X.origin + location.pathname.replace(/\/$/,'').toLowerCase() !== X.route(cmd)) {
         fail('X route does not match the request.');
       }
-      return cmd.type === 'read' ? await read(cmd) : await execute(cmd,media);
+      if (cmd.type === 'read') return await read(cmd);
+      if (cmd.agentic!==true || cmd.judgment!==true) fail('Circle accepts only agentic publishing actions.');
+      return await execute(cmd,media);
     } catch (e) {
       return {status:job.sent ? 'unknown' : cmd.type === 'read' ? readFailure() : 'error',
         url:'',items:[],reason:X.clip(e.message,210) || 'X check interrupted.'};

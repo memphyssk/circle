@@ -3869,6 +3869,7 @@
     try {
       if (isFeedRead(job)) return await readManagedFeed(cmd);
       if (cmd.type === 'read') return await read(cmd);
+      if (cmd.agentic!==true || cmd.judgment!==true) fail('Circle accepts only agentic publishing actions.');
       ensure();
       if (cmd.kind === 'comment') return await comment(cmd);
       if (['reaction','reply','message','invitation','connect'].includes(cmd.kind)) {
