@@ -237,9 +237,10 @@ async function workspace() {
   const live=slots.filter(s=>s?.windowId===id && Number.isInteger(s.id) && s.id>=0);
   if (!live.length || new Set(live.map(s=>s.id)).size!==live.length) return null;
   const tabs=await chrome.tabs.query({windowId:id}).catch(()=>[]);
-  const temp=active?.reddit;
-  if (!tabs.length || tabs.some(t=>t.incognito || t.windowId!==id || t.pinned ||
-    !live.some(s=>s.id===t.id) && !(temp && !temp.taken && temp.windowId===id && t.id===temp.id))) return null;
+  // Extra tabs are observations for the agent. The managed slot remains the
+  // only tab Circle may dispatch into, while user-opened tabs no longer tear
+  // down the whole workspace or strand an approved delivery.
+  if (!tabs.length || tabs.some(t=>t.incognito || t.windowId!==id)) return null;
   const found={};
   sites.forEach((site,i)=>{
     const slot=slots[i];
@@ -1356,7 +1357,10 @@ chrome.windows?.onCreated?.addListener(w => {
 // Invalidate outstanding work immediately. The next maintenance pass owns
 // the new window and leaves all tabs in the shared one entirely alone.
 function joinedWindow(tabId,windowId) {
-  if (active?.slot && active.windowId===windowId && active.tabId!==tabId) cancel();
+  // A new tab is an agent observation. Only a switch to another Circle slot
+  // can invalidate the active lease. User-opened or provider-created tabs
+  // must not cancel an in-flight feed or delivery job.
+  if (active?.slot && active.windowId===windowId && active.tabId!==tabId && observedIDs.has(tabId)) cancel();
   void sessionValue(windowKey).then(id=>{
     if (id===windowId) schedule(550);
   }).catch(()=>{});
@@ -1378,7 +1382,7 @@ chrome.tabs.onDetached?.addListener(releaseTab);
 chrome.tabs.onReplaced?.addListener((_,removed)=>releaseTab(removed));
 chrome.tabs.onActivated.addListener(info => {
   if (active?.tabId != null && active.tabId !== info.tabId &&
-      (!active.managed || info.windowId===active.windowId)) cancel();
+      observedIDs.has(info.tabId) && (!active.managed || info.windowId===active.windowId)) cancel();
   if (observedIDs.has(info.tabId)) reconnectSoon();
   if (!active && !welcomed) void hello();
   else if (!active && observedIDs.has(info.tabId)) schedule(500);

@@ -137,8 +137,15 @@ func (w *wire) send(kind string, body any) error {
 	return nil
 }
 func (w *wire) read() (packet, error) {
+	return w.readWithTimeout(55 * time.Second)
+}
+
+// Browser-only native messaging sends a service-worker heartbeat once a
+// minute. Give that path enough room for Chrome alarm jitter while still
+// bounding an abandoned WebSocket.
+func (w *wire) readWithTimeout(timeout time.Duration) (packet, error) {
 	var p packet
-	w.conn.SetReadDeadline(time.Now().Add(55 * time.Second))
+	w.conn.SetReadDeadline(time.Now().Add(timeout))
 	if websocket.JSON.Receive(w.conn, &p) != nil {
 		return p, errOffline
 	}

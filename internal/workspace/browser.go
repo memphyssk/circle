@@ -54,7 +54,7 @@ func (s *Server) serveBrowser(conn *websocket.Conn) {
 	var installation string
 	last := time.Now()
 	for {
-		m, e := w.read()
+		m, e := w.readWithTimeout(110 * time.Second)
 		if e != nil || time.Since(last) > 100*time.Second {
 			return
 		}

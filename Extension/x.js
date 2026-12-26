@@ -487,11 +487,16 @@
     // A busy account can have a nearly endless timeline. Leave time in the
     // shared daily run for the other sources and for approved delivery.
     const history = cmd.source === 'own' && cmd.since === 0;
+    // Historical own-post reads share the X adaptive depth ceiling. The
+    // reader agent still decides when to stop earlier, while this transport
+    // ceiling prevents a continuously virtualized profile from monopolizing
+    // the daily review before LinkedIn gets a turn.
+    const historyBatches = 120;
     // Coverage depth is selected by the reader agent from the live page and
     // the remaining job budget. No source-specific batch policy is enforced
     // by the content script.
     try {
-      for (let batch = 0; Date.now() < job.expires; batch++) {
+      for (let batch = 0; Date.now() < job.expires && (!history || batch < historyBatches); batch++) {
         if (history && job.expires - Date.now() < 2500 && items.size) return result('ok','Partial X sample. Time limit reached.');
         ensure();
         let seen = 0;
@@ -526,6 +531,7 @@
         job.log.scroll('scrollDown',window.scrollY-before);
         await wait(500);
       }
+      if (history) return result('ok','Partial X sample. Adaptive depth ceiling reached.');
       return result('ok','Partial X sample. Job deadline reached.');
     } catch (e) {
       if (job.managedRead) items.clear();
