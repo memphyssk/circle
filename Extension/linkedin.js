@@ -3376,8 +3376,8 @@
     // that flag into a new managed feed read would make every later scan fail
     // before the reader starts. A new trusted managed read has its own lease
     // and must begin with a clean takeover state.
-    if (managed===cmd.type==='read' && completedJob) interrupted=false;
-    job = {cmd, ownerProof, backgroundRead:managed===cmd.type==='read',
+    if (managed===true && cmd.type==='read' && completedJob) interrupted=false;
+    job = {cmd, ownerProof, backgroundRead:managed===true && cmd.type==='read',
       log:CircleLive.forJob(cmd,managed===true && liveLog===true),
       initial:location.href, route:B.route(cmd), sent:false,
       ends:Math.min(Date.now()+600000, cmd.deadline)};

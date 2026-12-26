@@ -287,7 +287,9 @@ const PageAgent = (() => {
       if(job?.feed && !frame)failFeed('script','Navigation snapshot did not answer.');
       if (!frame || !frame.token || !Array.isArray(frame.controls)) return 'stop';
       const target=job?.feed ? feedTask(job,step,tab,info,frame) : job ? 'Requested path '+api.url(job.route).pathname+'. ' : '';
-      const reached=job && !job.feed && matchesTab(job,tab.url) ? 'Destination reached. ' : '';
+      const requested=job && !job.feed ? api.url(job.route) : null;
+      const current=job && !job.feed ? api.url(tab.url) : null;
+      const reached=requested && current && requested.href===current.href ? 'Destination reached. ' : '';
       const identity=info?.account ? 'Account control identified '+api.url(info.account).pathname+'. ' :
         expected[site] && api.profile(expected[site]) ? 'Saved profile '+api.url(expected[site]).pathname+' needs verification. ' :
         'Identity remains an agent decision from the current page. ';
