@@ -35,7 +35,7 @@ const PageAgent = (() => {
       void chrome.storage.local.set({visionEnabled:false});
     }
   });
-  async function checkTab(ctx, url) {
+  async function checkTab(ctx, url, allowLoading=false) {
     if (!enabled || generation!==ctx.generation || !welcomed || port!==ctx.channel ||
         (ctx.job ? ctx.job!==active || ctx.job.cancelled : !!active) ||
         (ctx.feed && !ctx.job.dispatched) || Date.now()>ctx.until) {
@@ -44,8 +44,12 @@ const PageAgent = (() => {
     const {tab,slot}=await getSlot(ctx.site);
     if (!slot || slot.id!==ctx.slot.id || slot.windowId!==ctx.slot.windowId || !eligible(tab,ctx.site) ||
         (url && !tab.url?.startsWith(service(ctx.site).origin+'/')) ||
-        (!ctx.feed && (tab.pendingUrl || tab.status!=='complete')) ||
-        (ctx.feed && (!tab.active || tab.discarded || tab.frozen))) {
+        (!ctx.feed && !allowLoading && (tab.pendingUrl || tab.status!=='complete')) ||
+        // Feed text reads remain valid on a background managed tab. Screenshot
+        // capture still checks foreground focus separately, while navigation
+        // and continuation must not discard a usable same-origin document
+        // merely because Circle's window is currently in front.
+        (ctx.feed && (tab.discarded || tab.frozen))) {
       throw Error('The agent page changed.');
     }
     return tab;
@@ -140,7 +144,7 @@ const PageAgent = (() => {
       // response while the desktop relay starts its local agent. Keep the
       // browser decision open for the current agent turn instead of turning
       // a slow but valid answer into an unavailable navigation result.
-      const timer=setTimeout(()=>finish(null),Math.min(115000,Math.max(1,ctx.until-Date.now())));
+      const timer=setTimeout(()=>finish(null),Math.min(300000,Math.max(1,ctx.until-Date.now())));
       function finish(result) {
         clearTimeout(timer);
         pending.delete(id);
@@ -157,11 +161,52 @@ const PageAgent = (() => {
   }
   async function settle(ctx) {
     for(let i=0;i<42;i++) {
-      const current=await checkTab(ctx);
+      // Route changes are allowed to report loading while Chrome completes
+      // the same managed navigation. Keep the tab lease and same-origin
+      // checks strict, then let this helper wait for the next settled
+      // observation instead of treating the expected loading state as a
+      // changed page.
+      const current=await checkTab(ctx, undefined, true);
       if (current.status==='complete' && !current.pendingUrl) return current;
+      // LinkedIn keeps background requests open while its SPA has already
+      // painted the route. A feed task can safely hand that live document to
+      // the agent once the URL is settled and the page adapter answers. This
+      // is a transport readiness check only. The agent still decides whether
+      // the current route is useful, blocked, or needs recovery.
+      if (ctx.feed && !current.pendingUrl) {
+        const surface=await askTab(current,'feedSurface');
+        if (surface?.state==='ready' || surface?.state==='blocked' || surface?.state==='dialog')
+          return current;
+      }
       await sleep(300);
     }
     throw Error('Page still loading.');
+  }
+  async function observeAfterRoute(ctx,tab,goal,job) {
+    let frame=await askTab(tab,'observePage',goal);
+    if (frame || !job) return frame;
+    // A provider route can paint before its content script listener is
+    // available. Keep the agent's selected route, then give that same
+    // managed document a longer bounded reconnect window before reporting a
+    // read failure. No route, lane or feed result is inferred here.
+    for (let retry=0; retry<20 && Date.now()<ctx.until && !frame; retry++) {
+      await sleep(450);
+      await checkTab(ctx,undefined,true);
+      frame=await askTab(tab,'observePage',goal);
+    }
+    if (frame || !job || Date.now()>=ctx.until) return frame;
+    // If the document never installed the bridge listener, perform the same
+    // transport-only reload used during managed-tab repair. The current URL
+    // stays in the Circle-owned tab and the agent must reobserve it after the
+    // reload.
+    await chrome.tabs.reload(tab.id);
+    for (let retry=0; retry<24 && Date.now()<ctx.until && !frame; retry++) {
+      await sleep(500);
+      const current=await checkTab(ctx,undefined,true);
+      if (current.pendingUrl) continue;
+      frame=await askTab(current,'observePage',goal);
+    }
+    return frame;
   }
   // Loading an embedded frame after a sort change can make the tab look
   // busy mid-decision. Discard that snapshot. Never apply the stale choice
@@ -180,7 +225,11 @@ const PageAgent = (() => {
           if(next.status!=='complete')continue;
           const surface=await askTab(next,'feedSurface');
           if(surface?.state==='takeover')failFeed('takeover');
-          if(surface?.state!=='ready')failFeed('changed');
+          if(surface?.state!=='ready' && surface?.state!=='blocked')failFeed('changed');
+          if(surface?.state==='blocked') {
+            history.push('The page is not readable yet. Reobserve and choose a recovery action.');
+            return false;
+          }
           await checkTab(ctx,tab.url);
           history.push('Loading finished in the same document. Reinspect the controls before making a new choice.');
           return false;
@@ -199,8 +248,11 @@ const PageAgent = (() => {
     else if (url!==tab.url && allowed(ctx,tab.url)) ctx.trail.push(tab.url);
     await navigate(ctx.site,ctx.slot,url,ctx.job,tab.url);
     await sleep(600);
-    if (ctx.job?.feed) await verifyFeed(ctx.job,'observe');
-    else await settle(ctx);
+    // A feed route can land on a redacted sign-in, challenge or transient
+    // shell. Keep same-origin navigation mechanical and let the next agent
+    // observation decide whether to wait, go back or choose another route.
+    // The final feed dispatch still performs its diagnostic surface check.
+    await settle(ctx);
   }
   async function choose(ctx,tab,frame,decision) {
     const {action}=decision;
@@ -256,7 +308,10 @@ const PageAgent = (() => {
       // Give route and feed decisions enough time for the signed-in ChatGPT
       // relay to answer across several observations. The worker still uses
       // the caller's deadline as the hard bound and never invents a route.
-      until:Math.min(Date.now()+300000,job ? job.deadline-15000 : Infinity),trail:[]};
+      // Keep only a short transport margin before the command deadline. A
+      // fifteen-second reserve made later daily lanes exit before their first
+      // observation after earlier feed work consumed the shared review time.
+      until:Math.min(Date.now()+(job?.feed ? 720000 : 300000),job ? job.deadline-1500 : Infinity),trail:[]};
     const history=[],api=service(site);
     // Let the agent use the time available for this job, keeping recent context.
     for(let step=1;Date.now()<ctx.until;step++) {
@@ -277,15 +332,17 @@ const PageAgent = (() => {
       // listener is ready. Reobserve the same managed tab for navigation
       // reads before treating the missing snapshot as a stop. The agent still
       // chooses every route and control once a live observation is available.
-      let frame=await askTab(tab,'observePage',goal);
-      if (!frame && job && !job.feed) {
-        for (let retry=0; retry<4 && Date.now()<ctx.until && !frame; retry++) {
-          await sleep(350);
-          frame=await askTab(tab,'observePage',goal);
-        }
-      }
+      let frame=await observeAfterRoute(ctx,tab,goal,job);
       if(job?.feed && !frame)failFeed('script','Navigation snapshot did not answer.');
-      if (!frame || !frame.token || !Array.isArray(frame.controls)) return 'stop';
+      const unreadable=frame?.blocked===true;
+      if (!frame || (!frame.token && !unreadable) || !Array.isArray(frame.controls)) return 'stop';
+      if (unreadable) {
+        // Do not expose private or challenge-page text. Preserve only the
+        // current same-origin path and a redacted recovery instruction so the
+        // agent can choose wait, back, home or navigate itself.
+        const path=api.url(tab.url)?.pathname || '/';
+        frame={...frame,path,summary:'The current page cannot be read safely. Choose whether to wait, go back, return home or navigate to another useful first-party page, then reobserve.',controls:[]};
+      }
       const target=job?.feed ? feedTask(job,step,tab,info,frame) : job ? 'Requested path '+api.url(job.route).pathname+'. ' : '';
       const requested=job && !job.feed ? api.url(job.route) : null;
       const current=job && !job.feed ? api.url(tab.url) : null;
@@ -314,10 +371,29 @@ const PageAgent = (() => {
         history.push('The navigation agent did not answer. Reobserve before retrying.');
         await sleep(450);
       }
-      if (!answer) return 'unavailable';
+      if (!answer) {
+        if (job?.feed) {
+          // A feed read can receive an empty relay response after the agent
+          // has just stopped or after a provider remount. Keep the same
+          // managed page and reobserve until the bounded navigation window
+          // expires, instead of converting one missed turn into a failed
+          // scan.
+          history.push('The feed agent response was empty. Reobserve and retry the current page.');
+          continue;
+        }
+        return 'unavailable';
+      }
       const aliases={scroll:'scrollDown',continue:'scrollDown',continueFeed:'scan',finish:'done',complete:'done'};
       const action=aliases[answer.action] || answer.action;
       if (action==='stop'){
+        if (job?.feed) {
+          // A feed stop before a usable surface is an agent observation that
+          // needs another turn. Do not synthesize a route or scroll. Reobserve
+          // the same managed page so a transient shell, stale SPA view or
+          // blocked first paint can recover through the agent's next choice.
+          history.push('The feed agent stopped before a readable feed surface. Reobserve and choose a recovery action.');
+          continue;
+        }
         // Stop is an agent decision about the current surface. Let the
         // caller consume that surface instead of translating it into a
         // native navigation failure or a scripted fallback.
@@ -329,11 +405,11 @@ const PageAgent = (() => {
       if (job?.feed) {
         const surface=await askTab(tab,'feedSurface');
         if (surface?.state==='takeover') failFeed('takeover');
-        if (surface?.state!=='ready' || !B.isID(surface.document)) return 'stop';
         // A feed is a task, not a scripted route. The reader agent decides
         // when the current observation is ready to scan. No lane, selected
         // tab or path is interpreted by the bridge.
         if (action==='scan') {
+          if (surface?.state!=='ready' || !B.isID(surface.document)) return 'stop';
           job.feedDocument=surface.document;
           job.feedGeneration=generation;
           return 'done';
@@ -401,7 +477,7 @@ const PageAgent = (() => {
         ![step,batches,seen,fresh,known,stalled,idle].every(n=>Number.isSafeInteger(n) && n>=0 && n<=1000000) ||
         typeof loading!=='boolean') return false;
     const ctx={site:job.site,slot:job.slot,job,channel:job.channel,generation,feed:true,
-      until:Math.min(job.deadline-1500,Date.now()+115000)};
+      until:Math.min(job.deadline-1500,Date.now()+(job.feed ? 720000 : 300000))};
     const current=async()=>{
       const tab=await checkTab(ctx,url);
       await checkTab(ctx,url);
@@ -412,9 +488,11 @@ const PageAgent = (() => {
     // strict, but tolerate that transient state instead of converting a
     // healthy deep read into a partial scan at the first checkpoint.
     const currentStable=async()=>{
-      for(let attempt=0;attempt<4;attempt++){
-        if(await current())return true;
-        if(attempt<3)await sleep(350);
+      for(let attempt=0;attempt<10;attempt++){
+        try {
+          if(await current())return true;
+        } catch { /* A virtualized remount is retried on the same managed tab. */ }
+        if(attempt<9)await sleep(500);
       }
       return false;
     };
@@ -427,11 +505,11 @@ const PageAgent = (() => {
     // Every continuation decision belongs to the reader agent. The bridge
     // validates only the bounded action vocabulary and current document.
     let answer=null;
-    for(let attempt=0;attempt<5 && Date.now()<ctx.until;attempt++){
+    for(let attempt=0;attempt<10 && Date.now()<ctx.until;attempt++){
       answer=await decide(ctx,{site:job.site,goal:'continueFeed',step,path:job.api.url(url).pathname,
         summary,controls:[],history:job.progressHistory || []});
       if(answer)break;
-      await sleep(450);
+      if(Date.now()<ctx.until)await sleep(800);
     }
     // The continuation agent owns the decision. Ignore a stale target echo
     // and the post-decision page race. The managed reader will reobserve its
@@ -449,7 +527,7 @@ const PageAgent = (() => {
     if (!job?.feed || job.write || !enabled || !welcomed || job.cancelled ||
         !decision || typeof decision.action!=='string' || !decision.action.trim()) return false;
     const ctx={site:job.site,slot:job.slot,job,channel:job.channel,generation,feed:true,
-      until:Math.min(job.deadline-1500,Date.now()+115000),trail:[]};
+      until:Math.min(job.deadline-1500,Date.now()+(job.feed ? 720000 : 300000)),trail:[]};
     const tab=await settle(ctx);
     const frame=await askTab(tab,'observePage','feed');
     if (!frame?.token || !Array.isArray(frame.controls)) return false;

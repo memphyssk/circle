@@ -555,7 +555,11 @@ func (a *Engine) xQueueClear(owner string) bool {
 // A partial pass still contributes verified items. Only a completed pass
 // can advance that lane's date frontier. Ranked feeds often mix old and new.
 func (a *Engine) prepareFeed(ctx context.Context, cmd Object, site string, now time.Time) (feedRequest, int64) {
-	deadline := now.Add(10 * time.Minute).UnixMilli()
+	// A daily brief reads several agent-selected lanes on each network. The
+	// reader may spend several minutes on a virtualized timeline before it
+	// reaches notifications or own activity, so keep the browser request
+	// aligned with the daily job budget instead of expiring the later lanes.
+	deadline := now.Add(17 * time.Minute).UnixMilli()
 	if cmd["source"] != "feed" {
 		return feedRequest{}, deadline
 	}
@@ -664,6 +668,9 @@ func (a *Engine) retryFeedAnalysis(p Params) (any, error) {
 			return nil, ErrStale
 		}
 		next := *full
+		// Preserve an explicit retry marker even though the timestamp is cleared
+		// before the normal scheduler picks the row up.
+		next.Attempts = max(1, next.Attempts)
 		next.Retry = 0
 		next.Status = "Queued for another analysis"
 		updates[k] = &next
@@ -778,10 +785,15 @@ func (a *Engine) kickFeed() {
 		cfg := a.st.Settings
 		star, connected := a.st.Real.feedRelationship(p.Profile)
 		x := p.Extra
-		in := editor.FeedInput{Site: p.Site, Author: p.Author, Body: p.Text, Date: p.Date, Retry: p.Attempts > 0,
+		in := editor.FeedInput{Site: p.Site, Author: p.Author, Body: p.Text, Date: p.Date, Retry: p.Attempts > 0 || p.Retry > 0,
 			Context: fmt.Sprintf("As of %s. Tier 1 %t. Known connection %t. Public %t. Owner interests %s. Goals %s.", now.Format(time.RFC3339), star, connected, p.Public, clip(a.st.Real.profileRun(p.Site).Reading.Topics, 800), clip(a.st.Real.ownerAnswer("goals"), 400)),
 			Metrics: fmt.Sprintf("Visible counts where available (zero can mean unknown). %d likes, %d comments, %d shares, %d views. %.1f new interactions/hour. Media %s.", x.Likes, x.Comments, x.Shares, x.Views, p.Rate, x.Media)}
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+		// Feed analysis uses the signed-in ChatGPT relay when the plan is
+		// selected. The relay may spend several minutes producing a structured
+		// response, especially when visual evidence is attached. Give the
+		// provider enough time to finish so a collected feed does not remain in
+		// the unavailable state solely because the desktop canceled early.
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 		task := &feedTask{cancel: cancel, signature: a.feedSignature(p)}
 		f.turn++
 		f.running[k] = task
@@ -806,6 +818,13 @@ func (a *Engine) analyzeFeed(ctx context.Context, t *feedTask, k string, cfg Con
 				in.Images = append(in.Images, img)
 				size += len(img)
 			}
+		}
+		// A persisted retry already has the post text. Prefer that stable
+		// observation when a prior CDN rendition or image relay was the reason
+		// for deferral. Image evidence remains part of the initial pass, and a
+		// retry with no readable text still keeps its images for the agent.
+		if in.Retry && (in.Body != "" || in.Caption != "" || len(in.Articles) > 0) {
+			in.Images = nil
 		}
 	}
 	insight, err := a.writer(cfg).AnalyzeFeed(ctx, in)

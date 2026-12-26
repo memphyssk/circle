@@ -311,7 +311,24 @@ final class CircleSession: NSObject, ObservableObject, WKNavigationDelegate, WKU
         // The Go store creates and checks this private directory at launch.
         guard privateDirectory(root) else { throw invalid }
         let names = ["cdp-dom.js", "cdp-events.js", "cdp-view.js", "cdp-worker.js", "cdp.css", "cdp.html", "cdp.js", "circle-128.png", "circle-16.png", "circle-32.png", "circle-64.png", "feed.js", "linkedin.js", "manifest.json", "navigator-worker.js", "navigator.js", "outreach.js", "popup.css", "popup.html", "popup.js", "protocol.js", "reddit-worker.js", "reddit.js", "thread.js", "worker.js", "x.js"]
-        if !(try fm.contentsOfDirectory(atPath: root.path)).contains(destination.lastPathComponent) {
+        func matchesSource(_ directory: URL) -> Bool {
+            guard privateDirectory(directory),
+                  let entries = try? fm.contentsOfDirectory(atPath: directory.path),
+                  Set(entries).subtracting(["_metadata", ".DS_Store"]) == Set(names),
+                  entries.filter({ !names.contains($0) }).allSatisfy({
+                      (try? fm.attributesOfItem(atPath: directory.appendingPathComponent($0).path)[.type] as? FileAttributeType) == .typeDirectory
+                  }) else { return false }
+            for name in names {
+                let file = directory.appendingPathComponent(name)
+                guard let expected = try? Data(contentsOf: source.appendingPathComponent(name)),
+                      let actual = try? Data(contentsOf: file), expected == actual else { return false }
+            }
+            return true
+        }
+        // Keep the Chrome copy synchronized with the signed app bundle. The
+        // previous implementation reused an existing versioned folder forever,
+        // so a same-version rebuild left Chrome running stale worker code.
+        if !matchesSource(destination) {
             let stage = root.appendingPathComponent(".extension-\(UUID().uuidString)", isDirectory: true)
             try fm.createDirectory(at: stage, withIntermediateDirectories: false,
                                    attributes: [.posixPermissions: 0o700])
@@ -321,24 +338,22 @@ final class CircleSession: NSObject, ObservableObject, WKNavigationDelegate, WKU
                 let contents = try Data(contentsOf: source.appendingPathComponent(name))
                 try contents.write(to: stage.appendingPathComponent(name), options: .withoutOverwriting)
             }
-            try fm.moveItem(at: stage, to: destination)
+            if fm.fileExists(atPath: destination.path) {
+                let backup = root.appendingPathComponent(".extension-old-\(UUID().uuidString)", isDirectory: true)
+                try fm.moveItem(at: destination, to: backup)
+                do {
+                    try fm.moveItem(at: stage, to: destination)
+                    try? fm.removeItem(at: backup)
+                } catch {
+                    try? fm.removeItem(at: destination)
+                    try? fm.moveItem(at: backup, to: destination)
+                    throw error
+                }
+            } else {
+                try fm.moveItem(at: stage, to: destination)
+            }
         }
-        guard privateDirectory(destination) else { throw invalid }
-        let entries = try fm.contentsOfDirectory(atPath: destination.path)
-        guard Set(entries).subtracting(["_metadata", ".DS_Store"]) == Set(names) else { throw invalid }
-        for name in entries where !names.contains(name) {
-            let attributes = try fm.attributesOfItem(atPath: destination.appendingPathComponent(name).path)
-            let kind: FileAttributeType = name == "_metadata" ? .typeDirectory : .typeRegular
-            guard attributes[.type] as? FileAttributeType == kind else { throw invalid }
-        }
-        for name in names {
-            let file = destination.appendingPathComponent(name)
-            let expected = try Data(contentsOf: source.appendingPathComponent(name))
-            var info = stat()
-            guard lstat(file.path, &info) == 0, (info.st_mode & mode_t(S_IFMT)) == mode_t(S_IFREG),
-                  info.st_uid == geteuid(), info.st_size == Int64(expected.count),
-                  try Data(contentsOf: file) == expected else { throw invalid }
-        }
+        guard matchesSource(destination) else { throw invalid }
         return destination
     }
 

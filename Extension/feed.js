@@ -211,7 +211,10 @@
   // Give the agent enough wall-clock time to return after long virtualized
   // timelines and provider turns. The native job carries the same bounded
   // deadline and records partial evidence if the reader chooses to stop.
-  const budget=deep=>deep?360000:240000;
+  // X timelines can require many agent-selected screens before the reader
+  // has enough evidence to finish. Keep the 120-batch ceiling, while giving
+  // the agent enough wall-clock time to reach it on quick and deep passes.
+  const budget=(deep,site)=>deep?720000:site==='x'?480000:300000;
   async function read(cmd,adapter) {
     // The reader agent may begin from any managed observation. The bridge
     // keeps the scroll and payload transport bounded, while completion and
@@ -232,7 +235,7 @@
       logged=batches;
     };
     let metadataOmitted=false, freshCount=0, revisitBytes=0;
-    const expires=Math.min(adapter.expires-3500,started+budget(deep));
+    const expires=Math.min(adapter.expires-3500,started+budget(deep,adapter.site));
     const timeLeft=()=>expires-Date.now();
     adapter.guard();
     // The agent chooses the starting surface and lane. The reader never

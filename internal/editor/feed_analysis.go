@@ -144,16 +144,32 @@ func (a OpenAI) AnalyzeFeed(ctx context.Context, in FeedInput) (FeedInsight, err
 		return FeedInsight{}, err
 	}
 	in.Site = strings.ToLower(strings.TrimSpace(in.Site))
-	if (in.Site != "linkedin" && in.Site != "x") || len(in.Images) > 8 {
+	if in.Site != "linkedin" && in.Site != "x" {
 		return FeedInsight{}, errFeedInput
 	}
+	// A first pass keeps attachment validation strict. On a persisted retry,
+	// retain usable text and discard only malformed or oversized visuals so one
+	// stale CDN response cannot hold the post in the unavailable queue.
+	if len(in.Images) > 8 {
+		if !in.Retry {
+			return FeedInsight{}, errFeedInput
+		}
+		in.Images = in.Images[:8]
+	}
 	total := 0
+	validImages := make([]string, 0, len(in.Images))
 	for _, image := range in.Images {
 		total += len(image)
 		if total > 6_000_000 || !validFeedImage(image) {
-			return FeedInsight{}, errFeedInput
+			if !in.Retry {
+				return FeedInsight{}, errFeedInput
+			}
+			total -= len(image)
+			continue
 		}
+		validImages = append(validImages, image)
 	}
+	in.Images = validImages
 	in.Author, in.Date = clip(in.Author, 240), clip(in.Date, 120)
 	in.Metrics, in.Context = clip(in.Metrics, 800), clip(in.Context, 4000)
 	in.Body = clip(strings.TrimSpace(in.Body), 16000)
@@ -166,6 +182,14 @@ func (a OpenAI) AnalyzeFeed(ctx context.Context, in FeedInput) (FeedInsight, err
 	}
 	in.Articles = articles
 	hasText := in.Body != "" || in.Caption != "" || len(in.Articles) > 0
+	if in.Retry && !hasText && len(in.Images) == 0 {
+		// Keep an attachment-only retry observable to the agent when the
+		// public rendition is temporarily unavailable. The agent can report
+		// insufficient evidence instead of leaving the archive in an endless
+		// preparation-error loop.
+		in.Body = "[Attachment-only post. No readable text or image evidence was available on this retry.]"
+		hasText = true
+	}
 	if !hasText && len(in.Images) == 0 {
 		return FeedInsight{}, errFeedInput
 	}

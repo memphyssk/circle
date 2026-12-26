@@ -243,7 +243,7 @@ func (a *Engine) observePage(r Reply, raw json.RawMessage) {
 	// Navigation decisions may be answered by the user's signed-in ChatGPT
 	// account through the desktop relay. Let that agent turn finish before
 	// classifying a slow response as an unavailable browser decision.
-	ctx, cancel := context.WithTimeout(context.Background(), 115*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Second)
 	job.cancel = cancel
 	title := "Finding page"
 	switch p.Goal {

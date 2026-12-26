@@ -593,7 +593,10 @@ func (a *Engine) startJob(name string, p Params) (any, error) {
 		return nil, errors.New("Chrome is busy. Check Activity for progress.")
 	}
 	profileJob := (name == "captureOwner" || name == "analyzeOwner") && (a.Hello.Version == bridge.TabVersion || a.st.Real.Interview.Automatic || p.Network == "x")
-	budget := 12 * time.Minute
+	// Daily work includes both networks, notifications, own activity and any
+	// agent-selected recovery. Give the sequence enough time to finish its
+	// live observations before the context interrupts a later lane.
+	budget := 18 * time.Minute
 	if name == "feedScan" {
 		budget = 19 * time.Minute
 	}

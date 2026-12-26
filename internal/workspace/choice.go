@@ -223,7 +223,10 @@ func inferOnMac(parent context.Context, q inferenceRequest) (string, error) {
 		args = append(args, "--image", path)
 	}
 	args = append(args, "-")
-	ctx, cancel := context.WithTimeout(parent, 4*time.Minute)
+	// Keep the relay deadline slightly above the normal feed analysis window.
+	// This lets the signed-in ChatGPT client finish a slow structured response
+	// while the parent still owns the final five-minute cancellation boundary.
+	ctx, cancel := context.WithTimeout(parent, 5*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, codex, args...)
 	cmd.Stdin = strings.NewReader(prompt)
