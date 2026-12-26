@@ -1061,8 +1061,8 @@ async function run(job, cmd, media) {
   // observation. The page agent must be able to request its first decision
   // before the final content read is dispatched.
   job.dispatched = true;
-  const tab=await prepareManaged(job,cmd);
-  const send = payload => chrome.tabs.sendMessage(tab.id, payload, {frameId:0});
+  let tab=await prepareManaged(job,cmd);
+  let send = payload => chrome.tabs.sendMessage(tab.id, payload, {frameId:0});
   let ready = job.feed;
   const start = Date.now();
   while (!ready && Date.now() < start + 20000) {
@@ -1103,8 +1103,16 @@ async function run(job, cmd, media) {
     // verification phase without a second native permit.
     if (job.write && result?.status==='submitted') job.unlocked=true;
   } catch(e) {
-    // A site may replace the document immediately after the final click.
-    if(!(job.unlocked || job.guide?.beganConnect))throw e;
+    // A provider SPA can replace the listener immediately after an agent
+    // selected route. Rebind once and retry read dispatch on the same managed
+    // tab. Publishing keeps its existing delivery path and never retries a
+    // final click here.
+    if (job.write || job.unlocked || job.guide?.beganConnect) throw e;
+    const rebound=(await getSlot(job.site)).tab;
+    if (!rebound || rebound.id!==job.tabId || rebound.windowId!==job.windowId) throw e;
+    tab=await ensureManagedScript(job,rebound);
+    send = payload => chrome.tabs.sendMessage(tab.id, payload, {frameId:0});
+    result=await send({op:'run', cmd:dispatched, media, managed:true,liveLog:true});
   } finally {job.dispatched=false;}
   if(job.unlocked || job.guide?.beganConnect){
     check(job);
