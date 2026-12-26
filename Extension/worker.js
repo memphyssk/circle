@@ -1032,11 +1032,11 @@ async function prepareManaged(job,cmd) {
     try {
       await PageAgent.read(job,cmd.source);
     } catch (e) {
-      // Feed navigation is an agent observation. If the current managed tab
-      // is still usable, let the reader inspect it directly and decide how to
-      // recover instead of converting a missed navigation turn into a hard
-      // scan failure.
-      if (!job.feed) throw e;
+      // Read navigation is an agent observation. If the current managed tab
+      // is still usable, preserve the live page and let the reader inspect it
+      // after the transport reconnect instead of converting a missing
+      // post-navigation snapshot into a hard read failure.
+      if (job.write) throw e;
       job.feedNavigationReason=B.clip(e?.message||'Navigation observation interrupted.',210);
     }
     // A provider SPA can replace the top document after the agent-selected
