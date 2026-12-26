@@ -111,6 +111,22 @@ type feedTopicAuthor struct {
 	author string
 }
 
+// Keep presentation work bounded for transport helpers. Semantic ordering is
+// supplied by the agent when this helper is used for candidates.
+func feedBest[T any](out []T, v T, limit int, higher func(a, b T) bool) []T {
+	n := len(out)
+	if n == limit && !higher(v, out[n-1]) {
+		return out
+	}
+	i := sort.Search(n, func(j int) bool { return higher(v, out[j]) })
+	if n < limit {
+		out = append(out, v)
+	}
+	copy(out[i+1:], out[i:])
+	out[i] = v
+	return out
+}
+
 // Two bits per window track authors in the current and previous sample.
 // The baseline is the post count from the immediately preceding equal span.
 func (t *feedTopicCount) add(author string, age time.Duration, seen map[feedTopicAuthor]uint16) {
@@ -140,52 +156,18 @@ func (t *feedTopicCount) add(author string, age time.Duration, seen map[feedTopi
 	seen[pair] = mask
 }
 
-// Keep presentation work bounded even when thousands of subjects occur.
-func feedBest[T any](out []T, v T, limit int, higher func(a, b T) bool) []T {
-	n := len(out)
-	if n == limit && !higher(v, out[n-1]) {
-		return out
-	}
-	i := sort.Search(n, func(j int) bool { return higher(v, out[j]) })
-	if n < limit {
-		out = append(out, v)
-	}
-	copy(out[i+1:], out[i:])
-	out[i] = v
-	return out
-}
-
 func feedTrendRows(topics map[string]*feedTopicCount, coverage *feedTopicCount) []Object {
 	out := []Object{}
 	for i, win := range feedTrendWindows {
-		var ranked []*feedTopicCount
-		higher := func(a, b *feedTopicCount) bool {
-			x, y := a.periods[i], b.periods[i]
-			if x.authors-x.priorAuthors != y.authors-y.priorAuthors {
-				return x.authors-x.priorAuthors > y.authors-y.priorAuthors
-			}
-			if x.authors != y.authors {
-				return x.authors > y.authors
-			}
-			if x.before != y.before {
-				return x.before < y.before
-			}
-			if x.posts != y.posts {
-				return x.posts > y.posts
-			}
-			return a.label < b.label
-		}
 		base := coverage.periods[i]
 		for _, t := range topics {
-			n := t.periods[i]
-			if n.authors >= 2 && (base.priorAuthors == 0 || growingTopic(n.authors, n.priorAuthors, base.authors, base.priorAuthors)) {
-				ranked = feedBest(ranked, t, 20, higher)
-			}
-		}
-		for _, t := range ranked {
 			c := t.periods[i]
 			out = append(out, Object{"Window": win.key, "Topic": t.label, "Authors": c.authors, "Posts": c.posts, "Before": c.before, "BeforeAuthors": c.priorAuthors, "Growing": base.priorAuthors > 0, "Sample": base.authors, "PriorSample": base.priorAuthors})
+			if len(out) >= 20 {
+				break
+			}
 		}
+		_ = base
 	}
 	return out
 }
@@ -253,12 +235,6 @@ type feedCandidate struct {
 	networkAuthors                         map[string]bool
 }
 
-func (c *feedCandidate) score() int {
-	// Recurrence, topic fit and participation in distinct network members'
-	// conversations outweigh any single post's popularity.
-	return min(c.count, 10)*4 + min(c.matches, 4)*5 + min(len(c.networkAuthors), 5)*3 + c.influence
-}
-
 func (c *feedCandidate) object() Object {
 	reason := []string{}
 	if c.posts > 0 {
@@ -270,30 +246,19 @@ func (c *feedCandidate) object() Object {
 	if n := len(c.networkAuthors); n > 0 {
 		reason = append(reason, fmt.Sprintf("Authors you know · %d", n))
 	}
-	if c.topic != "" {
-		reason = append(reason, "Interest overlap · "+c.topic)
-	}
 	if c.peak > 0 {
-		reason = append(reason, fmt.Sprintf("Most interactions on one post · %d", c.peak))
+		reason = append(reason, fmt.Sprintf("Visible interactions on one post · %d", c.peak))
 	}
 	return Object{"Name": c.name, "Profile": c.profile, "Site": c.site, "Reason": strings.Join(reason, "  /  "), "Star": c.star, "Count": c.count}
 }
 
 func feedDiscoveryRows(candidates map[string]*feedCandidate) []Object {
-	var ranked []*feedCandidate
+	var rows []*feedCandidate
 	for _, c := range candidates {
-		ranked = feedBest(ranked, c, 50, func(a, b *feedCandidate) bool {
-			if a.score() != b.score() {
-				return a.score() > b.score()
-			}
-			if a.count != b.count {
-				return a.count > b.count
-			}
-			return a.profile < b.profile
-		})
+		rows = append(rows, c)
 	}
 	out := []Object{}
-	for _, c := range ranked {
+	for _, c := range rows[:min(len(rows), 50)] {
 		out = append(out, c.object())
 	}
 	return out
@@ -384,8 +349,6 @@ func feedCurrentPosts(rows []feedPost, links feedRelationships) map[string]int {
 
 func (b *Board) feedAnalytics(rows []feedPost, now time.Time) (trends, discover []Object) {
 	links := b.feedRelationships()
-	interests, excluded := b.feedInterests(), b.scoutExcluded()
-	matches := map[string]bool{}
 	topics := map[string]*feedTopicCount{}
 	seen := map[feedTopicAuthor]uint16{}
 	coverage := &feedTopicCount{}
@@ -404,9 +367,6 @@ func (b *Board) feedAnalytics(rows []feedPost, now time.Time) (trends, discover 
 			key = row.Site + ":name:" + name
 		}
 		author := links.person(key)
-		if author.self || author.muted {
-			continue
-		}
 		date, err := time.Parse(time.RFC3339, row.Date)
 		if err != nil {
 			date, err = time.ParseInLocation(time.DateOnly, row.Date, now.Location())
@@ -419,18 +379,12 @@ func (b *Board) feedAnalytics(rows []feedPost, now time.Time) (trends, discover 
 		if age < 0 || age >= 180*24*time.Hour {
 			continue
 		}
-		match := ""
 		counted := map[string]bool{}
 		if err == nil && strings.Contains(row.Date, "T") {
 			coverage.add(author.alias, age, seen)
 		}
 		for _, label := range feedSearchTopics(row) {
 			k := feedTopicKey(label)
-			if interests[k] || len(interests) > 0 && len(row.Insight.Topics) > 0 && feedInterestMatch(interests, matches, label) {
-				if match == "" || label < match {
-					match = label
-				}
-			}
 			if err != nil || !strings.Contains(row.Date, "T") {
 				continue
 			}
@@ -449,8 +403,8 @@ func (b *Board) feedAnalytics(rows []feedPost, now time.Time) (trends, discover 
 				counted[k] = true
 			}
 		}
-		if row.Public && age < 90*24*time.Hour && (len(excluded) == 0 || !scoutContains(excluded, row.Text)) {
-			links.discoverPost(candidates, row, author, match)
+		if row.Public && age < 90*24*time.Hour {
+			links.discoverPost(candidates, row, author, "")
 		}
 	}
 	return feedTrendRows(topics, coverage), feedDiscoveryRows(candidates)

@@ -148,7 +148,6 @@ func (a *Engine) hubView(obj Object) hubState {
 	if v.Goal == "" {
 		v.Goal = defaultGoal
 	}
-	learned := b.hubLearning(now)
 	seen := map[string]bool{}
 	add := func(area string, list []offer) {
 		for _, o := range list {
@@ -165,13 +164,7 @@ func (a *Engine) hubView(obj Object) hubState {
 				v.Hidden++
 				continue
 			}
-			origin := area
-			if area == "today" {
-				if c := b.card(o.ID); c != nil {
-					origin = hubArea(*c)
-				}
-			}
-			entry := hubMatch{offer: o, Area: area, Key: k, Learned: learned[origin], Useful: m.Useful}
+			entry := hubMatch{offer: o, Area: area, Key: k, Useful: m.Useful}
 			if h.Last > now.Add(-24*time.Hour).UnixMilli() {
 				for _, p := range h.Picks {
 					if p.ID == k {
@@ -180,10 +173,9 @@ func (a *Engine) hubView(obj Object) hubState {
 					}
 				}
 			}
-			if entry.Useful {
-				entry.Score += 10
-			}
-			entry.Score = max(1, min(99, entry.Score+entry.Boost+entry.Learned))
+			// The connected agent owns opportunity priority. Keep feedback and
+			// evidence attached without converting them into a native score.
+			entry.Score = 0
 			v.Items = append(v.Items, entry)
 		}
 	}
@@ -195,8 +187,7 @@ func (a *Engine) hubView(obj Object) hubState {
 		for _, plan := range h.Campaigns {
 			if preview := plan.preview(b, a.st.Settings, now, index); preview != nil {
 				n := len(v.Items)
-				score := 82 + min(9, b.Mission.rank(plan.Binding.Objective))
-				add("campaigns", []offer{{ID: plan.ID, Title: plan.Draft.Title, Why: plan.Draft.Why, Label: "Add draft to Today", At: plan.Created, Score: score}})
+				add("campaigns", []offer{{ID: plan.ID, Title: plan.Draft.Title, Why: plan.Draft.Why, Label: "Add draft to Today", At: plan.Created}})
 				if n < len(v.Items) {
 					v.Items[n].Campaign = preview
 				}
@@ -215,11 +206,11 @@ func (a *Engine) hubView(obj Object) hubState {
 		if c.Status != "review" || c.Day != day(now) {
 			continue
 		}
-		score, why := b.cardPriority(c, now)
+		_, why := b.cardPriority(c, now)
 		if reason := c.displayReason(); reason != "" {
 			why += " · " + clip(reason, 180)
 		}
-		add("today", []offer{{ID: c.ID, Title: c.Title, Why: why, Label: "Review", At: c.At, URL: c.URL, Score: score}})
+		add("today", []offer{{ID: c.ID, Title: c.Title, Why: why, Label: "Review", At: c.At, URL: c.URL}})
 	}
 	channels := map[string]bool{}
 	for _, src := range sources {
@@ -227,34 +218,10 @@ func (a *Engine) hubView(obj Object) hubState {
 			continue
 		}
 		channels[src.Channel] = true
-		add("ideas", []offer{{ID: src.ID, Title: src.Title, Why: "Find someone who would value this " + src.Channel + " discussion and draft a personal question.", Label: "Find a match", At: src.at, URL: src.URL, Score: 68}})
+		add("ideas", []offer{{ID: src.ID, Title: src.Title, Why: "Find someone who would value this " + src.Channel + " discussion and draft a personal question.", Label: "Find a match", At: src.at, URL: src.URL}})
 		if len(channels) >= 4 {
 			break
 		}
-	}
-	byScore := func(i, j int) bool {
-		x, y := v.Items[i], v.Items[j]
-		if x.Score != y.Score {
-			return x.Score > y.Score
-		}
-		return x.Key < y.Key
-	}
-	sort.Slice(v.Items, byScore)
-	// Reserve the best two opportunities from each area, then fill by merit.
-	if len(v.Items) > 20 {
-		counts := map[string]int{}
-		var first, rest []hubMatch
-		for _, o := range v.Items {
-			counts[o.Area]++
-			if counts[o.Area] <= 2 {
-				first = append(first, o)
-			} else {
-				rest = append(rest, o)
-			}
-		}
-		first = first[:min(len(first), 20)]
-		v.Items = append(first, rest[:20-len(first)]...)
-		sort.Slice(v.Items, byScore)
 	}
 	for i, gap := range v.Gaps {
 		if gap.SourceID != "" {

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/url"
-	"sort"
 	"strings"
 	"time"
 
@@ -156,10 +155,6 @@ func (b *Board) reactionChoices(account string, now time.Time) ([]reactionCandid
 		return nil, 0
 	}
 	var choices []reactionCandidate
-	themes := map[string]int{}
-	for _, t := range b.publicTopics(now) {
-		themes[topicIdentity(t.Name)] = t.Now
-	}
 	seen := map[string]bool{}
 	for i := len(b.Items) - 1; i >= 0; i-- {
 		o := b.Items[i]
@@ -175,19 +170,10 @@ func (b *Board) reactionChoices(account string, now time.Time) ([]reactionCandid
 		if last := b.Last[key]; last != 0 && now.Sub(time.UnixMilli(last)) <= 7*24*time.Hour {
 			continue
 		}
-		n := 1
-		for _, name := range b.focused(o) {
-			n = max(n, themes[topicIdentity(name)])
-		}
-		choices = append(choices, reactionCandidate{o, n, stamp, key})
+		// Topic fit and reaction priority belong to the reaction agent. Keep
+		// the fresh public observations in stable source order.
+		choices = append(choices, reactionCandidate{o, 0, stamp, key})
 	}
-	sort.SliceStable(choices, func(i, j int) bool {
-		a, z := choices[i], choices[j]
-		if a.score != z.score {
-			return a.score > z.score
-		}
-		return a.when.After(z.when)
-	})
 	var shortlist []reactionCandidate
 	for _, choice := range choices {
 		key := mentionKey(choice.o.Profile)

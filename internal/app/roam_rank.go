@@ -115,19 +115,8 @@ func (l *roamLog) topics(b *Board, now time.Time) []string {
 	return qs
 }
 
-func (b *roamBatch) score(x roamItem) int {
-	// Relevance, quality and fit are agent decisions. Native code retains a
-	// candidate only when the transport supplied the required identity fields.
-	_ = b
-	if strings.TrimSpace(x.ID) == "" || strings.TrimSpace(x.Title) == "" {
-		return 0
-	}
-	return 1
-}
-
 type roamChoice struct {
-	x      roamItem
-	points int
+	x roamItem
 }
 
 func rankedDiscussions(choices map[string]roamChoice) []roamChoice {
@@ -150,10 +139,6 @@ func (b *roamBatch) collect(ctx context.Context) (r roamResult) {
 	groups := map[string]bool{}
 	seen := map[string]bool{}
 	pool := map[string]roamChoice{}
-	stored := map[string]roamItem{}
-	for _, v := range b.previous.Items {
-		stored[v.ID] = v
-	}
 	offer := func(x roamItem) {
 		if x.ID == "" || x.Title == "" || x.Published > b.now.Add(2*time.Minute).UnixMilli() || b.now.Sub(time.UnixMilli(x.Published)) > 48*time.Hour || slices.Contains(b.previous.Muted, x.Community) {
 			return
@@ -162,15 +147,12 @@ func (b *roamBatch) collect(ctx context.Context) (r roamResult) {
 		if x.Community != "Threads" {
 			groups[x.Community] = true
 		}
-		if v, ok := b.previous.Signals[x.ID]; ok && !v.Useful {
+		// Relevance, usefulness and whether a previous item deserves another
+		// look belong to the discussion agent. Keep each bounded observation.
+		if strings.TrimSpace(x.ID) == "" || strings.TrimSpace(x.Title) == "" {
 			return
 		}
-		if old, ok := stored[x.ID]; ok && (old.Reply != "" || b.writer == nil) {
-			return
-		}
-		if points := b.score(x); points > 0 && points > pool[x.ID].points {
-			pool[x.ID] = roamChoice{x, points}
-		}
+		pool[x.ID] = roamChoice{x}
 	}
 	read, meta := b.read, b.threads
 	terms := b.terms
@@ -255,7 +237,7 @@ func (b *roamBatch) collect(ctx context.Context) (r roamResult) {
 				continue
 			}
 			full := newRedditMatch(h, x.Query)
-			if full.ID != x.ID || !full.Checked || full.Title == "" || b.now.Sub(time.UnixMilli(full.Published)) > 48*time.Hour || full.Published > b.now.Add(2*time.Minute).UnixMilli() || b.score(full) <= 0 {
+			if full.ID != x.ID || !full.Checked || full.Title == "" || b.now.Sub(time.UnixMilli(full.Published)) > 48*time.Hour || full.Published > b.now.Add(2*time.Minute).UnixMilli() {
 				continue
 			}
 			x = full
