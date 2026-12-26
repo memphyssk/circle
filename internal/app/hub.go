@@ -267,7 +267,7 @@ func (a *Engine) hubView(obj Object) hubState {
 func (h *hubLog) addGap(g hubGap) error {
 	for _, old := range h.Gaps {
 		if old.Key == g.Key {
-			return errors.New("This idea is already on your list.")
+			return nil
 		}
 	}
 	if len(h.Gaps) >= 40 {
@@ -316,9 +316,6 @@ func (a *Engine) hubCommand(method string, p Params) (any, error) {
 		switch method {
 		case "hubOptions":
 			goal := strings.TrimSpace(p.Text)
-			if len([]rune(goal)) > 800 {
-				return errors.New("Keep the goal under 801 characters.")
-			}
 			if p.Auto && (!s.Live || !s.Settings.hasWriter()) {
 				return errors.New("Connect OpenAI before enabling daily discovery.")
 			}
@@ -351,9 +348,6 @@ func (a *Engine) hubCommand(method string, p Params) (any, error) {
 			}
 		case "hubAdd":
 			t, w := strings.TrimSpace(p.Title), strings.TrimSpace(p.Note)
-			if t == "" || len([]rune(t)) > 100 || len([]rune(w)) > 350 {
-				return errors.New("Enter a title of up to 100 characters and a note of up to 350.")
-			}
 			return h.addGap(hubGap{Key: relKey(strings.ToLower(t)), Title: t, Why: w, Saved: true})
 		case "hubGap":
 			for i, g := range h.Gaps {

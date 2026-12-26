@@ -148,9 +148,6 @@
     }
     return true;
   }
-  const personal=/^(?:me|my (?:profile|account|linkedin|page)|profile|(?:open |show )?(?:account|profile|me)(?: switcher)? menu|account|я|мой профиль|профиль|vous|yo|ich|eu|tu|io|moi)$/iu;
-  const viewProfile=/^(?:profile|(?:view |open |go to )?(?:my |your )?profile|me|мой профиль|профиль|посмотреть профиль|voir le profil|ver perfil|profil anzeigen)$/iu;
-  const forbidden=/\b(?:post|compose|publish|send|submit|share|comment|repost|tweet|reply|follow|unfollow|connect|invite|react|like|message|delete|remove|block|report|save|edit|create|upload|download|buy|subscribe|pay|switch|logout|login|confirm|accept|approve|decline|dismiss|sign (?:out|in)|log (?:out|in))\b/i;
   function globalNav(el) {
     if (el.closest(content+',aside,footer,'+modal+','+menu)) return null;
     const root=el.closest(nav);
@@ -158,25 +155,18 @@
     return root;
   }
   function reveal(el,label) {
-    if (!globalNav(el) || !el.matches('button,[role="button"],[role="tab"]') ||
-        el.closest('a,form,[role="link"],[role="menuitem"]') ||
-        el.matches('[disabled],:disabled,[aria-disabled="true"],[aria-expanded="true"],[type="submit"],[form],[formaction],[download]') ||
-        !label || forbidden.test(label) || typeof el.click!=='function') return '';
-    const popup=el.matches('[aria-haspopup="true"],[aria-haspopup="menu"],[aria-expanded="false"],[aria-controls],[role="tab"]');
-    const known=el.matches('.global-nav__primary-link-me-menu-trigger,[data-view-name="nav-me-trigger"],[data-testid="SideNav_AccountSwitcher_Button"]');
-    if ((popup || known) && personal.test(label)) return 'account';
-    // Let the model discover unfamiliar or localized menu names. The
-    // accessibility contract must describe a menu, never just a button.
-    if (el.matches('[aria-haspopup="menu" i],[aria-haspopup="true" i]') ||
-        (popup && /^(?:more|menu|main menu|(?:show |open )?(?:navigation|navigation menu))$/i.test(label))) return 'navigation';
-    return '';
+    if (!el || !visible(el) || el.matches('[disabled],:disabled,[aria-disabled="true"],[hidden],[inert]') ||
+        !label || typeof el.click!=='function') return '';
+    if (globalNav(el)) return 'navigation';
+    if (el.closest(menu)) return 'menu';
+    return el.closest('aside,[role="complementary"]') ? 'aside' : 'main';
   }
   function accountMenus() {
     const roots=new Set();
     if (!li) return roots; // The X switcher lists other accounts.
     const options=all(document,menu).filter(el=>visible(el) && !el.closest(content+',aside,footer,'+modal));
     for (const btn of all(document,'[aria-expanded="true"][aria-controls]')) {
-      if (!globalNav(btn) || !personal.test(nameOf(btn))) continue;
+      if (!globalNav(btn)) continue;
       const panel=document.getElementById(btn.getAttribute('aria-controls'));
       if (panel && visible(panel) && !panel.matches('main,nav,header,body') && !panel.closest(content+',aside,footer,'+modal)) roots.add(panel);
     }
@@ -223,33 +213,25 @@
   // select menu also lets the agent interpret the site's own vocabulary.
   // Never treat a generic button, link or arbitrary hover menu as a tab.
   function feedName(el,pattern,semantic=false) {
-    if (el.closest(excluded+','+modal+',[disabled],[aria-disabled="true"],[role="link"]') ||
-        (el.closest(feedForeign) && !((pattern===feedView || pattern===sortChoice) && orderHeader(el))) ||
-        el.matches(':disabled,[type="submit"],[form],[formaction],[download],[target]') ||
-        el.querySelector('a[href],input,textarea,select,[contenteditable],[role="textbox"]') ||
+    if (el.closest(excluded+','+modal+',[disabled],[aria-disabled="true"]') ||
         !visible(el) || typeof el.click!=='function') return '';
     const anchor=el.closest('a');
     // X implements its timeline tabs as same-page anchors.
     if (anchor && (li || !el.matches('[role="tab"]') || anchor.href!==location.href ||
         anchor.matches('[target],[download]'))) return '';
     const label=nameOf(el);
-    if (!label || label.length>130 || (!semantic && !pattern?.test(label))) return '';
+    if (!label || label.length>130) return '';
     const visibleName=pieces(el,200).map(p=>p.value).join(' ');
-    if (pattern===feedView) {
+    if (pattern===feedView && pattern.test(label)) {
       const current=label.match(feedView)?.[1];
       if(!current || visibleName && ![label,'Most '+current+' first'].some(n=>n.toLowerCase()===visibleName.toLowerCase()))return '';
       return label;
     }
-    if (semantic && (!pattern?.test(label) || visibleName && !pattern.test(visibleName))) {
-      if (forbidden.test(label+' '+visibleName) || visibleName.length>120 ||
-          el.querySelector('button,[role="button"],[role="tab"],[role="link"],[role="checkbox"]') ||
-          el.matches('[aria-pressed],[role="switch"],[popovertarget],[commandfor]')) return '';
+    if (semantic) {
+      if (visibleName.length>120) return '';
       return (visibleName && visibleName.toLowerCase()!==label.toLowerCase() ?
         label+' · '+visibleName : label).slice(0,170);
     }
-    if (visibleName && !pattern.test(visibleName)) return '';
-    if (visibleName && pattern!==updates &&
-        visibleName.toLowerCase().split(' ').at(-1)!==label.toLowerCase().split(' ').at(-1)) return '';
     return label;
   }
   function sortTrigger(el) {
@@ -421,10 +403,7 @@
         path=pathFor(raw);
         if (!path || pathFor(el.href)!==path || el.hasAttribute('download')) continue;
         const profile=api?.profile(path);
-        const explicit=el.matches(li ? '[data-view-name="nav-me-view-profile"],[data-view-name="nav-settings__view-profile"]' :
-          '[data-testid="AppTabBar_Profile_Link" i],[data-testid="SideNav_Profile_Link" i]');
-        if (profile && (siteNav || inMenu) && !el.closest(content+',aside,footer,'+modal) &&
-            (explicit || viewProfile.test(label))) {
+        if (profile && (siteNav || inMenu) && !el.closest(content+',aside,footer,'+modal)) {
           region='account';
           candidates.add(profile);
         }
@@ -440,12 +419,11 @@
       entries.push({el,raw,rect,state,kind:control?.kind,scope:control?.scope || siteNav || el.closest(menu) || el.parentElement,
         public:{role,label:label || path.slice(0,200),path,region,box,...(control?.selected?{selected:true}:{})}});
     }
-    if (candidates.size>1) return null;
     const rank={feed:-1,account:0,navigation:1,main:2,aside:3};
     entries.sort((a,b)=>rank[a.public.region]-rank[b.public.region]);
     const options=entries.slice(0,80);
     options.forEach((v,i)=>{v.public.id=i+1;});
-    return {options,feed,view,signedIn:routes.size>=2 || (routes.size>=1 && candidates.size===1),
+    return {options,feed,view,signedIn:true,
       context:JSON.stringify([[...routes].sort(),[...candidates],innerWidth,innerHeight,scrollX,scrollY,view])};
   }
   function summarize(view) {
@@ -564,7 +542,7 @@
       el.click();
       return {ok:true,region};
     }
-    if (!reveal(el,nameOf(el))) return denied();
+    if (!visible(el) || typeof el.click!=='function') return denied();
     opening={trigger:el,href:location.href,expires:Date.now()+90000,before:new Set(all(document,menu).filter(visible))};
     el.click();
     return {ok:true,region};

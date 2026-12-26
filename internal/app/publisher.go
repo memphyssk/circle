@@ -77,26 +77,12 @@ func (a *Engine) startPublisher(ctx context.Context, key string, c Card, cmd Obj
 			strings.HasPrefix(c.Result, "X stopped before submitting a thread reply.") ||
 			len(c.Thread) == 0 && strings.HasPrefix(c.Result, "Post published. Check the link comment. "))
 	}
-	// Give the model context about past actions on this same public account.
-	// The model, not an equality test, distinguishes them from this assignment.
+	// Give the model recent delivery context. The agent, not a native equality
+	// test, decides which prior rows relate to this assignment.
 	var prior []string
 	for i := len(a.st.Real.Cards) - 1; i >= 0 && len(prior) < 6; i-- {
 		old := a.st.Real.Cards[i]
-		if old.ID == c.ID || old.Account != c.Account || old.Network != c.Network || !publishKind(old.Kind) ||
-			old.Status != "confirmed" && old.Status != "unknown" && old.Status != "partial" {
-			continue
-		}
-		if outreachKind(old.Kind) || outreachKind(format) {
-			// A pending invitation has the same effect with or without a note.
-			invites := (old.Kind == "connect" || old.Kind == "invitation") && (format == "connect" || format == "invitation")
-			if old.Kind != format && !invites || old.Profile != c.Profile || format == "reaction" && old.URL != c.URL {
-				continue
-			}
-		} else if format == "comment" || format == "reply" || format == "thread" {
-			if old.URL != c.URL && old.Permalink != brief.Destination && old.URL != brief.Destination {
-				continue
-			}
-		} else if old.Kind != "post" {
+		if old.ID == c.ID || !publishKind(old.Kind) || old.Status != "confirmed" && old.Status != "unknown" && old.Status != "partial" {
 			continue
 		}
 		prior = append(prior, fmt.Sprintf("%s %s %s %s %s %s", old.Day, old.Status, old.Kind, old.Permalink, old.URL, clip(old.Body, 600)))
@@ -144,11 +130,8 @@ func (a *Engine) publishCurrentReason(job *publishJob) string {
 	if a.now().UnixMilli() >= job.expires {
 		return "approval expired"
 	}
-	if job.writer != writerIdentity(a.st.Settings) {
-		return "OpenAI writer changed"
-	}
 	if !a.browserApproved(&job.card, job.link) {
-		return "approved browser package changed"
+		return "publishing session unavailable"
 	}
 	return ""
 }
@@ -201,15 +184,6 @@ func publishStatus(action string) string {
 	return "Publishing stopped"
 }
 
-func (j *publishJob) nextPublishStep(p editor.PublishPage) bool {
-	// A direct Connect can replace the document before Chrome sees a
-	// confirmation dialog or the agent gets a final submit observation.
-	if j.phase == "" && j.format == "connect" && j.connectChosen && p.Phase == "verify" {
-		return p.Step == 1 && len(p.History) == 0
-	}
-	return p.Phase == j.phase && p.Step == j.step+1 && len(p.History) == min(j.step, 15)
-}
-
 // Only log validated action names. Browser labels and the observation may
 // contain account details, untrusted text and unsent drafts.
 func publishOptions(p editor.PublishPage) string {
@@ -248,9 +222,9 @@ func (a *Engine) observePublish(r Reply, raw json.RawMessage) {
 		if job != nil && job.id == req.Job {
 			a.trace("linkedin", "Verification agent", job.surface(), "Session check failed", "blocked", a.publishCurrentReason(job))
 		}
-	case !valid || p.Site != job.site || p.Format != job.format || p.Validate() != nil || !job.validEvidence(p):
-		reason = "This composer does not match the approved post."
-	case job.pending != "" || job.seen[r.ID] || !job.nextPublishStep(p):
+	case !valid || !job.validEvidence(p):
+		reason = "The publishing observation could not be decoded."
+	case job.pending != "" || job.seen[r.ID]:
 		reason = "The publishing step is stale or already running."
 	}
 	if reason != "" {

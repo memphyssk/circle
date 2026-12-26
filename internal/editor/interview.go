@@ -229,8 +229,8 @@ func (a OpenAI) readOwner(ctx context.Context, req ownerRequest, name, instructi
 		return out, err
 	}
 	valid := func(s string, n int) bool {
-		return s == strings.TrimSpace(s) && utf8.RuneCountInString(s) <= n && !strings.ContainsAny(s, "\t\r\n") &&
-			english(s) && !disallowed.MatchString(s) && !discoveryControl.MatchString(s) && !discoveryAddresses.MatchString(s) && !ownerSecret.MatchString(s)
+		return s == strings.TrimSpace(s) && utf8.ValidString(s) && utf8.RuneCountInString(s) <= n && !strings.ContainsAny(s, "\t\r\n") &&
+			!disallowed.MatchString(s) && !discoveryControl.MatchString(s) && !discoveryAddresses.MatchString(s) && !ownerSecret.MatchString(s)
 	}
 	decoder := json.NewDecoder(strings.NewReader(text))
 	decoder.DisallowUnknownFields()
@@ -246,8 +246,11 @@ func (a OpenAI) readOwner(ctx context.Context, req ownerRequest, name, instructi
 	}
 	seen := map[string]bool{}
 	for _, insight := range out.Insights {
+		// Field and sample are structural references needed by the UI. The
+		// agent owns whether the hypothesis and question are useful or well
+		// phrased. Keep only safe references and avoid duplicate UI rows.
 		if !slices.Contains(req.Unanswered, insight.Field) || seen[insight.Field] || insight.Sample < 1 || insight.Sample > samples || req.Posts[insight.Sample-1] == "" ||
-			!valid(insight.Hypothesis, 220) || !valid(insight.Question, 210) || !strings.HasSuffix(insight.Question, "?") {
+			!valid(insight.Hypothesis, 220) || !valid(insight.Question, 210) {
 			return OwnerReading{}, bad
 		}
 		seen[insight.Field] = true

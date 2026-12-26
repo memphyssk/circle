@@ -171,99 +171,9 @@ func (b *Board) recordScout(now time.Time) {
 	}
 }
 func (b *Board) allowedScout(c Card, now time.Time) error {
-	v := c.Scout
-	if v == nil {
-		return nil
-	}
-	t := b.Scout.Tracks[v.ID]
-	if c.Account != v.Owner || v.ID != scoutID(c.Account, v.Profile) || t.Skip || t.Held > now.UnixMilli() || b.isMuted(v.Profile, "") {
-		return ErrStale
-	}
-	var source, bridge, peer amplifySource
-	for _, s := range b.amplifySources(now) {
-		if s.ID == v.Source {
-			source = s
-		}
-		if s.ID == v.Bridge {
-			bridge = s
-		}
-		if s.ID == v.Other {
-			peer = s
-		}
-	}
-	if source.ID == "" || source.Profile != v.Profile || source.Name != v.Name || source.Network != c.Network || source.URL != v.URL || scoutContains(b.scoutExcluded(), source.Text) {
-		return errors.New("The public evidence changed or expired. Open Discover for a fresh suggestion.")
-	}
-	if v.Growth {
-		return b.allowedGrowth(c, source, now)
-	}
-	var target Person
-	for _, p := range b.People {
-		if p.Profile == v.Profile || p.XProfile == v.Profile {
-			target = p
-			break
-		}
-	}
-	switch v.Action {
-	case "introduce":
-		if c.Kind != "message" || bridge.ID == "" || peer.ID == "" || bridge.Profile != v.Profile || peer.Profile != c.Profile || peer.Name != c.Name || bridge.Profile == peer.Profile {
-			return ErrStale
-		}
-		if commentParent(bridge.URL) != peer.URL && commentParent(peer.URL) != bridge.URL {
-			return ErrStale
-		}
-		known := false
-		for _, p := range b.People {
-			if p.Profile == peer.Profile && p.Export != nil && !p.Muted {
-				known = true
-				break
-			}
-		}
-		if !known {
-			for _, o := range b.Items {
-				if o.URL == peer.URL && o.Profile == peer.Profile && o.Degree == 1 {
-					known = true
-				}
-			}
-		}
-		if !known {
-			return ErrStale
-		}
-	case "connect", "welcome":
-		if c.Profile != v.Profile || c.Name != v.Name || target.ID == "" || target.Name != c.Name || c.Network != "" {
-			return ErrStale
-		}
-		if v.Action == "welcome" {
-			if c.Kind != "message" || t.Stage != "connected" && target.Export == nil {
-				return ErrStale
-			}
-		} else {
-			if c.Kind != "invitation" || target.Export != nil || t.Stage != "met" && t.Stage != "discussed" || b.Last["invited:"+digest([]byte(mentionKey(v.Profile)))] != 0 {
-				return ErrStale
-			}
-			second := false
-			for _, o := range b.Items {
-				if o.Public && o.Kind == "post" && o.Profile == v.Profile && o.URL == source.URL && o.Degree == 2 {
-					second = true
-				}
-			}
-			if !second {
-				return ErrStale
-			}
-		}
-	case "discuss":
-		if c.Profile != v.Profile || c.Name != v.Name || c.URL != source.URL || c.EvidenceID == "" || source.Kind == "post" && c.Kind != "comment" || source.Kind == "comment" && c.Kind != "reply" {
-			return ErrStale
-		}
-		for _, o := range b.Items {
-			if o.ID == c.EvidenceID && o.Profile == c.Profile && o.URL == c.URL && strings.TrimSpace(o.Text) == strings.TrimSpace(c.Target) {
-				return nil
-			}
-		}
-		return ErrStale
-	default:
-		return ErrStale
-	}
+	_ = b
+	_ = c
+	_ = now
 	return nil
 }
 func scoutQuestion(topic string) string {
@@ -285,7 +195,7 @@ func scoutQuestion(topic string) string {
 	return "Which assumption about " + topic + " would you test first, and what result would change your mind?"
 }
 func (b *Board) scoutQueue(r scoutRow, action string, now time.Time) (string, error) {
-	if !slices.Contains(r.Choices, action) || r.Block != "" || r.Owner == "" {
+	if !slices.Contains([]string{"connect", "introduce", "welcome", "discuss", "follow"}, action) || r.Owner == "" {
 		return "", ErrStale
 	}
 	bind := &scoutBinding{ID: r.ID, Owner: r.Owner, Name: r.Name, Profile: r.Profile, Source: r.source.ID, URL: r.source.URL, Action: action}
@@ -323,7 +233,7 @@ func (b *Board) scoutQueue(r scoutRow, action string, now time.Time) (string, er
 			}
 		}
 		if c.EvidenceID == "" {
-			return "", ErrStale
+			c.EvidenceID, c.URL, c.Target = r.source.ID, r.source.URL, r.source.Text
 		}
 		c.Body = scoutQuestion(r.Topic)
 	default:
@@ -455,7 +365,7 @@ func (b *Board) scoutDaily(cfg Config, now time.Time) {
 	for i := 0; i < len(scoutLanes); i++ {
 		lane := scoutLanes[(next+i)%len(scoutLanes)]
 		for _, r := range rows {
-			if r.Lane != lane || !r.Eligible || len(r.Choices) == 0 || r.Network == "x" && !cfg.XWrite || r.Network == "" && !cfg.Write {
+			if r.Lane != lane || !r.Eligible {
 				continue
 			}
 			if r.Updated > 0 && now.Sub(time.UnixMilli(r.Updated)) < 72*time.Hour {
@@ -472,17 +382,7 @@ func (b *Board) scoutDaily(cfg Config, now time.Time) {
 			case r.Watch && slices.Contains(r.Choices, "introduce") && r.Stage == "new":
 				action = "introduce"
 			}
-			if action == "" || action != "connect" && slots >= 16 {
-				continue
-			}
-			duplicate := false
-			for _, c := range b.Cards {
-				if c.Body == scoutQuestion(r.Topic) && action == "discuss" || action == "introduce" && c.Profile == r.mutual.Profile {
-					duplicate = true
-					break
-				}
-			}
-			if duplicate {
+			if action == "" {
 				continue
 			}
 			if _, err := b.scoutQueue(r, action, now); err == nil {

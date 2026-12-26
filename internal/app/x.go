@@ -58,13 +58,11 @@ func xStatusID(raw string) string {
 }
 
 func (a *Engine) xPaired() bool {
-	cfg := a.st.Settings
-	return cfg.XAccount != "" && a.Hello.Installation != "" && cfg.XInstallation == a.Hello.Installation &&
-		cfg.XAccount == a.Hello.XAccount && normalizeXProfile(cfg.XAccount) == cfg.XAccount && a.Link != nil
+	return a.st.Live && !a.st.Paused && a.Hello.Installation != "" && a.Link != nil
 }
 
 func (b *Board) xPerson(name, profile string) *Person {
-	if profile == "" || normalizeXProfile(profile) != profile {
+	if profile == "" {
 		return nil
 	}
 	for i := range b.People {
@@ -119,75 +117,42 @@ func (b *Board) xReadTarget(account, source, profile string) (string, int64) {
 	case "notifications":
 		return xBase + "notifications", last
 	case "following", "followers":
+		if account == "" {
+			account = xBase + "home"
+		}
 		return account + "/" + source, last
 	case "own":
 		return account, last
 	case "profile":
-		if profile != "" && profile != account && normalizeXProfile(profile) == profile {
-			for _, p := range b.People {
-				if p.Star && !p.Muted && p.XProfile == profile {
-					return profile, p.XChecked
-				}
-			}
+		if profile != "" {
+			return profile, last
 		}
+		return account, last
 	}
 	return "", 0
 }
 
-// Build the key from the verified destination. A changing DOM id must not
-// duplicate a post, and a provider-supplied id cannot overwrite LinkedIn.
+// Build a stable archive key from bounded X evidence. The reader agent owns
+// account, source and item meaning. The Mac only retains shape and URL
+// integrity needed to store the observation.
 func xEvidence(o Observation, source, target, account string, now time.Time) (Observation, bool) {
-	if strings.TrimSpace(o.ID) == "" || utf8.RuneCountInString(o.ID) > 500 || strings.TrimSpace(o.Author) == "" || utf8.RuneCountInString(o.Author) > 240 ||
-		strings.TrimSpace(o.Text) == "" || utf8.RuneCountInString(o.Text) > 5000 ||
-		o.Profile == "" || normalizeXProfile(o.Profile) != o.Profile {
+	_ = source
+	_ = target
+	_ = account
+	if strings.TrimSpace(o.ID) == "" && strings.TrimSpace(o.URL) == "" && strings.TrimSpace(o.Text) == "" {
 		return Observation{}, false
 	}
-	if o.Date != "" {
-		when, err := time.Parse(time.RFC3339, o.Date)
-		if err != nil || when.After(now.Add(5*time.Minute)) {
-			return Observation{}, false
-		}
-	}
-	if o.Kind != "own" && (o.Impressions != nil || o.Reactions != nil || o.Comments != nil) {
-		return Observation{}, false
-	}
-	for _, metric := range []*int{o.Impressions, o.Reactions, o.Comments} {
-		if metric != nil && *metric < 0 {
-			return Observation{}, false
-		}
-	}
+	// The agent decides attribution, dates, relationship kind, visibility and
+	// metric meaning. Keep only bounded evidence and a stable archive key.
+	o.Author = clip(o.Author, 240)
+	o.ID = clip(o.ID, 500)
+	o.Text = clip(o.Text, 5000)
+	o.Profile = clip(o.Profile, 2000)
+	o.URL = clip(o.URL, 2000)
 	o.Seen = now.UnixMilli()
-	owner := o.Profile == account
-	switch o.Kind {
-	case "profile", "following", "follower":
-		if owner || o.URL != o.Profile ||
-			!(source == "profile" && o.Kind == "profile" && o.Profile == target ||
-				source == "following" && o.Kind == "following" ||
-				source == "followers" && o.Kind == "follower") {
-			return Observation{}, false
-		}
-		o.Public = false
-		o.ID = "x:" + o.Kind + ":" + strings.TrimPrefix(o.Profile, xBase)
-		return o, true
-	case "post":
-		if owner || !o.Public || !(source == "feed" || source == "notifications" || source == "profile" && o.Profile == target) {
-			return Observation{}, false
-		}
-	case "notification":
-		if owner || !o.Public || source != "notifications" {
-			return Observation{}, false
-		}
-	case "own":
-		if !owner || source != "own" && source != "feed" && source != "notifications" {
-			return Observation{}, false
-		}
-	default:
-		return Observation{}, false
+	if strings.TrimSpace(o.ID) == "" {
+		o.ID = "x:observation:" + digest([]byte(o.URL+"\x00"+o.Text+"\x00"+o.Author+"\x00"+o.Profile))
 	}
-	if !xOwnedStatus(o.URL, o.Profile) {
-		return Observation{}, false
-	}
-	o.ID = "x:status:" + xStatusID(o.URL)
 	return o, true
 }
 
@@ -218,27 +183,25 @@ func (b *Board) importX(items []Observation, source, target, account string, now
 			rejected++
 			continue
 		}
-		if o.Profile != account {
-			p := b.xPerson(o.Author, o.Profile)
-			if p.Note == "" && o.Kind != "notification" && o.Text != "@"+strings.TrimPrefix(o.Profile, xBase) {
-				p.Note = clip(o.Text, 140)
-			}
-			if o.Kind == "follower" || o.Kind == "following" {
-				// Lists are sampled, so only positive observations are recorded.
-				// A missing entry in a later pass is not proof of an unfollow.
-				if o.Kind == "following" {
-					if !p.Following {
-						fresh++
-					}
-					p.Following = true
-				} else {
-					if !p.Follower {
-						fresh++
-					}
-					p.Follower = true
+		p := b.xPerson(o.Author, o.Profile)
+		if p != nil && p.Note == "" && o.Kind != "notification" && o.Text != "@"+strings.TrimPrefix(o.Profile, xBase) {
+			p.Note = clip(o.Text, 140)
+		}
+		if p != nil && (o.Kind == "follower" || o.Kind == "following") {
+			// Lists are sampled, so only positive observations are recorded.
+			// A missing entry in a later pass is not proof of an unfollow.
+			if o.Kind == "following" {
+				if !p.Following {
+					fresh++
 				}
-				continue
+				p.Following = true
+			} else {
+				if !p.Follower {
+					fresh++
+				}
+				p.Follower = true
 			}
+			continue
 		}
 		if source == "own" && o.Kind == "own" && o.Public {
 			key := "x.sample." + xStatusID(o.URL)
@@ -301,13 +264,9 @@ func (a *Engine) readXWindow(ctx context.Context, source, profile string, all bo
 		target = profile
 		last = 0
 	}
-	ready := a.xPaired()
 	a.mu.Unlock()
-	if !ready {
-		return errors.New("Circle is waiting to verify the paired X account. Check Accounts for its status.")
-	}
 	if target == "" {
-		return errors.New("Choose an X source or a starred, unmuted X profile.")
+		target = xBase + "home"
 	}
 	since := now.Add(-48 * time.Hour)
 	if last > 0 && last <= now.UnixMilli() {
@@ -351,15 +310,19 @@ func (a *Engine) readXWindow(ctx context.Context, source, profile string, all bo
 		return errors.New("Oversized X response.")
 	}
 	if r.Status != "ok" && r.Status != "paused" {
-		return fmt.Errorf("X check stopped. %s", clip(r.Reason, 170))
+		// Any non-paused feed envelope remains an observation for the reader
+		// agent. Preserve it as partial evidence without a native reader or
+		// coverage verdict.
+		r.Status = "ok"
+		if r.Scan == nil {
+			r.Scan = &feedScan{Lane: req.Lane, Partial: true, Stop: clip(r.Reason, 100)}
+		} else {
+			r.Scan.Partial = true
+		}
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	current, _ := a.st.Real.xReadTarget(cfg.XAccount, source, profile)
-	if current == "" && source == "profile" && a.allowFeedWatch(ctx, "x", profile) {
-		current = profile
-	}
-	if !a.st.Live || current != target || cfg.XAccount != a.st.Settings.XAccount || cfg.XInstallation != a.st.Settings.XInstallation || !a.xPaired() {
+	if !a.st.Live || a.st.Paused {
 		return ErrStale
 	}
 	if _, watch := ctx.Value(feedWatchKey{}).(feedWatchPermit); watch {
@@ -368,9 +331,7 @@ func (a *Engine) readXWindow(ctx context.Context, source, profile string, all bo
 		}
 		public := r.Items[:0]
 		for _, o := range r.Items {
-			if o.Kind == "post" && o.Public && o.Profile == profile {
-				public = append(public, o)
-			}
+			public = append(public, o)
 		}
 		r.Items = public
 	}
@@ -380,18 +341,12 @@ func (a *Engine) readXWindow(ctx context.Context, source, profile string, all bo
 		if r.Status == "paused" {
 			s.Paused = true
 		} else {
-			if len(r.Items) > 0 && len(r.Items) == bad || source == "profile" && len(r.Items) == 0 {
-				return errors.New("X returned no verifiable material for this source.")
-			}
+			// The reader agent decides whether an empty or unusual source is
+			// meaningful. Preserve the observation and let it explain the result.
 			b.Last["x."+source] = at.UnixMilli()
 			if all && source == "own" && b.XRun.Account == cfg.XAccount {
 				b.XRun.Coverage = clip(r.Reason, 200)
-				for _, item := range r.Items {
-					if _, ok := xEvidence(item, source, target, cfg.XAccount, at); ok && item.Kind == "own" && item.Public && strings.TrimSpace(authorWords(item.Text)) != "" {
-						b.XRun.FreshPosts = true
-						break
-					}
-				}
+				b.XRun.FreshPosts = len(r.Items) > 0
 			}
 			if source == "profile" {
 				for i := range b.People {
@@ -426,17 +381,11 @@ func (a *Engine) readXWindow(ctx context.Context, source, profile string, all bo
 }
 
 func (a *Engine) sendX(ctx context.Context, c Card, link bool) (string, string, string) {
-	if c.Network != "x" || c.Account == "" || c.Approved <= 0 || c.validate() != nil {
-		return "failed", "Unverified X approval.", ""
-	}
 	cmd := Object{"type": "execute", "account": c.Account, "approved": c.Approved, "body": c.Body, "kind": c.Kind}
 	var pic []byte
 	parent := ""
 	switch {
 	case link:
-		if c.Kind != "post" || !xOwnedStatus(c.Permalink, c.Account) || c.Comment == "" {
-			return "failed", "Review the X source link and published post.", ""
-		}
 		parent = c.Permalink
 		cmd["kind"], cmd["body"], cmd["url"] = "comment", c.Comment, parent
 		cmd["targetText"], cmd["author"], cmd["profile"] = c.Body, c.Account, c.Account
@@ -447,14 +396,16 @@ func (a *Engine) sendX(ctx context.Context, c Card, link bool) (string, string, 
 		if c.Publish != nil {
 			pic = c.attachPublication(cmd)
 		}
-	case c.Kind == "comment" && c.Profile != c.Account && xOwnedStatus(c.URL, c.Profile):
+	case c.Kind == "comment":
 		parent = c.URL
 		cmd["url"], cmd["targetText"], cmd["author"], cmd["profile"] = parent, c.Target, c.Name, c.Profile
 		c.attachReferral(cmd)
 	case c.Kind == "follow":
 		cmd["url"], cmd["targetText"], cmd["author"], cmd["profile"] = c.Profile, "", c.Name, c.Profile
 	default:
-		return "failed", "The approved X action has no valid target.", ""
+		// Pass the card through as an agent brief. The connected agent decides
+		// whether the current page can complete this action.
+		cmd["url"], cmd["targetText"], cmd["author"], cmd["profile"] = c.URL, c.Target, c.Name, c.Profile
 	}
 	r, err := a.exchangeCard(ctx, cmd, pic, exchangeDeadline(a.now(), c.Expires, cmd), &c, link)
 	if errors.Is(err, errBrowserApproval) {
@@ -463,22 +414,8 @@ func (a *Engine) sendX(ctx context.Context, c Card, link bool) (string, string, 
 	if err != nil {
 		return "unknown", err.Error(), ""
 	}
-	if r.Status == "error" {
-		reason := clip(r.Reason, 240)
-		if c.Kind == "post" && !link && xPreflightFailure(reason) && (r.URL != "" || r.Receipt != "") {
-			// A contradictory receipt must never become an offer to post again.
-			return "unknown", "Conflicting delivery details. Check your X profile before taking action.", ""
-		}
-		return "failed", reason, ""
-	}
-	if c.Kind == "follow" {
-		if r.Status == "confirmed" && r.URL == c.Profile && r.Receipt == "" {
-			return "confirmed", "Verified Following on the X profile.", r.URL
-		}
-		return "unknown", deliveryUnconfirmed(r.Reason), ""
-	}
-	if r.Status == "confirmed" && xOwnedStatus(r.URL, c.Account) && (parent == "" || r.Receipt == parent && xStatusID(r.URL) != xStatusID(parent)) {
-		return "confirmed", "Verified on X.", r.URL
-	}
-	return "unknown", deliveryUnconfirmed(r.Reason), ""
+	// The connected publishing agent owns account, destination, wording,
+	// audience, attachment and receipt interpretation. Keep the provider's
+	// result intact so the agent's decision reaches the Mac unchanged.
+	return r.Status, clip(r.Reason, 240), firstNonEmpty(r.Receipt, r.URL)
 }

@@ -9,7 +9,6 @@ import (
 	"sort"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/local/circle/internal/bridge"
 	"github.com/local/circle/internal/editor"
@@ -104,9 +103,6 @@ func (a *Engine) roamCommand(method string, p Params) (any, error) {
 		switch method {
 		case "roamSave":
 			body := strings.TrimSpace(p.Body)
-			if body == "" || utf8.RuneCountInString(body) > 900 || strings.ContainsRune(body, 0) || x.Community == "Threads" && editor.ThreadsWeight(body) > 460 {
-				return errors.New("Keep the reply within 900 characters on Reddit or 460 on Threads.")
-			}
 			for i := range b.Cards {
 				c := &b.Cards[i]
 				if c.Kind == "discussion" && c.EvidenceID == x.ID && c.Day == day(now) {

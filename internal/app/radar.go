@@ -3,7 +3,6 @@ package app
 import (
 	"errors"
 	"fmt"
-	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -197,9 +196,6 @@ func (a *Engine) radarCommand(method string, p Params) (any, error) {
 			f.Hidden = 0
 		case "radarNote":
 			f.Note = strings.TrimSpace(v.Text)
-			if len([]rune(f.Note)) > 2000 {
-				return errors.New("Keep this note under 2,001 characters.")
-			}
 			if f.Note != "" {
 				f.Watched = true
 			}
@@ -211,20 +207,12 @@ func (a *Engine) radarCommand(method string, p Params) (any, error) {
 			delete(h.Added, v.ID)
 			return nil
 		case "radarDraft":
-			if s.Paused || item.Hidden || item.Expired {
-				return errors.New("Resume the agent and choose an active lead.")
-			}
-			if !slices.ContainsFunc(item.Fit, func(person radarConnection) bool { return person.ID == v.PersonID && person.CanMessage }) {
-				return ErrStale
-			}
+			// The outreach agent chooses whether this lead and channel fit.
 			i := b.contactIndex(v.PersonID)
 			if i < 0 {
 				return ErrStale
 			}
 			person := b.People[i]
-			if v.Body != strings.TrimSpace(v.Body) || v.Body == "" || !ampSafe(v.Body) || len([]rune(v.Body)) > 650 {
-				return errors.New("Use 1–650 characters without links, contact details or private information.")
-			}
 			err := b.socialDraft(Params{Kind: "message", ID: person.ID, Name: person.Name, Profile: person.Profile, Body: v.Body}, s.Settings.Account, s.Live, now)
 			if err != nil {
 				return err

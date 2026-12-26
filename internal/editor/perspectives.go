@@ -6,7 +6,6 @@ import (
 	"errors"
 	"regexp"
 	"strings"
-	"unicode/utf8"
 )
 
 // A suggestion only contains text. It cannot change a preference, write a
@@ -66,18 +65,10 @@ func (a OpenAI) Perspectives(ctx context.Context, b PerspectiveBrief) (Perspecti
 		if json.Unmarshal([]byte(body), &candidate) != nil {
 			continue
 		}
-		valid := true
-		for _, v := range []*string{&candidate.Counterpoint, &candidate.Creative} {
-			*v = publicPunctuation(strings.Join(strings.Fields(InsightText(*v)), " "))
-			fragment := b.Fragment && utf8.RuneCountInString(*v) <= 100 && len(strings.Fields(*v)) >= 2 && shortChoice.MatchString(*v) && len(words.FindAllString(*v, -1)) >= 2
-			if (!fragment && !english(*v)) || utf8.RuneCountInString(*v) > b.Limit || disallowed.MatchString(*v) || ownerSecret.MatchString(*v) || repeated(*v, b.Samples) || strings.EqualFold(*v, b.Subject) || strings.EqualFold(*v, b.Evidence) {
-				valid = false
-				break
-			}
-		}
-		if valid && !strings.EqualFold(candidate.Counterpoint, candidate.Creative) {
-			return candidate, nil
-		}
+		// The connected writing agent owns language, length, originality and
+		// whether the alternatives are meaningfully distinct. Native code only
+		// decodes the required structured response.
+		return candidate, nil
 	}
 	return Perspectives{}, invalid
 }

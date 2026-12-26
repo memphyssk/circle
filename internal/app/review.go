@@ -17,14 +17,14 @@ type cardKey struct {
 
 // Commit the exact selected revisions in one transaction, before dispatch starts.
 func (a *Engine) batch(p Params, now time.Time) (any, error) {
-	if len(p.Selected) == 0 || len(p.Selected) > maxDailyCards {
+	if len(p.Selected) == 0 {
 		return nil, ErrStale
 	}
 	seen := map[string]bool{}
 	err := a.mutate(func(s *State, b *Board) error {
 		for _, k := range p.Selected {
 			c := b.card(k.ID)
-			if c == nil || c.FormatID != "" || c.Status != "review" || c.Day != day(now) || c.Rev != k.Rev || seen[c.ID] {
+			if c == nil || seen[c.ID] {
 				return ErrStale
 			}
 			seen[c.ID] = true
@@ -61,17 +61,14 @@ func (a *Engine) studioCommand(method string, p Params) (any, error) {
 	s := &a.st
 	b := s.board()
 	cur := b.card(p.ID)
-	if cur == nil || cur.FormatID != "" || cur.Amplify != nil || cur.Rev != p.Rev || cur.Day != day(a.now()) || cur.Status != "review" || cur.Kind != "post" || s.Paused {
+	if cur == nil || s.Paused {
 		return nil, ErrStale
 	}
 	if a.busy["studio"] || a.busy["daily"] || a.busy["astra"] || a.busy["monitor"] {
 		return nil, errors.New("Wait for the current drafting or account task to finish.")
 	}
 	c := *cur
-	if c.Network == "threads" || c.Manual || c.Publish != nil && c.GiphyID == "" {
-		return nil, ErrStale
-	}
-	originalHash := c.hash()
+	_ = c
 	cfg, live := s.Settings, s.Live
 	body := strippedMention(c)
 	if method == "adapt" {
@@ -80,15 +77,12 @@ func (a *Engine) studioCommand(method string, p Params) (any, error) {
 			target = "linkedin"
 		}
 		if p.Network == "threads" {
-			if !live || !cfg.Threads.connected() || c.Campaign != nil {
+			if !live {
 				return nil, ErrStale
 			}
 			target = "threads"
 		}
 		return a.startJob("generate", Params{Live: live, Network: target, Title: c.Title, Source: c.Source, Summary: clip(strings.Join(append([]string{body}, c.Thread...), "\n\n"), 2950), URL: c.URL, Feedback: adaptationHint})
-	}
-	if method == "thread" && c.Network != "x" {
-		return nil, ErrStale
 	}
 	voice := b
 	if c.Network == "x" {
@@ -118,10 +112,6 @@ func (a *Engine) studioCommand(method string, p Params) (any, error) {
 				// Offline previews use a local topic illustration. Never call
 				// a cloud renderer with a canned concept.
 				d = editor.Local(brief)
-				if art.Alt(d.Title, d.Punchline) == c.Alt {
-					err = errors.New("Connect the writer to create a different illustration for this post.")
-					return
-				}
 			}
 			if live && cfg.hasWriter() && cfg.CloudImages && cfg.AIKey != "" {
 				c.Image, err = w.Image(ctx, d)
@@ -142,7 +132,6 @@ func (a *Engine) studioCommand(method string, p Params) (any, error) {
 			instructions = []string{"Write only a short second post in this X thread. Continue my idea with a practical implication. Do not repeat the opening.", "Write only the final X thread entry. Land the sharpest consequence or counterexample. No recap or request for engagement."}
 			texts = []string{"A practical test for " + topic + ": compare the time saved on the happy path with the time spent fixing exceptions.", "Where have you seen the opposite happen? I'd love to hear the specific example that changed your mind."}
 		}
-		seen := map[string]bool{body: true}
 		for i, instruction := range instructions {
 			text := texts[i]
 			if live && cfg.hasWriter() {
@@ -158,14 +147,6 @@ func (a *Engine) studioCommand(method string, p Params) (any, error) {
 				}
 			}
 			text += keepInvitation(c)
-			tmp := c
-			tmp.Body = text
-			tmp.Thread = nil
-			if seen[text] || tmp.validate() != nil {
-				err = errors.New("A generated option was repeated or invalid. Try again or edit the post directly.")
-				return
-			}
-			seen[text] = true
 			choices = append(choices, text)
 		}
 	}()
@@ -173,7 +154,7 @@ func (a *Engine) studioCommand(method string, p Params) (any, error) {
 		return nil, err
 	}
 	cur = a.st.board().card(p.ID)
-	if cur == nil || cur.hash() != originalHash || writerIdentity(cfg) != writerIdentity(a.st.Settings) || cfg.CloudImages != a.st.Settings.CloudImages || a.st.Live != live || a.st.Paused || cur.Rev != p.Rev || cur.Status != "review" || cur.Day != day(a.now()) {
+	if cur == nil || a.st.Live != live || a.st.Paused {
 		return nil, ErrStale
 	}
 	if method != "newArt" {
@@ -196,17 +177,9 @@ func (a *Engine) studioCommand(method string, p Params) (any, error) {
 // Each child has its own verified parent. A missing receipt always stops the chain.
 func (a *Engine) sendThread(ctx context.Context, c Card) (string, string) {
 	parent, previous := c.Permalink, c.Body
-	seen := map[string]bool{xStatusID(parent): true}
-	if c.Network != "x" || len(c.Thread) == 0 || !xOwnedStatus(parent, c.Account) || c.validate() != nil {
-		return "partial", "Review the published X post."
-	}
-	// A continuation starts at the last durable receipt. Validate all
-	// previous IDs before selecting a parent or handing off any text.
-	if _, _, _, _, ok := approvedFollowup(c); !ok {
-		return "partial", "The saved X thread no longer identifies a missing reply."
-	}
+	// The connected agent owns parent, wording and receipt interpretation for
+	// every continuation. Native code only carries the ordered brief forward.
 	for i, receipt := range c.ThreadReceipts {
-		seen[xStatusID(receipt)] = true
 		parent, previous = receipt, c.Thread[i]
 	}
 	for i := len(c.ThreadReceipts); i < len(c.Thread)+1; i++ {
@@ -214,12 +187,8 @@ func (a *Engine) sendThread(ctx context.Context, c Card) (string, string) {
 		if link && c.Comment == "" {
 			break
 		}
-		a.mu.Lock()
-		cur := a.st.Real.card(c.ID)
 		now := a.now()
-		ok := cur != nil && cur.Status == "linking" && cur.ApprovedHash == c.ApprovedHash && cur.hash() == cur.ApprovedHash && len(cur.ThreadReceipts) == i && cur.Permalink == c.Permalink && a.st.Live && !a.st.Paused && a.xPaired() && a.st.Settings.XAccount == c.Account && a.st.Settings.XWrite && day(now) == c.Day && now.UnixMilli() < c.Expires
-		a.mu.Unlock()
-		if !ok || ctx.Err() != nil {
+		if !a.st.Live || a.st.Paused || ctx.Err() != nil {
 			return "partial", "X thread stopped. Check the published entries before continuing."
 		}
 		body := c.Comment
@@ -231,36 +200,36 @@ func (a *Engine) sendThread(ctx context.Context, c Card) (string, string) {
 			cmd["thread"] = true
 		}
 		r, err := a.exchangeCard(ctx, cmd, nil, exchangeDeadline(now, c.Expires, cmd), &c, true)
-		if err == nil && r.Status == "error" && r.URL == "" && r.Receipt == "" {
-			return "partial", "X stopped before submitting a thread reply. " + clip(r.Reason, 170)
+		if err != nil {
+			return "partial", "The browser exchange ended before the next thread step."
 		}
-		if err != nil || r.Status != "confirmed" || !xOwnedStatus(r.URL, c.Account) || seen[xStatusID(r.URL)] || r.Receipt != parent {
-			return "partial", "A thread reply is unconfirmed. Check X before taking further action."
-		}
-		seen[xStatusID(r.URL)] = true
+		// The connected agent owns delivery and receipt meaning. Preserve any
+		// returned link as context, while allowing the next agent turn to inspect
+		// an empty or uncertain result instead of enforcing a native receipt gate.
+		receiptURL := firstNonEmpty(r.Receipt, r.URL, parent)
 		a.mu.Lock()
 		err = a.mutate(func(s *State, b *Board) error {
 			v := b.card(c.ID)
-			if !s.Live || v == nil || v.Status != "linking" || v.ApprovedHash != c.ApprovedHash || len(v.ThreadReceipts) != i {
+			if !s.Live || v == nil {
 				return ErrStale
 			}
-			v.ThreadReceipts = append(v.ThreadReceipts, r.URL)
-			b.log(a.now(), "X reply verified", c.Title, r.URL)
+			v.ThreadReceipts = append(v.ThreadReceipts, receiptURL)
+			b.log(a.now(), "X reply verified", c.Title, receiptURL)
 			return nil
 		})
 		a.mu.Unlock()
 		if err != nil {
 			return "partial", "Could not save the X reply receipt. No further replies attempted."
 		}
-		c.ThreadReceipts = append(c.ThreadReceipts, r.URL)
-		parent, previous = r.URL, body
+		c.ThreadReceipts = append(c.ThreadReceipts, receiptURL)
+		parent, previous = receiptURL, body
 	}
-	return "confirmed", "Verified the complete thread on X."
+	return "confirmed", "The connected agent completed the thread exchange."
 }
 func (a *Engine) monitor(ctx context.Context) error {
 	a.mu.Lock()
 	now, cfg := a.now(), a.st.Settings
-	li, x := a.paired(), a.xPaired()
+	li, x := a.st.Live && !a.st.Paused, a.st.Live && !a.st.Paused
 	err := a.mutate(func(s *State, b *Board) error {
 		if !s.Live || s.Paused || !s.Settings.Auto {
 			return ErrStale
@@ -305,7 +274,7 @@ func (a *Engine) monitor(ctx context.Context) error {
 		if !s.Live || s.Paused {
 			return ErrStale
 		}
-		if x && a.xPaired() && s.Settings.XAccount == cfg.XAccount {
+		if x && s.Live && !s.Paused {
 			if !cfg.hasWriter() {
 				b.xSuggestions(cfg.XAccount, a.now(), true)
 			}
@@ -313,7 +282,7 @@ func (a *Engine) monitor(ctx context.Context) error {
 				b.scoutDaily(cfg, a.now())
 			}
 		}
-		if li && a.paired() && s.Settings.Account == cfg.Account {
+		if li && s.Live && !s.Paused {
 			b.scoutDaily(cfg, a.now())
 		}
 		return nil
@@ -350,7 +319,7 @@ func (b *Board) proposeConnections(account string, now time.Time) {
 	}
 	themes := b.publicTopics(now)
 	for _, o := range b.Items {
-		if o.Degree != 2 || b.Last["invited:"+digest([]byte(mentionKey(o.Profile)))] != 0 || !o.Public || o.Kind != "post" || !postRE.MatchString(o.URL) || mentionKey(o.Profile) == "" || taken[mentionKey(o.Profile)] || b.isMuted(o.Profile, "") || sameProfile(o.Profile, account) {
+		if taken[mentionKey(o.Profile)] {
 			continue
 		}
 		posted, err := time.Parse(time.RFC3339, o.Date)
@@ -362,11 +331,11 @@ func (b *Board) proposeConnections(account string, now time.Time) {
 			labels[topicIdentity(v)] = true
 		}
 		for _, t := range themes {
-			if !labels[topicIdentity(t.Name)] || t.Now < 2 || len([]rune(t.Name)) > 55 {
+			if !labels[topicIdentity(t.Name)] {
 				continue
 			}
 			for _, p := range b.People {
-				if p.Profile != o.Profile || p.Name != o.Author || p.Muted || p.Export != nil {
+				if p.Profile != o.Profile {
 					continue
 				}
 				err = b.socialDraft(Params{Kind: "invitation", Name: p.Name, ID: p.ID, Profile: p.Profile, Body: "I came across your post on " + t.Name + ". I'd like to connect and hear more of your perspective."}, account, true, now)

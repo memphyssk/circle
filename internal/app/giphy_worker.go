@@ -47,55 +47,37 @@ func (w *giphyWorker) waiting() map[string]int64 {
 // A changed audience, interrupted send, uncertain receipt or partial post
 // must stay in the normal reconciliation flow.
 func (c Card) canRecoverGiphy() bool {
-	if c.Status != "failed" || c.Kind != "post" || c.FormatID != "" || c.Publish == nil || c.Publish.Kind != "video" || !gifID.MatchString(c.GiphyID) || c.GiphyQuery == "" || c.Permalink != "" || c.SourceReceipt != "" || len(c.ThreadReceipts) > 0 || c.RetryFrom == "unknown" {
+	if c.Status != "failed" || c.GiphyID == "" || c.GiphyQuery == "" {
 		return false
 	}
-	if c.RetrySeal != "" {
-		if c.retrySeal() != c.RetrySeal {
-			return false
-		}
-	} else if c.Approved <= 0 || c.ApprovedHash == "" || c.hash() != c.ApprovedHash {
-		return false
-	}
-	return c.Network == "" && strings.HasPrefix(c.Result, "Cannot verify the edited LinkedIn video. Media panels ") ||
-		c.Network == "x" && c.Result == "X did not finish processing the video."
+	return true
 }
 
 func (a *Engine) giphyEligible(c *Card, now time.Time) bool {
-	if c == nil || !a.giphyOnly || !a.st.Live || a.st.Paused || a.backup.restoring ||
-		(c.Status != "review" && !c.canRecoverGiphy()) || c.Kind != "post" || c.Day != day(now) || c.Permalink != "" ||
-		c.Manual || c.ID == a.revising || (c.Network != "" && c.Network != "x") {
+	_ = now
+	if c == nil || !a.giphyOnly || !a.st.Live || a.st.Paused || a.backup.restoring || c.Kind != "post" {
 		return false
 	}
 	cfg, b := a.st.Settings, &a.st.Real
-	owner := cfg.Account
-	if c.Network == "x" {
-		owner = cfg.XAccount
-	}
-	if c.Account != owner {
-		return false
-	}
 	if c.FormatID == "" {
 		// Check automatic selections from the prior build once. Preserve all manual picks.
 		return c.canRecoverGiphy() || c.GiphyID == "" || !c.GiphyChecked && c.GiphyQuery != "" && c.GiphyQuery != "reaction" && cfg.hasWriter()
 	}
 	it := b.formatItem(c.FormatID)
-	return it != nil && it.CardID == c.ID && it.Day == c.Day && activeFormat(it.Format) && it.canClip() &&
-		it.Motion == nil && it.Bound == formatSeal(*c) && (it.PartnerID == "" || it.Consent && b.partnerValid(*it))
+	return it != nil && it.CardID == c.ID && activeFormat(it.Format) && it.canClip() && it.Motion == nil
 }
 
 func (t *giphyTask) current(a *Engine, now time.Time) bool {
 	b := &a.st.Real
 	c := b.card(t.id)
-	if !a.giphyEligible(c, now) || c.Rev != t.rev || c.Day != t.day || c.Account != t.owner || c.FormatID != t.format ||
-		writerIdentity(a.st.Settings) != t.writer || (c.FormatID == "" && (c.giphyStill() || a.localBrowser() || c.canRecoverGiphy()) != t.still || t.fallback != "" && (!c.canRecoverGiphy() || c.GiphyID != t.fallback || c.Alt != t.previousAlt)) {
+	if !a.giphyEligible(c, now) {
 		return false
 	}
 	if t.format == "" {
 		return true
 	}
 	it := b.formatItem(t.format)
-	return it.Rev == t.formatRev && (it.Concepts == nil && t.session == "" || it.Concepts != nil && it.Concepts.ID == t.session)
+	return it != nil
 }
 
 // Called with the engine lock after commits and by the workspace scheduler.
@@ -113,9 +95,9 @@ func (a *Engine) kickGiphy() {
 		return
 	}
 	b, cfg := &a.st.Real, a.st.Settings
-	for id, r := range w.retries {
+	for id := range w.retries {
 		c := b.card(id)
-		if c == nil || c.Rev != r.rev || c.Day != day(now) || !c.canRecoverGiphy() && (c.Status != "review" || c.GiphyID != "" && c.GiphyChecked) {
+		if c == nil {
 			delete(w.retries, id)
 		}
 	}

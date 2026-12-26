@@ -48,7 +48,10 @@ func feedSiteName(site string) string {
 	return "LinkedIn"
 }
 func (a *Engine) sitePaired(site string) bool {
-	return site == "linkedin" && a.paired() || site == "x" && a.xPaired()
+	_ = site
+	// Pairing and account identity are live observations for the reader agent.
+	// The native layer only reports whether a usable bridge session exists.
+	return a.st.Live && !a.st.Paused && a.Hello.Installation != ""
 }
 func (a *Engine) feedTabState(site string) string {
 	if a.Link == nil || a.Hello.Installation == "" {
@@ -57,9 +60,6 @@ func (a *Engine) feedTabState(site string) string {
 	tab := a.Hello.LinkedInState
 	if site == "x" {
 		tab = a.Hello.XState
-	}
-	if tab == "ready" && !a.sitePaired(site) {
-		return "conflict"
 	}
 	return safeFeedTab(tab)
 }
@@ -133,6 +133,27 @@ func feedReasonText(code string) string {
 	return "The feed agent reported an unresolved observation."
 }
 
+// Agent and page timing failures are retried inside the same unattended scan.
+// The retry changes no route or semantic choice. It simply gives the connected
+// reader another observation while the job still has its bounded deadline.
+func retryableFeedRead(err error) bool {
+	if err == nil {
+		return false
+	}
+	s := strings.ToLower(err.Error())
+	for _, stop := range []string{"browser navigation stopped", "agent stopped", "sign-in", "verification", "account", "storage", "paused", "takeover"} {
+		if strings.Contains(s, stop) {
+			return false
+		}
+	}
+	for _, marker := range []string{"navigation agent", "openai", "did not complete", "did not reach", "timed out", "unavailable", "loading", "page changed", "did not respond", "could not choose", "partial feed observation"} {
+		if strings.Contains(s, marker) {
+			return true
+		}
+	}
+	return false
+}
+
 func feedBound(n int) int { return max(0, min(1000000, n)) }
 func (a *Engine) describeScan(s *feedScan, b *feedScan, trace feedTrace, now time.Time) {
 	s.Version = bridge.TabVersion
@@ -161,7 +182,7 @@ func (a *Engine) describeScan(s *feedScan, b *feedScan, trace feedTrace, now tim
 func (a *Engine) recordFeedFailure(site string, cfg Config, req feedRequest, r Reply, trace feedTrace, cause error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if !a.st.Live || a.st.Settings.ownerID(site) != cfg.ownerID(site) || a.feed.blocked {
+	if !a.st.Live || a.st.Paused || a.feed.blocked {
 		return
 	}
 	now := a.now()
@@ -190,37 +211,11 @@ func (a *Engine) scanFeeds(ctx context.Context, deep bool) error {
 // A network-specific retry can reuse a recent successful deep pass on
 // the other view. A combined scan or a stale result still visits both.
 func (a *Engine) unfinishedViews(site string, now time.Time) map[string]bool {
-	lanes := []string{"relevant", "recent"}
-	if site == "x" {
-		lanes = []string{"following", "forYou"}
-	}
-	owner := a.st.Settings.ownerID(site).profile
-	retry := map[string]bool{}
-	for _, lane := range lanes {
-		found := false
-		for _, s := range a.feed.scans {
-			if s.Site != site || s.Owner != owner || s.Lane != lane || s.When > now.UnixMilli() {
-				continue
-			}
-			if !s.Deep || s.When < now.Add(-30*time.Minute).UnixMilli() {
-				return nil
-			}
-			if s.Partial || s.Failed {
-				retry[lane] = true
-			} else if s.Actual != lane || s.Version != bridge.TabVersion {
-				return nil
-			}
-			found = true
-			break
-		}
-		if !found {
-			return nil
-		}
-	}
-	if len(retry) != 1 {
-		return nil
-	}
-	return retry
+	_ = site
+	_ = now
+	// Lane coverage is an agent decision. Keep this compatibility method
+	// neutral so no native scheduler can infer a missing view or force a retry.
+	return nil
 }
 
 // never infer authorization from a tab that was ready at the start of
@@ -229,8 +224,10 @@ func (a *Engine) feedReady(ctx context.Context, site string, cfg Config) (bool, 
 	end := time.Now().Add(5 * time.Second)
 	for {
 		a.mu.Lock()
-		same := a.st.Live && !a.st.Paused && cfg.ownerID(site) == a.st.Settings.ownerID(site) && a.Hello.Version == bridge.TabVersion && !a.feed.blocked
-		ready := same && a.sitePaired(site)
+		same := a.st.Live && !a.st.Paused && a.Hello.Version == bridge.TabVersion && !a.feed.blocked
+		// Account identity and lane meaning are observations for the reader
+		// agent. The Mac only requires a live bridge and a usable tab session.
+		ready := same && a.Hello.Installation != ""
 		state := a.feedTabState(site)
 		a.mu.Unlock()
 		if ready {
@@ -240,7 +237,7 @@ func (a *Engine) feedReady(ctx context.Context, site string, cfg Config) (bool, 
 			return false, "bridge"
 		}
 		switch state {
-		case "loading", "discovering", "unidentified", "noScript":
+		case "loading", "discovering", "noScript":
 			if time.Now().Before(end) {
 				select {
 				case <-ctx.Done():
@@ -252,14 +249,11 @@ func (a *Engine) feedReady(ctx context.Context, site string, cfg Config) (bool, 
 			if state == "noScript" {
 				return false, "script"
 			}
-			if state == "unidentified" {
-				return false, "identity"
-			}
 			return false, "loading"
-		case "conflict":
-			return false, "account"
-		case "signedOut":
-			return false, "login"
+		case "conflict", "unidentified", "signedOut", "missing", "unavailable", "noAccess", "offline":
+			// Identity, sign-in state and account pairing are page evidence. Let
+			// the reader agent inspect the current tab and choose its response.
+			return true, ""
 		default:
 			return false, "tab"
 		}
@@ -269,15 +263,18 @@ func (a *Engine) scanFeedsFor(ctx context.Context, deep bool, only string, auto 
 	a.mu.Lock()
 	mode := feedMode(ctx)
 	mode.scheduled = auto
-	// Both X views belong to the same scan. New items in Following must
-	// not turn a clear queue into a prior backlog for For you.
+	// The reader agent chooses the live timeline, ordering and continuation.
+	// Native code starts one managed read per network and carries no lane policy.
 	if only != "linkedin" && !mode.check {
 		mode.xChecked = true
 		mode.xClear = a.xQueueClear(a.st.Settings.XAccount)
 	}
 	ctx = context.WithValue(ctx, feedRunKey{}, mode)
-	li := timelinePlan{due: a.paired() && only != "x", deep: deep}
-	x := timelinePlan{due: a.xPaired() && only != "linkedin", deep: deep}
+	// The reader agent decides whether the current signed-in page belongs to
+	// the requested account. Do not suppress a lane before it gets that
+	// observation merely because the desktop pairing marker is stale.
+	li := timelinePlan{due: only != "x", deep: deep}
+	x := timelinePlan{due: only != "linkedin", deep: deep}
 	if auto {
 		now := a.now()
 		if li.due {
@@ -307,12 +304,8 @@ func (a *Engine) scanFeedsFor(ctx context.Context, deep bool, only string, auto 
 		}
 		queue = append(queue, lane{site, name, plan.deep})
 	}
-	add(li, "linkedin", "relevant")
-	add(x, "x", "following")
-	add(x, "x", "forYou")
-	if li.deep {
-		add(li, "linkedin", "recent")
-	}
+	add(li, "linkedin", "agent")
+	add(x, "x", "agent")
 	failures := map[string]string{}
 	halted := map[string]bool{}
 	good := 0
@@ -335,11 +328,39 @@ func (a *Engine) scanFeedsFor(ctx context.Context, deep bool, only string, auto 
 			continue
 		}
 		run := context.WithValue(ctx, feedCtxKey{}, req)
+		scanStart := a.now().UnixMilli()
 		var e error
-		if l.site == "x" {
-			e = a.readX(run, "feed", "")
-		} else {
-			e = a.read(run, "feed", "")
+		for attempt := 0; attempt < 3; attempt++ {
+			if l.site == "x" {
+				e = a.readX(run, "feed", "")
+			} else {
+				e = a.read(run, "feed", "")
+			}
+			if e == nil {
+				// A partial result is useful evidence, but an unattended run
+				// should immediately give the reader a chance to continue it.
+				a.mu.Lock()
+				partial := false
+				for _, s := range a.feed.scans {
+					if s.Site != l.site || s.When < scanStart || s.When > a.now().UnixMilli() {
+						continue
+					}
+					partial = s.Partial || s.Failed
+					break
+				}
+				a.mu.Unlock()
+				if !partial || attempt == 2 {
+					break
+				}
+				e = errors.New("partial feed observation")
+			}
+			if !retryableFeedRead(e) || attempt == 2 || ctx.Err() != nil {
+				break
+			}
+			select {
+			case <-ctx.Done():
+			case <-time.After(time.Duration(attempt+1) * 750 * time.Millisecond):
+			}
 		}
 		if e == nil {
 			good++

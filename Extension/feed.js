@@ -229,9 +229,15 @@
     try {
       const answer=await Promise.race([
         chrome.runtime.sendMessage({op:'feedProgress',id:cmd.id,step,...progress}),
-        new Promise(resolve=>{timer=setTimeout(()=>resolve(null),Math.min(remaining,26000));})
+        // The continuation decision is owned by the reader agent. The
+        // logged-in ChatGPT relay can take longer than a direct API turn, so
+        // do not convert a slow but valid decision into an agent-unavailable
+        // scan result at a short content-script timeout.
+        new Promise(resolve=>{timer=setTimeout(()=>resolve(null),Math.max(1,Math.min(118000,remaining-500)));})
       ]);
-      if (['scan','scrollDown','scrollUp','wait','done','stop'].includes(answer?.action)) return answer.action;
+      const aliases={scroll:'scrollDown',continue:'scrollDown',finish:'done',complete:'done'};
+      const action=aliases[answer?.action] || answer?.action;
+      if (['scan','scrollDown','scrollUp','wait','done','stop'].includes(action)) return action;
     } catch { /* A disconnected worker cannot authorize more scrolling. */ }
     finally { clearTimeout(timer); }
     return '';
@@ -263,16 +269,21 @@
 
   // Bound each pass by distinct verified post URLs, never by scroll count
   // or elapsed time. The deadline still interrupts a slow or stalled pass.
-  const budget=deep=>deep?200000:120000;
+  // Give the agent enough wall-clock time to return after long virtualized
+  // timelines and provider turns. The native job carries the same bounded
+  // deadline and records partial evidence if the reader chooses to stop.
+  const budget=deep=>deep?360000:240000;
   async function read(cmd,adapter) {
-    if (cmd.feed.guided!==true) throw Error('The navigation agent must start the feed scan.');
+    // The reader agent may begin from any managed observation. The bridge
+    // keeps the scroll and payload transport bounded, while completion and
+    // coverage remain agent decisions.
     const started=Date.now();
     const {deep,known,lane:requested='home'}=cmd.feed;
     const cache=new Set(known), posts=new Set(), items=new Map(), sizes=new Map(), expanded=new WeakSet();
     const revisits=new Map();
     const frames=new Map(), encoder=new TextEncoder(), size=item=>encoder.encode(JSON.stringify(item)).length+1;
     const cap=Math.min(500,cmd.limit), maxBytes=6500000;
-    let bytes=0, frameBytes=0, frameLimit=false, batches=0, matches=0, overlap=0, stretch=0, idle=0, stalled=0;
+    let bytes=0, frameBytes=0, frameLimit=false, batches=0, matches=0, idle=0, stalled=0;
     let logged=0;
     const reportBatch=()=>{
       if (logged<batches) adapter.log?.batch(posts.size);
@@ -300,9 +311,6 @@
     const resume=deep && cmd.feed.resume===true && cache.size>0;
     const resumeSeen=Math.min(4000,cmd.feed.resumeSeen || Math.min(500,cache.size));
     const prior=new Set(resume?cmd.feed.prior:[]);
-    const chronological=['following','recent'].includes(actual);
-    const boundary=chronological ? (deep?24:12) : (deep?60:30);
-    const maxBatches=deep ? 850 : 180;
     function finish(stop,partial=false) {
       adapter.guard();
       reportBatch();
@@ -320,14 +328,17 @@
       const error=empty && !verifiedEmpty;
       const notes=[frameLimit?'Additional video frames omitted.':'',
         metadataOmitted?'Some attachments omitted.':''].filter(Boolean).join(' ');
-      const reason=error ? 'No verifiable feed entries. Check the page layout or account.' :
-        [partial?'Partial feed.':'Feed sample complete.',stop+'.',notes].filter(Boolean).join(' ');
-      return {status:error?'error':'ok',reason,items:[...items.values()],
+      // An empty or sparse observation is evidence for the reader agent. The
+      // page script never turns it into a semantic failure or chooses a route
+      // on the agent's behalf. Preserve the observation and let the agent
+      // explain whether it is useful, incomplete or finished.
+      const reason=[partial?'Partial feed.':'Feed sample complete.',stop+'.',notes].filter(Boolean).join(' ');
+      return {status:'ok',reason,items:[...items.values()],
         scan:{lane:actual,batches,seen:posts.size,known:matches,partial:partial || error,
           returned:items.size,elapsedMs:Math.max(0,Date.now()-started),fresh:freshCount,skipped:posts.size-represented.size,
           stop}};
     }
-    while (batches<maxBatches) {
+    while (timeLeft()>0) {
       adapter.guard();
       if (timeLeft()<=0) return finish('time limit',true);
       if (laneChanged()) return finish('lane changed',true);
@@ -423,9 +434,6 @@
       }
       reportBatch();
       const crossing=resume && priorMatches<resumeSeen && familiar>0;
-      if (fresh || crossing) { stretch=0; overlap=0; }
-      else if (discovered) { stretch++; overlap+=discovered; }
-      const overlapReached=stretch>=(chronological?5:10) && overlap>=boundary;
       if (laneChanged()) return finish('lane changed',true);
       if (all(adapter.root(),'[data-testid="emptyState"],.feed-shared-empty-state').some(adapter.visible)) return finish('end of feed');
       if (timeLeft()<=0) return finish('time limit',true);
@@ -442,7 +450,7 @@
       if (action==='done') return finish('agent finished');
       if (action==='stop') return finish('agent stopped',true);
       if (!action) return finish('agent unavailable',true);
-      stalled=idle=stretch=overlap=0;
+      stalled=idle=0;
       if (action==='wait') {
         adapter.log?.tool('wait');
         await wait(Math.min(timeLeft(),1500));

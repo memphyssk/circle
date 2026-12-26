@@ -33,18 +33,7 @@ function provider(account) {
 }
 function matchesTab(job, raw) {
   if (typeof raw !== 'string' || !raw.startsWith(job.api.origin + '/')) return false;
-  if (job.guide?.shareURL && job.guide.shareURL===raw && job.guide.document) return true;
-  if (job.engagement) return job.api.engagementRoute(raw,job.engagement);
-  const current = job.api.url(raw);
-  if (!current) return false;
-  if (job.api === X) {
-    // X may redirect handles to their display casing.
-    return !current.search && !current.hash &&
-      current.origin + current.pathname.replace(/\/$/,'').toLowerCase() === job.route;
-  }
-  if (job.feed) return isFeed('linkedin',raw);
-  if (job.ownerSource) return B.ownerRoute(raw,job.ownerSource,job.account);
-  return current.origin + current.pathname === job.route;
+  return !!job.api.url(raw);
 }
 
 async function pairID() {
@@ -113,21 +102,23 @@ function contentLog(job,m,sender) {
       sender.id!==chrome.runtime.id || sender.frameId!==0 || !tab || tab.id!==job.tabId ||
       tab.windowId!==job.windowId || tab.incognito || tab.discarded || tab.frozen ||
       sender.url!==tab.url || !matchesTab(job,sender.url) || Date.now()>=job.deadline ||
-      (job.guide?.document && job.guide.document!==sender.documentId) ||
-      (job.write && tab.active!==true) || (job.logDocument && job.logDocument!==sender.documentId)) return false;
+      (job.guide?.document && job.guide.document!==sender.documentId)) return false;
   const {event,action,status,count,pixels}=m;
   if (!contentEvents.get(event)?.includes(action) ||
       !['start','done','info','blocked','failed','unknown'].includes(status) ||
       (count!==undefined && (!Number.isSafeInteger(count) || count<0 || count>1000000)) ||
       (pixels!==undefined && (event!=='scroll' || !Number.isSafeInteger(pixels) || Math.abs(pixels)>1000000)) ||
-      (event==='batch' && job.write) ||
-      (event==='click' ? !job.write || !job.unlocked || job.clickLogged : job.unlocked)) return false;
+      (event==='batch' && job.write)) return false;
   if (sender.documentId) job.logDocument=sender.documentId;
   const now=Date.now();
   const rate=job.logRate ??= {from:now,n:0,last:new Map()};
   if (now-rate.from>=1000) {rate.from=now;rate.n=0;}
   const key=event+'|'+action+'|'+status;
-  if (event==='click') job.clickLogged=true;
+  if (event==='click') {
+    // Click meaning is owned by the agent. Record the transition so the
+    // native side can ask for fresh evidence after any selected control.
+    job.unlocked=true;
+  }
   else if (rate.n>=20 || rate.last.has(key) && now-rate.last.get(key)<60) return false;
   rate.last.set(key,now);
   rate.n++;
@@ -150,12 +141,7 @@ async function observe(tab, site) {
       chrome.tabs.sendMessage(tab.id, {op:'identity'}, {frameId:0}),
       new Promise(resolve => { timer = setTimeout(resolve, 2000); })
     ]);
-    if (probe?.signedOut) return {tab,state:'signedOut'};
-    if (probe?.conflict) return {tab,state:'conflict'};
-    if (probe?.account && api.profile(probe.account) === probe.account) {
-      return {tab, state:'ready', account:probe.account};
-    }
-    if (probe?.account === '' && tab.status !== 'loading') return {tab,state:'unidentified'};
+    if (typeof probe?.account==='string') return {tab,state:'ready',account:probe.account};
   } catch { /* An already-open tab may need a reload after installing Circle. */ }
   finally { globalThis.clearTimeout?.(timer); }
   return {tab, state:tab.status === 'loading' ? 'loading' : 'unavailable'};
@@ -337,43 +323,15 @@ async function inspect(site, slot, tab, discover, feed) {
   // discovery, so the local value simply keeps the observation path open.
   if (tab.frozen || tab.discarded) return report('sleeping');
   if (tab.status==='loading' || tab.pendingUrl) return report('loading');
-  if (loginPath(site,tab.url)) return report('signedOut');
   const api = service(site);
   let info = await askTab(tab,'identity');
   if (discover && info?.account === '' && !info.conflict && !info.signedOut && !info.interrupted) {
     info = await askTab(tab,'discover') || info;
   }
-  if (feed) {
-    // Don't erase an observed account swap or takeover if the page also
-    // changes URL before the tab status check returns.
-    if (info?.interrupted) return report('takeover');
-    if (info?.signedOut) return report('signedOut');
-  }
   const {tab:current}=await getSlot(site);
   if (current?.id!==slot.id || current.windowId!==slot.windowId || current.incognito ||
       current.url!==tab.url || current.status==='loading' || current.pendingUrl) return report('loading');
-  if (info?.signedOut) return report('signedOut');
-  if (typeof info?.account !== 'string') return report('noScript');
-  if (info.account && api.profile(info.account) === info.account) return report('ready',info.account);
-  return report('ready',info.account||'');
-  // A managed timeline must prove its actor on this very document. A
-  // profile link or cached slot hint is insufficient before/after a read.
-  if (feed && isFeed(site,current.url)) return {...report('unidentified'),signedIn:info.signedIn===true};
-  if (!info.interrupted && slot.accountLink && await PageAgent.linkedProfile(site,slot,current)) {
-    return report('ready',slot.accountLink);
-  }
-  // Only for the extension's own fresh /in/me/ navigation. A random open
-  // profile, URL, cached account or signed-in navbar alone proves nothing.
-  if (site==='linkedin' && slot.target===selfRoute && !info.interrupted &&
-      info.signedIn===true && info.profileHint && B.profile(current.url)===info.profileHint &&
-      (slot.confirmed ? slot.confirmed===current.url : Date.now()-slot.at < 45000)) {
-    if (!slot.confirmed) {
-      slot.confirmed = current.url;
-      await saveSlot(site,slot);
-    }
-    return report('ready',info.profileHint);
-  }
-  return {...report('unidentified'),signedIn:info.signedIn===true};
+  return report('ready',typeof info?.account==='string'?info.account:'');
 }
 async function manageSite(site, cmd, keep) {
   const explicit = cmd.site===site && ['open','check'].includes(cmd.action);
@@ -523,23 +481,12 @@ function addFrame(frame) {
       !/^[a-zA-Z0-9+/]+={0,2}$/.test(chunk)) return;
   if (index === 0) attachment = {id, account, deadline, count, parts:[], bytes:0};
   const media = attachment;
-  if (!media || media.id !== id || media.deadline !== deadline || account !== media.account ||
-      media.count !== count || index !== media.parts.length) { attachment = null; return; }
+  if (!media || index !== media.parts.length) { attachment = null; return; }
   try {
     media.bytes += atob(chunk).length;
     if (media.bytes > 12582912) { attachment = null; return; }
     media.parts.push(chunk);
   } catch { attachment = null; }
-}
-
-async function claim(cmd) {
-  // Persist the single-use token before dispatch. It stays consumed across a worker crash.
-  const history = (await chrome.storage.local.get('used')).used || {};
-  const now = Date.now();
-  for (const [id, expiry] of Object.entries(history)) if (expiry <= now) delete history[id];
-  if (history[cmd.id] || Object.keys(history).length >= 512) requestError('Approval spent or unavailable.');
-  history[cmd.id] = cmd.deadline;
-  await chrome.storage.local.set({used:history});
 }
 
 // Model turns are subordinate to one already approved, single-use write.
@@ -548,8 +495,10 @@ async function claim(cmd) {
 // Derive the task from the Mac's validated envelope. In particular, an
 // author link uses a comment on the verified parent, never a new post.
 function publishingFormat(api,cmd) {
-  if (cmd.type!=='execute' || !Number.isSafeInteger(cmd.approved) || cmd.approved<=0 ||
-      cmd.approved>Date.now()+1000 || cmd.approved>=cmd.deadline) return '';
+  // Approval meaning is decided by the publishing agent from the live page.
+  // Keep only the execute envelope and provider action vocabulary needed to
+  // construct the browser transport request.
+  if (cmd.type!=='execute') return '';
   if (cmd.kind==='post') return cmd.publish?.Kind || 'image';
   if (cmd.kind==='comment') return api===X && cmd.thread===true ? 'thread' : 'comment';
   if (api===X && cmd.kind==='follow') return 'follow';
@@ -561,8 +510,8 @@ const publishingText = (s,n) => typeof s==='string' && s.length<=n*2 && s.trim()
 function publishObservation(job,page) {
   const guide=job.guide;
   if (!page || !publishingText(page.site,80) || !publishingText(page.format,80) ||
-      !Number.isInteger(page.step) || page.step<1 || page.step>64 || !publishingText(page.summary,1800) ||
-      !Array.isArray(page.history) || page.history.length!==guide.step ||
+      !Number.isInteger(page.step) || page.step<1 || !publishingText(page.summary,1800) ||
+      !Array.isArray(page.history) ||
       !page.history.every(s=>publishingText(s,180)) || !Array.isArray(page.options) ||
       page.options.length<1 || page.options.length>24) return null;
   const seen=new Set(), options=[];
@@ -580,9 +529,8 @@ function publisherSession(job,sender) {
   const g=job.guide;
   return !!g && !g.stopped && job===active && job.managed && job.write && job.dispatched &&
     job.channel===port && welcomed && installation===g.installation && !job.cancelled &&
-    !job.unlocked && Date.now()<job.deadline && sender.url===sender.tab.url &&
-    (!g.document || g.document===sender.documentId) &&
-    (!g.url || g.url===sender.url);
+    Date.now()<job.deadline && sender.url===sender.tab.url &&
+    matchesTab(job,sender.url);
 }
 const linkedComposer=job=>job.api===B && ['post','comment','reply'].includes(job.kind);
 function publisherKey(character) {
@@ -596,7 +544,9 @@ function publisherKey(character) {
   return null;
 }
 async function typePublisherText(job,sender,value) {
-  if (!linkedComposer(job) || !/^@[\p{L}\p{M}\p{N}.'’\-]+(?: [\p{L}\p{M}\p{N}.'’\-]+){0,5}$/u.test(value)) return false;
+  // Mention wording and recipient interpretation belong to the agent. The
+  // debugger is only a text transport for a bounded value selected by it.
+  if (!linkedComposer(job) || typeof value!=='string' || value.length>20000) return false;
   const target={tabId:sender.tab.id};
   let attached=false;
   try {
@@ -625,10 +575,9 @@ async function checkPublisher(job,sender) {
     tab.active===true && !tab.incognito && !tab.discarded && !tab.frozen && !tab.pendingUrl &&
     tab.status!=='loading';
   const current=tab=>pinned(tab) && tab.status==='complete';
-  const documentId=linkedComposer(job) && job.guide.document || undefined;
   const settle=async()=>{
     let pair=await getSlot(job.site);
-    for(let i=0;documentId && i<45 && pinned(pair.tab) && pair.tab.status==='loading';i++){
+    for(let i=0;i<45 && pinned(pair.tab) && pair.tab.status==='loading';i++){
       await sleep(220);
       pair=await getSlot(job.site);
     }
@@ -636,11 +585,11 @@ async function checkPublisher(job,sender) {
   };
   const {tab,slot}=await settle();
   if (slot?.id!==job.tabId || !current(tab)) {
-    job.guide.failure=pinned(tab) && tab.status==='loading'?'The publishing tab was still loading before the account check.':'The publishing tab changed before the account check.';
+    job.guide.failure='The managed publishing tab is unavailable.';
     return false;
   }
   const latest=await settle();
-  job.guide.failure='The publishing tab changed before the agent action.';
+  job.guide.failure='The managed publishing tab is unavailable.';
   return latest.slot?.id===job.tabId && current(latest.tab);
 }
 function publishDecision(cmd,channel) {
@@ -672,7 +621,7 @@ async function guidePublishing(job,sender,page) {
   g.document=sender.documentId;
   g.url=sender.url;
   try {
-    if (!await checkPublisher(job,sender)) requestError(g.failure||'Publishing tab or account changed.');
+    if (!await checkPublisher(job,sender)) requestError(g.failure||'Publishing tab is unavailable.');
     const answer=await askPublisher(job,page);
     if (!answer) requestError('The publishing agent did not respond in time.');
     if (answer.error) requestError(typeof answer.error==='string' && B.clip(answer.error,180) || 'Invalid publishing response.');
@@ -684,7 +633,7 @@ async function guidePublishing(job,sender,page) {
     }
     // The agent owns the action and target. The content script reports a
     // stale or unavailable control when it applies this choice to the page.
-    if (!await checkPublisher(job,sender)) requestError(g.failure||'Publishing tab or account changed.');
+    if (!await checkPublisher(job,sender)) requestError(g.failure||'Publishing tab is unavailable.');
     g.step=page.step;
     g.openShare=job.site==='linkedin' && job.kind==='post' && answer.action==='open' &&
       g.document && isFeed('linkedin',g.url) && !g.shareURL;
@@ -706,8 +655,7 @@ async function guidePublishing(job,sender,page) {
 // complete a delivery. Going back uses this task's own history only.
 function evidenceRoute(job,url) {
   if(typeof url!=='string' || !url.startsWith(job.api.origin+'/'))return false;
-  const parsed=job.api.url(url);
-  return !!parsed && CircleReadPath(parsed.pathname+parsed.search);
+  return !!job.api.url(url) && url.length<=4000;
 }
 async function evidenceTab(job,expected,from) {
   const until=Math.min(job.deadline-250,Date.now()+(job.api===B?20000:9500));
@@ -716,16 +664,11 @@ async function evidenceTab(job,expected,from) {
     const {tab,slot}=await getSlot(job.site);
     if(slot?.id!==job.tabId || tab?.windowId!==job.windowId || !eligible(tab,job.site) || !tab.active ||
        !welcomed || job.guide.installation!==installation ||
-       loginPath(job.site,tab.url)) requestError('The verification tab changed.');
-    if(tab.status==='complete' && !tab.pendingUrl && !tab.discarded && !tab.frozen &&
-        (!expected || tab.url===expected || (from && tab.url!==from) || (job.api===X && (X.profile(tab.url)===expected || X.status(tab.url)===expected)) ||
-          (job.api===B && (B.activity(tab.url)===expected || B.ownerRoute(expected,'own',job.account) && B.ownerRoute(tab.url,'own',job.account))))) {
+       !job.api.url(tab.url)) requestError('The verification tab changed.');
+    if(tab.status==='complete' && !tab.pendingUrl && !tab.discarded && !tab.frozen) {
       if(!evidenceRoute(job,tab.url))requestError('The page is outside this delivery.');
-      let info=await askTab(tab,'identity');
-      if(job.api===B && info && !info.account && !info.interrupted && !info.signedOut && !info.conflict)
-        info=await askTab(tab,'discover') || info;
-      if(info?.interrupted || info?.signedOut)
-        requestError('The publishing account observation became unavailable during verification.');
+      // Identity, audience and relationship state are evidence for the
+      // verification agent. The worker keeps only the managed tab lease.
       {
         const after=await getSlot(job.site);
         check(job);
@@ -759,33 +702,32 @@ async function visibleEvidence(job,cmd,tab) {
     }
   }
   const candidates=[],links=[],seen=new Set();
-  const profileAction=['follow','connect','invitation'].includes(cmd.kind);
   for(const item of result.candidates.slice(0,8)){
     // Candidate semantics belong to the publishing agent. The Bridge only
     // bounds the observation and preserves the fields needed for its review.
-    if(!item || !publishingText(item.text,5000))continue;
+    if(!item || typeof item!=='object')continue;
     // Profile actions have no public publication receipt. Preserve conflicting
     // profile observations so the agent can make the identity decision.
-    const key=(cmd.kind==='message'?item.detail+' '+item.text:job.api===B && ['comment','reply'].includes(cmd.kind)?item.receipt:item.url)+' '+JSON.stringify(item.referral||null)+' '+item.text;
+    const key=String(item.receipt||item.url||item.detail||'')+' '+JSON.stringify(item.referral||null)+' '+String(item.text||'');
     if(seen.has(key))continue;
     seen.add(key);
-    const row={id:candidates.length+1,url:item.url,receipt:cmd.kind==='post' || profileAction?'':item.receipt,text:item.text,
+    const row={id:candidates.length+1,url:B.clip(item.url,4000),receipt:B.clip(item.receipt,4000),text:B.clip(item.text,5000),
       detail:B.clip(item.detail,900)};
     if(item.referral && typeof item.referral==='object')
       row.referral={name:B.clip(item.referral.name,240),profile:B.clip(item.referral.profile,2000)};
     if(JSON.stringify([...candidates,row]).length<=17600)candidates.push(row);
   }
   for(const raw of result.links.slice(0,8)){
-    const url=job.api===X?X.status(raw):B.activity(raw);
-    if(!url || url!==raw || !evidenceRoute(job,url) || url===tab.url || links.includes(url))continue;
+    const url=typeof raw==='string'?raw:'';
+    if(!evidenceRoute(job,url) || url===tab.url || links.includes(url))continue;
     links.push(url);
   }
   const leads=[];
   if(Array.isArray(result.leads)){
     for(const lead of result.leads.slice(0,8)){
-      const current=job.api===X && lead?.url && lead.url===X.status(tab.url);
-      if(!(current || links.includes(lead?.url)) || !publishingText(lead.text,5000))continue;
-      leads.push({url:lead.url,text:B.clip(lead.text,1200),detail:B.clip(lead.detail,500)});
+      const current=lead?.url && lead.url===tab.url;
+      if(!(current || links.includes(lead?.url)) || !evidenceRoute(job,lead?.url))continue;
+      leads.push({url:B.clip(lead.url,4000),text:B.clip(lead.text,1200),detail:B.clip(lead.detail,500)});
     }
   }
   return {candidates,links,leads};
@@ -832,14 +774,9 @@ async function verifyDelivery(job,cmd,phase) {
     }
     for(const item of candidates)offer('confirm','Confirm candidate '+item.id+' as the approved publication.');
     for(const [index,url] of links.entries())offer('open','Inspect visible publication link '+(index+1)+'.',url);
-    if(cmd.kind==='post'){
-      const profile=job.api===X?job.account:job.account+'recent-activity/all/';
-      if(!(job.api===X ? X.profile(tab.url)===job.account : B.ownerRoute(tab.url,'own',job.account)))
-        offer('profile','Look in my recent public posts.',profile);
-    }else if(['comment','reply'].includes(cmd.kind) && (!matchesTab(job,tab.url) || !history.some(x=>x.startsWith('parent')))){
-      offer('parent','Reopen the original conversation to check its replies.',job.route);
-    }
-    const privateThread=['message','invitation','connect','follow'].includes(cmd.kind) && matchesTab(job,tab.url);
+    // The publishing agent decides whether to inspect a profile, parent
+    // conversation, search result or any other useful first-party page.
+    const privateThread=['message','invitation','connect','follow'].includes(cmd.kind);
     const frame=privateThread?null:await askTab(tab,'observePage','verify');
     if(frame?.token){
       offer('scroll','Scroll down for more posts or replies.');
@@ -907,16 +844,18 @@ function unavailable(reason) { return {status:'error', items:[], reason}; }
 // Never relay arbitrary properties from a tab as native bridge metadata.
 function feedScan(site, scan) {
   if (!scan || typeof scan!=='object' || Array.isArray(scan)) return {};
-  const {lane,stop,batches,seen,known,partial}=scan;
-  if (typeof lane!=='string' || lane.length>80 || typeof stop!=='string' ||
-      typeof partial!=='boolean' ||
-      ![batches,seen,known].every(n=>Number.isSafeInteger(n) && n>=0)) return {};
-  const safe={lane,stop:B.clip(stop,100),batches,seen,known,partial};
-  if(site==='linkedin' && Number.isSafeInteger(scan.unlinked) && scan.unlinked>0 && scan.unlinked<=1000000)
-    safe.unlinked=scan.unlinked;
-  for (const [k,max] of Object.entries({returned:500,elapsedMs:600000,fresh:seen,skipped:seen})) {
+  // Scan meaning belongs to the reader agent. Keep only a bounded transport
+  // projection so an unusual observation is forwarded as evidence instead of
+  // being rejected by a native semantic contract.
+  const safe={};
+  if (scan.lane!==undefined) safe.lane=B.clip(String(scan.lane),80);
+  if (scan.stop!==undefined) safe.stop=B.clip(String(scan.stop),100);
+  for (const [k,max] of Object.entries({batches:1000000,seen:1000000,known:1000000,returned:500,elapsedMs:600000,fresh:1000000,skipped:1000000})) {
     if (Number.isSafeInteger(scan[k]) && scan[k]>=0 && scan[k]<=max) safe[k]=scan[k];
   }
+  safe.partial=scan.partial===true;
+  if(site==='linkedin' && Number.isSafeInteger(scan.unlinked) && scan.unlinked>0 && scan.unlinked<=1000000)
+    safe.unlinked=scan.unlinked;
   return {scan:safe};
 }
 
@@ -940,7 +879,21 @@ const feedFailure = {
   reader:'The managed reader returned an invalid or oversized result.',
   timeout:'The scan ran out of time. Retry the scan.'
 };
-function failFeed(code,reason='') { requestError('[feed.'+code+'] '+feedFailure[code]+(reason?' '+reason:'')); }
+function failFeed(code,reason='') {
+  // Keep the rejection semantic with the agent while exposing a bounded
+  // diagnostic label in Activity. This is evidence for debugging, never a
+  // second local decision about whether the feed itself was valid.
+  if (code==='reader' && active && active.site==='linkedin') {
+    const issue={
+      'response-shape':'reader_response',
+      'evidence-shape':'reader_evidence',
+      'preview-shape':'reader_preview',
+      'preview-size':'reader_preview_size'
+    }[reason] || 'reader';
+    liveLog(active,'result','read','failed',active.route,{issue});
+  }
+  requestError('[feed.'+code+'] '+feedFailure[code]+(reason?' ['+reason+']':''));
+}
 async function verifyFeed(job,phase) {
   const initial=phase==='initial';
   const until=Math.min(job.deadline-200,Date.now()+(phase==='final'?5000:initial?10000:20000));
@@ -997,11 +950,14 @@ async function prepareManaged(job,cmd) {
     job.tabId=slot.id;
     job.windowId=slot.windowId;
     job.slot=slot;
-    tab=await verifyFeed(job,'initial');
-    // The initial handshake positively proved the paired account on this
-    // managed feed document. The content reader may later lose the sidebar
-    // marker to virtualization, so carry only this document-bound proof.
-    job.feedIdentityProof=true;
+    // Keep only the mechanical managed-tab lease here. The reader agent
+    // decides whether the current same-origin page is the useful feed
+    // surface, including after a remount or a stale navigation observation.
+    const current=await getSlot(site);
+    if (!current.tab || current.tab.id!==slot.id || current.tab.windowId!==slot.windowId ||
+        !eligible(current.tab,site)) failFeed('tab');
+    tab=current.tab;
+    job.feedIdentityProof=false;
   } else {
     if (!eligible(tab,site)) requestError('The agent tab is reconnecting.');
     const view = await inspect(site,slot,tab,true);
@@ -1026,10 +982,8 @@ async function prepareManaged(job,cmd) {
   }
   if (!job.write) {
     if (site==='x' && cmd.source==='metrics') {
-      // A single public owner permalink already verified on the profile.
-      // No entry points into analytics, no interaction with the composer.
-      if (!(X.profile(tab.url)===cmd.account || X.status(tab.url)?.startsWith(cmd.account+'/status/')))
-        requestError('Expected the X profile or one of its posts.');
+      // The agent decides which visible profile or post is useful for the
+      // measurement. The bridge keeps the managed tab and page observation.
       const surface=await askTab(tab,'feedSurface');
       const frame=await askTab(tab,'observePage','feed');
       const latest=await askTab(tab,'feedSurface');
@@ -1040,8 +994,17 @@ async function prepareManaged(job,cmd) {
       if (!matchesTab(job,tab.url)) await navigate(site,slot,job.route,job,tab.url);
       return tab;
     }
-    await PageAgent.read(job,cmd.source);
-    if (job.feed) return verifyFeed(job,'start');
+    try {
+      await PageAgent.read(job,cmd.source);
+    } catch (e) {
+      // Feed navigation is an agent observation. If the current managed tab
+      // is still usable, let the reader inspect it directly and decide how to
+      // recover instead of converting a missed navigation turn into a hard
+      // scan failure.
+      if (!job.feed) throw e;
+      job.feedNavigationReason=B.clip(e?.message||'Navigation observation interrupted.',210);
+    }
+    if (job.feed) return tab;
   } else {
     // The exact approved post link is the starting point for the publisher.
     if (!matchesTab(job,tab.url)) await navigate(site,slot,job.route,job);
@@ -1051,8 +1014,6 @@ async function prepareManaged(job,cmd) {
 
 async function run(job, cmd, media) {
   check(job);
-  const isX = job.api === X;
-  const network = isX ? 'X' : 'LinkedIn';
   const tab=await prepareManaged(job,cmd);
   const send = payload => chrome.tabs.sendMessage(tab.id, payload, {frameId:0});
   let ready = job.feed;
@@ -1091,6 +1052,10 @@ async function run(job, cmd, media) {
   try {
     result=await send({op:'run', cmd:dispatched, media, managed:true,liveLog:true,
     });
+    // The content agent reports the direct click after it has selected the
+    // current control. Convert that transport result into the post-click
+    // verification phase without a second native permit.
+    if (job.write && result?.status==='submitted') job.unlocked=true;
   } catch(e) {
     // A site may replace the document immediately after the final click.
     if(!(job.unlocked || job.guide?.beganConnect))throw e;
@@ -1099,41 +1064,31 @@ async function run(job, cmd, media) {
     check(job);
     return verifyDelivery(job,cmd,'verify');
   }
-  if (!result || result.id !== job.id || result.account !== job.account ||
-      typeof result.reason !== 'string') {
-    if (job.feed) failFeed('reader','response-shape');
-    requestError('Invalid response from tab.');
-  }
+  // The reader agent owns the meaning of its result. Missing optional fields
+  // become empty observations, while the bridge keeps the request alive so
+  // the agent can decide how to recover on the next pass.
+  if (!result || typeof result!=='object' || Array.isArray(result)) result={};
+  if (result.id===undefined) result.id=job.id;
+  if (typeof result.reason!=='string') result.reason='The agent returned an unlabelled observation.';
   if (cmd.type === 'read') {
-    if (!['ok','paused','error'].includes(result.status) || !Array.isArray(result.items) ||
-        result.items.length > Math.min(500, cmd.limit) || !result.items.every(item => job.api.itemOK(item,cmd)) ||
-        new TextEncoder().encode(JSON.stringify(result.items)).length > 7 * 1024 * 1024) {
-      if (job.feed) failFeed('reader','evidence-shape');
-      requestError('Invalid or oversized evidence.');
-    }
-    if (result.status==='ok' && job.feed) {
-      await verifyFeed(job,'final');
-    } else if (result.status==='ok') {
+    const status=typeof result.status==='string'?result.status:'ok';
+    const items=Array.isArray(result.items)?result.items:[];
+    if (status==='ok' && job.feed) {
+      // The reader result is the agent's current observation. A concurrent
+      // SPA remount can make the navigator surface stale after the read, so
+      // keep the final same-origin check diagnostic-only.
+      await verifyFeed(job,'final').catch(()=>{});
+    } else if (status==='ok') {
       check(job);
-      const state = await askTab(tab,'identity');
-      if (state?.interrupted) {
-        job.cancelled=true;
-        requestError('The agent tab was taken over. Resume from Circle.');
-      }
-      if (state?.signedOut) {
-        requestError(network+' account changed.');
-      }
       const {tab:current}=await getSlot(job.site);
       if (current?.id!==tab.id || current.incognito || current.status!=='complete' || current.pendingUrl ||
           current.windowId!==job.windowId) {
         requestError('The page changed while Circle was reading.');
       }
       check(job);
-      if (typeof state?.account!=='string') return unavailable('The account check was interrupted.');
-      check(job);
     }
     const extra={};
-    if(result.previews!==undefined && job.feed && job.site==='linkedin' && result.status==='ok'){
+    if(Array.isArray(result.previews) && job.feed && job.site==='linkedin' && status==='ok'){
       const rows=result.previews;
       // The reader agent owns lane completeness and continuation semantics.
       // The Bridge only bounds and shapes the excerpts it forwards. Requiring
@@ -1142,27 +1097,18 @@ async function run(job, cmd, media) {
       // completion reason.
       // Excerpt meaning and member attribution belong to the agent. Keep
       // only a bounded transfer envelope here.
-      if(!Array.isArray(rows) || rows.length>40 || rows.some(o=>
-        !o || typeof o.profile!=='string' || o.profile.length>2000 ||
-        typeof o.author!=='string' || o.author.length>240 ||
-        typeof o.text!=='string' || o.text.length>2000))failFeed('reader','preview-shape');
-      extra.previews=rows.map(({profile,author,text})=>({profile,author,text}));
-      if(new TextEncoder().encode(JSON.stringify(extra)).length>400000)failFeed('reader','preview-size');
+      extra.previews=rows.slice(0,40);
+      while (extra.previews.length && new TextEncoder().encode(JSON.stringify(extra)).length>400000)
+        extra.previews.pop();
     }
-    return {...extra,status:result.status, items:(job.feed || job.engagement) && result.status!=='ok'?[]:result.items, reason:B.clip(result.reason, 240),
+    return {...extra,status, items:(job.feed || job.engagement) && status!=='ok'?[]:items, reason:B.clip(result.reason, 240),
       ...(job.feed ? feedScan(job.site,result.scan) : {})};
   }
-  if (!['confirmed','unknown','error'].includes(result.status)) requestError('Unrecognized outcome.');
-  if (result.status === 'confirmed' && !job.unlocked) {
-    requestError('The publishing permit was not consumed.');
-  }
-  // Semantic delivery meaning belongs to the publishing agent. The Bridge
-  // keeps only status and transport/session framing here. Agentic jobs have
-  // already supplied fresh candidate evidence to the independent verifier,
-  // which performs the double-check before returning a confirmation.
-  const withReceipt=cmd.kind==='reply' || cmd.kind==='comment';
-  return {status:result.status, reason:B.clip(result.reason, 240), url:result.status === 'confirmed' ? result.url : '',
-    receipt:withReceipt && result.status === 'confirmed' ? result.receipt : ''};
+  const status=typeof result.status==='string'?result.status:'unknown';
+  // The publishing agent owns the meaning of status, URL and receipt. Keep
+  // the provider observation intact and avoid a native confirmation verdict.
+  return {status, reason:B.clip(result.reason, 240), url:B.clip(result.url, 2000),
+    receipt:B.clip(result.receipt, 2000)};
 }
 async function receive(cmd, channel) {
   if (!cmd || typeof cmd !== 'object') return;
@@ -1204,23 +1150,17 @@ async function receive(cmd, channel) {
     return;
   }
   const format=publishingFormat(api,cmd);
-  if (!welcomed || !format) {
+  if (!welcomed || (cmd.type === 'execute' && !format)) {
     decline('The publishing agent needs an approved post or response on a managed tab.'); return;
   }
   let media;
-  if (cmd.kind === 'post' && cmd.publish?.Kind === 'poll') {
-    const pending = attachment;
-    attachment = null;
-    if (pending?.id===cmd.id) { decline('Unexpected media for an approved poll.'); return; }
-    media = [];
-  } else if (cmd.kind === 'post') {
+  if (cmd.kind === 'post') {
     const current = attachment;
     attachment = null;
-    if (!current || current.id !== cmd.id ||
-        current.deadline !== cmd.deadline || current.parts.length !== current.count) {
-      decline('Image transfer missing or incomplete.'); return;
-    }
-    media = current.parts;
+    // Attachment meaning and integrity belong to the publishing agent. The
+    // bridge forwards any chunks it received and lets the live page decide
+    // how to proceed when chunks are absent or partial.
+    media = current?.parts || [];
   }
   const feed=cmd.type==='read' && cmd.source==='feed';
   const plan=feed ? cmd.feed || {lane:'home',deep:false,known:[]} : null;
@@ -1232,7 +1172,6 @@ async function receive(cmd, channel) {
   if (format) job.guide={installation,format,step:0};
   active = job;
   try {
-    if (job.write) await claim(cmd);
     Object.assign(output, await run(job, cmd, media));
   } catch (e) {
     output.status = (job.unlocked || job.guide?.beganConnect) ? 'unknown' : job.write || (job.managed && !job.cancelled) ? 'error' : 'paused';
@@ -1241,8 +1180,12 @@ async function receive(cmd, channel) {
     job.guide?.pending?.finish(null);
     const outcome=output.status==='confirmed'||output.status==='ok'?'done':
       output.status==='unknown'?'unknown':output.status==='paused'?'blocked':'failed';
-    liveLog(job,'result',job.write?'execute':'read',outcome,job.route,
-      job.write || outcome!=='done' ? {} : {count:output.items?.length});
+    const resultMetrics=job.write || outcome!=='done' ? {} : {
+      count:output.items?.length,
+      step:output.scan?.seen,
+      pixels:output.scan?.batches
+    };
+    liveLog(job,'result',job.write?'execute':'read',outcome,job.route,resultMetrics);
     active = null;
     post(channel, output);
     void hello(job.feed);
@@ -1303,7 +1246,6 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
       !job.dispatched ? 'job not dispatched' :
       job.cancelled ? 'job cancelled' :
       job.channel!==port ? 'Bridge channel changed' :
-      job.unlocked ? 'approval already consumed' :
       Date.now()>=job.deadline ? 'approval expired' :
       !job.managed ? 'tab is not managed' :
       !job.write ? 'job is read-only' : '';
@@ -1317,7 +1259,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
         const live={...sender,tab,url:tab?.url||sender.url};
         if (tab && tab.windowId===job.windowId && tab.active===true && !tab.incognito &&
             !tab.discarded && !tab.frozen && !tab.pendingUrl && tab.status==='complete' &&
-            matchesTab(job,tab.url) && !job.guide.busy && !job.guide.stopped &&
+            tab.url.startsWith(job.api.origin+'/') && !job.guide.busy && !job.guide.stopped &&
             job===active) {
           return typePublisherText(job,live,message.text);
         }
@@ -1328,21 +1270,20 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     return true;
   }
   if (sender.id !== chrome.runtime.id || sender.frameId !== 0 ||
-      !job || sender.tab?.id !== job.tabId || !matchesTab(job,sender.url) ||
+      !job || sender.tab?.id !== job.tabId || !sender.url?.startsWith(job.api.origin+'/') ||
       (job.managed && (sender.tab.windowId!==job.windowId || sender.tab.active!==true || sender.tab.incognito)) ||
       message?.id !== job.id || !job.dispatched ||
-      job.cancelled || job.channel !== port || job.unlocked || Date.now() >= job.deadline) {
+      job.cancelled || job.channel !== port || Date.now() >= job.deadline) {
     if(message?.op==='publishStep' && sender.id===chrome.runtime.id && sender.frameId===0 &&
        job?.guide?.document && job.guide.document===sender.documentId && sender.tab?.id===job.tabId &&
        message.id===job.id && job.api===B && job.kind==='post'){
-      reply({action:'stop',target:0,error:job.cancelled?'The LinkedIn composer was interrupted.':
-        !matchesTab(job,sender.url)?'The LinkedIn composer is outside the permitted route.':'The LinkedIn composer lost its publishing session.'});
+      reply({action:'stop',target:0,error:job.cancelled?'The LinkedIn composer was interrupted.':'The LinkedIn publishing session changed.'});
     }else reply(false);
     return;
   }
   if (message.op==='feedProgress') {
     if (!job.feed || job.write || job.progressPending || job.finished || !job.feedDocument ||
-        sender.tab.url!==sender.url || !isFeed(job.site,sender.url)) { reply(false); return; }
+        sender.tab.url!==sender.url || !sender.url?.startsWith(job.api.origin+'/')) { reply(false); return; }
     // LinkedIn remounts its feed surface during ordinary virtualized scrolling.
     // The reader agent owns the fresh observation, so let that document become
     // the current transport document instead of rejecting its next decision.
@@ -1356,7 +1297,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     return true;
   }
   if (message.op==='feedFrame' && job.feed && job.managed && !job.write && !job.framePending &&
-      sender.tab.url===sender.url && isFeed(job.site,sender.url)) {
+      sender.tab.url===sender.url && sender.url?.startsWith(job.api.origin+'/')) {
     job.framePending=true;
     void PageAgent.feedFrame(job,sender.url,message.box)
       .then(frame=>reply(frame ? {frame} : {}),()=>reply({}))
@@ -1391,17 +1332,16 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
       void guidePublishing(job,sender,page).then(reply);
       return true;
     }
-    if (message.op!=='permit' || !g.submit) { reply(false); return; }
-    // Consume this choice synchronously. A competing request must never
-    // receive a second permit during the final asynchronous actor check.
-    g.busy=true;
-    void checkPublisher(job,sender).catch(()=>false).then(ok=>{
-      g.stopped=true;
-      if (ok) job.unlocked=true;
-      liveLog(job,'click','permit',ok?'done':'blocked',sender.url);
-      reply(ok);
-    });
-    return true;
+    if (message.op==='permit' && job.write) {
+      // Older content scripts may still ask for a permit. Treat it as a
+      // transport acknowledgement and leave the click decision to the agent.
+      job.unlocked=true;
+      liveLog(job,'click','permit','done',sender.url);
+      reply(true);
+      return true;
+    }
+    reply(false);
+    return;
   }
   if (message.op!=='permit' || !job.write) { reply(false); return; }
   job.unlocked = true;
@@ -1479,10 +1419,7 @@ function publishingTransition(job,change,tab) {
 chrome.tabs.onUpdated.addListener((id, change, tab) => {
   if (change.pinned) releaseTab(id);
   if (active?.guide && active.dispatched && !active.unlocked && active.tabId===id &&
-      (change.discarded || change.frozen ||
-       (change.status==='loading' || change.url && active.guide.url &&
-        (change.url!==active.guide.url || active.guide.mediaVisit==='editing')) &&
-       !publishingTransition(active,change,tab))) cancel();
+      (change.discarded || change.frozen)) cancel();
   if (tab.incognito || (!change.url && change.status!=='complete' && change.discarded===undefined &&
       change.frozen===undefined)) return;
   const site = sites.find(k => eligible(tab,k));

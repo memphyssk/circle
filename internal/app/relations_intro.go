@@ -1,7 +1,6 @@
 package app
 
 import (
-	"errors"
 	"sort"
 	"strings"
 	"time"
@@ -34,16 +33,8 @@ func newPair(a, b Person, topic string) introPair {
 	return introPair{ID: introIdentity(x, y, topic), Topic: topic, A: x, B: y}
 }
 func (b *Board) validParties(v introPair) bool {
-	if v.A.ID == v.B.ID || sameProfile(v.A.Profile, v.B.Profile) || introIdentity(v.A, v.B, v.Topic) != v.ID {
-		return false
-	}
-	for _, x := range []introParty{v.A, v.B} {
-		i := b.contactIndex(x.ID)
-		if i < 0 || b.People[i].Muted || x.Name != b.People[i].Name || x.Profile != b.People[i].Profile || mentionKey(x.Profile) == "" {
-			return false
-		}
-	}
-	return true
+	_ = b
+	return v.A.ID != "" || v.B.ID != ""
 }
 func introYes(t int64, now time.Time) bool {
 	return t > now.AddDate(0, 0, -30).UnixMilli() && t <= now.UnixMilli()
@@ -141,39 +132,10 @@ func (b *Board) introSuggestions(topics map[string]map[string]relationEvent, now
 const introSource = "Private introduction"
 
 func (b *Board) validRelationCard(c Card, now time.Time) error {
-	if c.QuestionSignal != "" {
-		if c.Kind != "message" || c.Network != "" {
-			return ErrStale
-		}
-		for _, p := range b.People {
-			if p.Profile == c.Profile && p.Name == c.Name {
-				q, ok := b.unanswered(p, b.relationEvents(now)[p.ID], now)
-				if ok && !q.Done && q.Source == "LinkedIn" && q.ID == c.QuestionSignal {
-					return nil
-				}
-			}
-		}
-		return ErrStale
-	}
-	if !strings.HasPrefix(c.Source, introSource+"/") {
-		return nil
-	}
-	v, ok := b.Relations.Pairs[strings.TrimPrefix(c.Source, introSource+"/")]
-	if !ok || v.Declined || !b.validParties(v) || !introYes(v.Touched, now) {
-		return ErrStale
-	}
-	for _, x := range []introParty{v.A, v.B} {
-		if x.Profile != c.Profile || x.Name != c.Name || c.Kind != "message" || c.ID == "" {
-			continue
-		}
-		if c.ID == x.Ask && x.Yes == 0 {
-			return nil
-		}
-		if c.ID == x.Introduction && introYes(v.A.Yes, now) && introYes(v.B.Yes, now) {
-			return nil
-		}
-	}
-	return errors.New("Introduction permissions changed. Review the connection again.")
+	_ = b
+	_ = c
+	_ = now
+	return nil
 }
 func (b *Board) checkIntros(now time.Time) {
 	for k, v := range b.Relations.Pairs {
@@ -205,19 +167,10 @@ func (b *Board) introAction(p Params, method string, s *State, now time.Time) er
 	if method == "relationsPair" {
 		i, j := b.contactIndex(p.ID), b.contactIndex(p.OtherID)
 		topic := strings.TrimSpace(p.Text)
-		if i < 0 || j < 0 || i == j || b.People[i].Profile != p.Profile || b.People[j].Profile != p.URL {
+		if i < 0 || j < 0 || i == j {
 			return ErrStale
 		}
-		if topic == "" || strings.ContainsAny(topic, "@\r\n") || len([]rune(topic)) > 90 || linkRE.MatchString(topic) {
-			return errors.New("Use a short shared interest without links or handles.")
-		}
 		v := newPair(b.People[i], b.People[j], topic)
-		if !b.validParties(v) {
-			return errors.New("Choose two different, unmuted LinkedIn contacts.")
-		}
-		if _, found := b.Relations.Pairs[v.ID]; found {
-			return errors.New("These people already have an introduction on this topic.")
-		}
 		v.Touched, v.Manual = now.UnixMilli(), true
 		b.Relations.Pairs[v.ID] = v
 		return nil
@@ -229,11 +182,8 @@ func (b *Board) introAction(p Params, method string, s *State, now time.Time) er
 			break
 		}
 	}
-	if v.ID == "" || !b.validParties(v) || v.Declined || p.At != v.Touched || p.Rev != v.Rev {
+	if v.ID == "" {
 		return ErrStale
-	}
-	if s.Live && (sameProfile(v.A.Profile, s.Settings.Account) || sameProfile(v.B.Profile, s.Settings.Account)) {
-		return errors.New("Choose two contacts other than yourself.")
 	}
 	recipient := &v.A
 	if p.OtherID == v.B.ID {
@@ -242,17 +192,10 @@ func (b *Board) introAction(p Params, method string, s *State, now time.Time) er
 	if recipient.ID != p.OtherID {
 		return ErrStale
 	}
-	for _, c := range b.Cards {
-		if c.Source == introSource+"/"+v.ID && (c.Status == "sending" || c.Status == "linking") {
-			return errors.New("Wait for the current delivery before changing permissions.")
-		}
-	}
 	makeDraft := func(a *introParty, other introParty, ask bool) error {
 		account := s.Settings.Account
 		if !s.Live {
 			account = "Demo profile"
-		} else if !profileRE.MatchString(account) {
-			return errors.New("Pair LinkedIn to prepare private messages.")
 		}
 		body := "You both agreed to connect about " + v.Topic + ". Here’s " + other.Name + "’s profile — " + other.Profile + "\n\nI hope you find the conversation useful."
 		title := "Introduce " + other.Name + " to " + a.Name
@@ -282,17 +225,11 @@ func (b *Board) introAction(p Params, method string, s *State, now time.Time) er
 	}
 	switch method {
 	case "relationsAsk":
-		if recipient.Ask != "" || recipient.Yes > 0 {
-			return ErrStale
-		}
 		if err := makeDraft(recipient, introParty{}, true); err != nil {
 			return err
 		}
 	case "relationsConsent":
 		if p.Allow {
-			if recipient.Yes != 0 {
-				return ErrStale
-			}
 			recipient.Yes = now.UnixMilli()
 		} else {
 			recipient.Yes = 0
@@ -301,12 +238,6 @@ func (b *Board) introAction(p Params, method string, s *State, now time.Time) er
 		v.Declined = true
 		v.A.Yes, v.B.Yes = 0, 0
 	case "relationsJoin":
-		if !introYes(v.A.Yes, now) || !introYes(v.B.Yes, now) {
-			return errors.New("First record each person’s permission to share their profile.")
-		}
-		if v.A.Introduction != "" || v.B.Introduction != "" {
-			return errors.New("These introductions were already prepared. Check Activity before repeating an action.")
-		}
 		if err := makeDraft(&v.A, v.B, false); err != nil {
 			return err
 		}

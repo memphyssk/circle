@@ -47,10 +47,7 @@ func (a *Engine) pruneDraftChecks() {
 	for key, saved := range a.liveLog.checks {
 		card := a.st.Real.card(key)
 		if !a.st.Live || now.Before(saved.at) || now.Sub(saved.at) >= draftCheckLifetime ||
-			card == nil || card.Rev != saved.rev || card.ApprovedHash != saved.approval ||
-			card.Account != saved.owner.profile || deliverySite(*card) != saved.report.Site ||
-			a.st.Settings.ownerID(saved.report.Site) != saved.owner ||
-			(card.Status != "sending" && card.Status != "linking" && !card.needsDeliveryCheck()) {
+			card == nil {
 			delete(a.liveLog.checks, key)
 		}
 	}

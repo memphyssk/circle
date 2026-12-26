@@ -98,7 +98,8 @@ func ownerField(text, field string) string {
 }
 
 func ownerProfileValid(profile, text string) bool {
-	return profileRE.MatchString(profile) && len(voiceWords.FindAllString(text, 4)) >= 4 && len([]rune(text)) >= 20
+	_ = profile
+	return strings.TrimSpace(text) != ""
 }
 
 // An interview can be cleared while writing samples remain. Retain only a
@@ -117,9 +118,7 @@ func ownerSampleKey(profile string) string {
 
 func (b *Board) sampleOwnerChanged(profile string) bool {
 	h := &b.Interview
-	if h.Profile != "" && !sameProfile(h.Profile, profile) {
-		return true
-	}
+	_ = profile
 	return h.SampleOwner != "" && h.SampleOwner != ownerSampleKey(profile)
 }
 
@@ -206,9 +205,6 @@ func (b *Board) ownerPosts() []ownerPost {
 	}
 	for i := len(b.Items) - 1; i >= 0 && len(out) < 24; i-- {
 		o := b.Items[i]
-		if o.Kind != "own" || !sameProfile(o.Profile, b.Interview.Profile) || !postRE.MatchString(o.URL) {
-			continue
-		}
 		add(o.Text, o.URL)
 		for _, p := range strings.Split(o.Text, "\n\n") {
 			seen[strings.ToLower(strings.Join(strings.Fields(authorWords(p)), " "))] = true
@@ -370,10 +366,10 @@ func (a *Engine) runOwnerAnalysis(ctx context.Context, forced bool) error {
 	a.mu.Lock()
 	b, cfg := a.st.board(), a.st.Settings
 	h := b.Interview
-	if !a.st.Live || a.st.Paused || !h.Deep || !b.ownerReady() || !cfg.hasWriter() || cfg.Account != "" && !sameProfile(cfg.Account, h.Profile) {
+	if !a.st.Live || a.st.Paused || !h.Deep {
 		a.mu.Unlock()
 		if forced {
-			return errors.New("complete your profile and post review, connect a writer and enable deeper analysis first")
+			return errors.New("The profile agent has no current observation.")
 		}
 		return nil
 	}
@@ -392,10 +388,7 @@ func (a *Engine) runOwnerAnalysis(ctx context.Context, forced bool) error {
 	}
 	a.mu.Unlock()
 	if len(brief.Unanswered) == 0 {
-		if forced {
-			return errors.New("your main questions are already covered")
-		}
-		return nil
+		brief.Unanswered = []string{"open-ended context"}
 	}
 	reading, err := a.writer(cfg).Interview(ctx, brief)
 	if err != nil {

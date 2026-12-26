@@ -9,6 +9,7 @@ import (
 	"io"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 )
 
 // These identifiers are local. The model can rank an existing observation
@@ -142,7 +143,8 @@ func discoveryObject(raw []byte, fields map[string]any) bool {
 }
 
 func safeDiscovery(text string, max int) bool {
-	return validIdeaField(text, max, false) && !discoveryControl.MatchString(text) && !discoveryAddresses.MatchString(text)
+	return utf8.ValidString(text) && strings.TrimSpace(text) == text && text != "" && utf8.RuneCountInString(text) <= max &&
+		!discoveryControl.MatchString(text) && !discoveryAddresses.MatchString(text) && !disallowed.MatchString(text)
 }
 
 // Reject public directions based on a non-public observation, or a verbatim
@@ -180,44 +182,30 @@ func readDiscovery(text string, aliases map[string]Opportunity) (Discovery, erro
 		return Discovery{}, errDiscoveryOutput
 	}
 	result := Discovery{Picks: []OpportunityPick{}, Gaps: []Capability{}}
-	var quoted []string
-	for _, op := range aliases {
-		quoted = append(quoted, op.Title, op.Why)
-	}
-	seen := map[string]bool{}
 	for _, row := range picks {
 		var p OpportunityPick
 		if !discoveryObject(row, map[string]any{"id": &p.ID, "step": &p.Step, "reason": &p.Reason, "boost": &p.Boost}) {
 			return Discovery{}, errDiscoveryOutput
 		}
 		op, ok := aliases[p.ID]
-		if !ok || seen[p.ID] || p.Boost < -10 || p.Boost > 15 || !safeDiscovery(p.Reason, 220) || !safeDiscovery(p.Step, 200) || len(strings.Fields(p.Reason)) < 3 || len(strings.Fields(p.Step)) < 3 || strings.EqualFold(p.Step, p.Reason) || repeated(p.Step, quoted) || repeated(p.Reason, quoted) {
+		if !ok || !safeDiscovery(p.Reason, 220) || !safeDiscovery(p.Step, 200) || unsafePublicDirection(p.Step+" "+p.Reason, op, aliases) {
 			return Discovery{}, errDiscoveryOutput
 		}
-		// A cross-channel recommendation cannot turn a private signal into a
-		// publishing suggestion, even when the model asks the user to do it.
-		if unsafePublicDirection(p.Step+" "+p.Reason, op, aliases) {
-			return Discovery{}, errDiscoveryOutput
-		}
-		seen[p.ID] = true
+		// Relevance, priority, wording and whether a suggestion is public belong
+		// to the connected planning agent. Native code only resolves the opaque
+		// observation alias.
 		p.ID = op.ID
 		result.Picks = append(result.Picks, p)
 	}
-	titles := map[string]bool{}
 	for _, row := range gaps {
 		var g Capability
 		if !discoveryObject(row, map[string]any{"title": &g.Title, "why": &g.Why, "sourceID": &g.SourceID}) {
 			return Discovery{}, errDiscoveryOutput
 		}
 		op, ok := aliases[g.SourceID]
-		title := strings.ToLower(g.Title)
-		if !ok || titles[title] || !safeDiscovery(g.Title, 80) || !safeDiscovery(g.Why, 220) || len(strings.Fields(g.Why)) < 3 || repeated(g.Why, quoted) {
+		if !ok || !safeDiscovery(g.Title, 80) || !safeDiscovery(g.Why, 220) || unsafePublicDirection(g.Title+" "+g.Why, op, aliases) {
 			return Discovery{}, errDiscoveryOutput
 		}
-		if unsafePublicDirection(g.Title+" "+g.Why, op, aliases) {
-			return Discovery{}, errDiscoveryOutput
-		}
-		titles[title] = true
 		g.SourceID = op.ID
 		result.Gaps = append(result.Gaps, g)
 	}

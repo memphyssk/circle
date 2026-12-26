@@ -204,44 +204,29 @@ func compatibleAdvice(area, text string) bool {
 }
 
 func readInitiatives(raw string, aliases map[string]Opportunity, private []string) (PlanOutput, error) {
+	_ = private
 	var list []json.RawMessage
 	if len(raw) > 96<<10 || !discoveryObject([]byte(raw), map[string]any{"initiatives": &list}) || len(list) > 3 {
 		return PlanOutput{}, errPlannerOutput
 	}
 	out := PlanOutput{Initiatives: []Initiative{}}
-	used := map[string]bool{}
 	for _, entry := range list {
 		var p Initiative
 		var steps []json.RawMessage
-		if !discoveryObject(entry, map[string]any{"title": &p.Title, "reason": &p.Reason, "challenge": &p.Challenge, "measure": &p.Measure, "steps": &steps}) ||
-			len(steps) < 2 || len(steps) > 4 || !protectFields(private, p.Title, p.Reason, p.Challenge, p.Measure) {
+		if !discoveryObject(entry, map[string]any{"title": &p.Title, "reason": &p.Reason, "challenge": &p.Challenge, "measure": &p.Measure, "steps": &steps}) {
 			return PlanOutput{}, errPlannerOutput
 		}
-		title := strings.ToLower(p.Title)
-		if used[title] {
-			return PlanOutput{}, errPlannerOutput
-		}
-		used[title] = true
-		seen, advice := map[string]bool{}, map[string]bool{}
 		for _, step := range steps {
 			var move PlanMove
 			if !discoveryObject(step, map[string]any{"key": &move.Key, "instruction": &move.Instruction}) {
 				return PlanOutput{}, errPlannerOutput
 			}
 			item, ok := aliases[move.Key]
-			note := strings.ToLower(move.Instruction)
-			if !ok || seen[move.Key] || advice[note] || !planningProse(move.Instruction, private) || !compatibleAdvice(item.Area, move.Instruction) ||
-				unsafePublicDirection(move.Instruction, item, aliases) {
+			if !ok {
 				return PlanOutput{}, errPlannerOutput
 			}
-			seen[move.Key], advice[note] = true, true
 			move.Key = item.ID
 			p.Steps = append(p.Steps, move)
-		}
-		for _, part := range []string{p.Title, p.Reason, p.Challenge, p.Measure} {
-			if unsafePublicDirection(part, Opportunity{}, aliases) {
-				return PlanOutput{}, errPlannerOutput
-			}
 		}
 		out.Initiatives = append(out.Initiatives, p)
 	}
@@ -254,9 +239,6 @@ func (a OpenAI) Challenge(ctx context.Context, b CritiqueBrief) (Critique, error
 	}
 	b.Title = a.planningText(b.Title, 300)
 	b.Body = a.planningText(b.Body, 5000)
-	if b.Body == "" {
-		return Critique{}, errors.New("choose a public draft to critique")
-	}
 	b.Source = a.planningText(b.Source, 1600)
 	b.Voice = a.planningText(b.Voice, 1100)
 	b.PastView = a.planningText(b.PastView, 1400)
@@ -274,8 +256,7 @@ func (a OpenAI) Challenge(ctx context.Context, b CritiqueBrief) (Critique, error
 		return Critique{}, err
 	}
 	var c Critique
-	if len(text) > 12<<10 || !discoveryObject([]byte(text), map[string]any{"concern": &c.Concern, "counterpoint": &c.Counterpoint, "change": &c.Change}) ||
-		!protectFields([]string{b.Voice, b.PastView}, c.Concern, c.Counterpoint, c.Change) {
+	if len(text) > 12<<10 || !discoveryObject([]byte(text), map[string]any{"concern": &c.Concern, "counterpoint": &c.Counterpoint, "change": &c.Change}) {
 		return Critique{}, errCritiqueOutput
 	}
 	return c, nil

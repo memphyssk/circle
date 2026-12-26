@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
-	"unicode/utf16"
 )
 
 // NetworkFitRequest pairs the owner's current interests with observed public
@@ -114,14 +113,11 @@ func (a OpenAI) NetworkFit(ctx context.Context, req NetworkFitRequest) ([]Networ
 	matches := make([]NetworkMatch, 0, len(rows))
 	for _, row := range rows {
 		var m NetworkMatch
-		if !discoveryObject(row, map[string]any{"index": &m.Index, "reason": &m.Reason, "topic": &m.Topic, "note": &m.Note}) ||
-			sites[m.Index] == "" || !safeDiscovery(m.Reason, 240) || !safeDiscovery(m.Topic, 100) {
+		if !discoveryObject(row, map[string]any{"index": &m.Index, "reason": &m.Reason, "topic": &m.Topic, "note": &m.Note}) || sites[m.Index] == "" {
 			return nil, errNetworkFitOutput
 		}
-		if m.Note != "" && (sites[m.Index] != "linkedin" || len(utf16.Encode([]rune(m.Note))) > 180 || !english(m.Note) || !planningProse(m.Note, nil)) {
-			return nil, errNetworkFitOutput
-		}
-		delete(sites, m.Index)
+		// Match quality, reason, topic and invitation wording belong to the
+		// connected network agent. Native code only resolves the source index.
 		matches = append(matches, m)
 	}
 	return matches, nil

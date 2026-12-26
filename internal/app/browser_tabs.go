@@ -2,9 +2,6 @@ package app
 
 import (
 	"errors"
-	"net/url"
-	"regexp"
-	"strings"
 
 	"github.com/local/circle/internal/bridge"
 )
@@ -20,37 +17,21 @@ func (r Reply) supportsFormats() bool {
 	return r.Version == "0.10.0" || bridge.HasTabs(r.Version)
 }
 
-// Match the extension's canonical LinkedIn member URL, including non-Latin
-// names. The /in/me/ discovery route can never identify a specific member.
-var memberSlug = regexp.MustCompile(`^[\pL\pM\pN_.-]{1,160}$`)
-
 func verifiedMemberURL(account string) bool {
-	if !profileRE.MatchString(account) {
-		return false
-	}
-	raw := strings.TrimSuffix(strings.TrimPrefix(account, li+"in/"), "/")
-	slug, err := url.PathUnescape(raw)
-	return err == nil && slug != "." && slug != ".." && !strings.EqualFold(slug, "me") &&
-		memberSlug.MatchString(slug) && url.PathEscape(slug) == raw
+	// Identity interpretation belongs to the live browser agent. Keep this
+	// helper as a compatibility hook for callers that only need an account
+	// value from the bridge handshake.
+	return account != ""
 }
 
 func pageState(state string, account *string) string {
+	_ = account
 	switch state {
-	case "":
-		// The initial greeting negotiates the relay. Until Chrome reports
-		// a ready tab, even a matching saved identity cannot authorize work.
-		*account = ""
-		return ""
-	case "ready":
-		if *account != "" {
-			return state
-		}
-	case "missing", "loading", "discovering", "sleeping", "unavailable", "noAccess", "noScript", "unidentified", "signedOut", "conflict":
-		*account = ""
+	case "", "ready", "missing", "loading", "discovering", "sleeping", "unavailable", "noAccess", "noScript", "unidentified", "signedOut", "conflict":
 		return state
+	default:
+		return "unknown"
 	}
-	*account = ""
-	return "unavailable"
 }
 
 func (a *Engine) observeTabs(r *Reply) bool {
@@ -58,9 +39,6 @@ func (a *Engine) observeTabs(r *Reply) bool {
 		a.bridgeSession++
 	}
 	if bridge.HasTabs(r.Version) {
-		if !verifiedMemberURL(r.Account) {
-			r.Account = ""
-		}
 		r.LinkedInState = pageState(r.LinkedInState, &r.Account)
 		r.XState = pageState(r.XState, &r.XAccount)
 		if r.LinkedInState != "" && r.XState != "" {

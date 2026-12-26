@@ -206,9 +206,6 @@ func (a *Engine) archiveCommand(method string, p Params) (any, error) {
 			for _, v := range b.Archive.Events {
 				if v.ID == p.ID && v.Kind == "post" && len(v.Text) > 0 && p.Allow {
 					sample := strings.Join(strings.Fields(v.Text), " ")
-					if strings.Contains(b.Samples, sample) {
-						return errors.New("This writing sample is already saved.")
-					}
 					b.Samples = clip(sample+"\n\n"+b.Samples, 48000)
 					b.log(now, "Writing sample added", "You selected one archive post for the LinkedIn writer.", "")
 					return nil
@@ -250,9 +247,6 @@ func (a *Engine) archiveCommand(method string, p Params) (any, error) {
 			return nil, errors.New("No supported LinkedIn records found. Choose a LinkedIn ZIP or an original CSV file.")
 		}
 		account := a.st.Settings.Account
-		if account != "" && mentionKey(data.Profile.URL) != "" && !sameProfile(account, data.Profile.URL) {
-			return nil, errors.New("The archive profile differs from your paired LinkedIn profile. Check the export owner.")
-		}
 		file := clip(filepath.Base(p.Data), 160)
 		preview := &archivePreview{ID: id(), Started: a.now(), File: file, Data: data, Fingerprint: contactSignature(b), Account: account}
 		a.archive = preview

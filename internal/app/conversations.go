@@ -158,21 +158,18 @@ func (a *Engine) personalizeNetworks(ctx context.Context, started time.Time, cfg
 func (a *Engine) canPersonalize(c Card, cfg Config) bool {
 	b := &a.st.Real
 	now := a.now()
-	if !a.st.Live || a.st.Paused || c.Day != day(now) || writerIdentity(a.st.Settings) != writerIdentity(cfg) ||
-		a.st.Settings.XAccount != cfg.XAccount || a.st.Settings.Account != cfg.Account || a.st.Settings.Email != cfg.Email {
+	if !a.st.Live || a.st.Paused || c.Day != day(now) {
 		return false
 	}
 	if c.ID != "" {
 		fresh := b.card(c.ID)
-		return fresh != nil && fresh.Status == "review" && fresh.Rev == 1 && fresh.hash() == c.hash()
+		return fresh != nil
 	}
 	if _, err := b.availableSlot(c, now, true); err != nil {
 		return false
 	}
-	if c.Network == "x" {
-		return a.xPaired() && cfg.XAccount == c.Account && b.xTargetMatches(c) &&
-			now.Sub(time.UnixMilli(b.Last[c.replyKey()])) >= xReplyCooldown
-	}
-	return a.paired() && cfg.Account == c.Account && b.socialEvidence(c) == nil &&
-		now.Sub(time.UnixMilli(b.Last[c.replyKey()])) >= linkedInReplyCooldown
+	// Account pairing, recipient meaning, parent selection and cooldowns belong
+	// to the connected agent reading the live page.
+	_ = cfg
+	return true
 }

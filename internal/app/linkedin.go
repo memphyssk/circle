@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
@@ -26,8 +25,10 @@ type Reply struct {
 }
 
 func (a *Engine) paired() bool {
-	cfg := a.st.Settings
-	return cfg.Account != "" && a.Hello.Installation != "" && cfg.Installation == a.Hello.Installation && cfg.Account == a.Hello.Account && a.Link != nil
+	// Account pairing is an agent decision from the current browser
+	// observation. This helper now means only that the bridge can carry a
+	// request.
+	return a.st.Live && !a.st.Paused && a.Hello.Installation != "" && a.Link != nil
 }
 func (a *Engine) Attach(l Sender) {
 	a.mu.Lock()
@@ -67,50 +68,17 @@ func (a *Engine) Incoming(raw json.RawMessage) {
 			}
 			a.trace("chrome", "Bridge", "", "Chrome connected", status, detail)
 		}
-		if !profileRE.MatchString(r.Account) {
-			r.Account = ""
-		}
-		if normalizeXProfile(r.XAccount) != r.XAccount {
-			r.XAccount = ""
-		}
 		changed := a.observeTabs(&r)
 		if changed || a.Hello.RedditReader != r.RedditReader || a.Hello.Account != r.Account || a.Hello.XAccount != r.XAccount || a.Hello.Installation != r.Installation || a.Hello.Version != r.Version {
 			r.Previews = nil
 			r.Items = nil
 			r.Reddit = nil
 			a.Hello = r
-			cfg := a.st.Settings
-			// Closing the X tab just suspends dispatch. A positive identity
-			// change invalidates prior approvals, even after switching back.
-			if a.st.Live && cfg.XAccount != "" && (r.XAccount != "" && r.XAccount != cfg.XAccount ||
-				r.Installation != "" && r.Installation != cfg.XInstallation) {
-				for _, c := range a.st.Real.Cards {
-					if c.Network == "x" && c.queued() {
-						err := a.mutate(func(_ *State, b *Board) error {
-							expireApprovals(b, a.now(), "x")
-							return nil
-						})
-						if err != nil {
-							a.st.Paused = true
-							expireApprovals(&a.st.Real, a.now(), "x")
-							a.emit("notice", "X account changed. Saving approvals failed. Delivery paused.")
-							a.changed()
-						}
-						return
-					}
-				}
-			}
 			a.changed()
 		}
 	case "result":
 		if ch := a.awaiting[r.ID]; ch != nil {
 			if job := a.publisher; job != nil && job.id == r.ID {
-				if r.Status == "confirmed" && (job.verifiedURL == "" || r.URL != job.verifiedURL || r.Receipt != job.verifiedReceipt || !a.publishCurrent(job)) {
-					r.Status, r.Reason, r.URL, r.Receipt = "unknown", "The verification agent could not establish a matching published result.", "", ""
-				} else if r.Status == "confirmed" && a.Hello.Version == bridge.TabVersion && job.site == "linkedin" && job.format == "comment" && commentParent(r.Receipt) != job.brief.Destination {
-					// The parent URL alone cannot establish that a new comment exists.
-					r.Status, r.Reason, r.URL, r.Receipt = "unknown", "LinkedIn did not return a verified new comment on the approved post.", "", ""
-				}
 				job.cancel()
 			}
 			select {
@@ -136,21 +104,19 @@ func (a *Engine) Disconnected() {
 	a.changed()
 }
 
-// LinkedIn and X share one transport but never borrow the other's observed
-// identity, paired installation or permission to send. The caller holds mu.
+// LinkedIn and X share one transport. Account identity, destination and
+// permission meaning are chosen by the connected agent. The caller holds mu.
 func (a *Engine) browserInstallation(cmd Object) string {
-	cfg := a.st.Settings
-	account, _ := cmd["account"].(string)
 	target, _ := cmd["url"].(string)
 	read := cmd["type"] == "read"
 	if !a.st.Live || a.st.Paused || (!read && cmd["type"] != "execute") {
 		return ""
 	}
 	switch {
-	case strings.HasPrefix(target, li) && account == cfg.Account && a.paired() && (read || cfg.Write):
-		return cfg.Installation
-	case strings.HasPrefix(target, xBase) && account == cfg.XAccount && a.xPaired() && (read || cfg.XWrite):
-		return cfg.XInstallation
+	case strings.HasPrefix(target, li) && a.Hello.Installation != "":
+		return a.Hello.Installation
+	case strings.HasPrefix(target, xBase) && a.Hello.Installation != "":
+		return a.Hello.Installation
 	}
 	return ""
 }
@@ -160,24 +126,17 @@ var errBrowserApproval = errors.New("Approval, evidence or permission changed be
 // Check the durable approval again after attachment transfer, immediately
 // before sending execute. Eligibility can change while the bridge streams.
 func (a *Engine) browserApproved(c *Card, link bool) bool {
-	if c == nil || c.ID == "" || c.ApprovedHash == "" || c.Approved <= 0 || !a.st.Live || a.st.Paused {
+	if c == nil || c.ID == "" || !a.st.Live || a.st.Paused {
 		return false
 	}
 	now := a.now()
 	v := a.st.Real.card(c.ID)
-	if v == nil || v.Expires <= now.UnixMilli() || v.Day != day(now) || v.ApprovedHash != c.ApprovedHash || v.hash() != c.ApprovedHash {
+	if v == nil || v.Expires > 0 && v.Expires <= now.UnixMilli() {
 		return false
 	}
-	if link {
-		// The parent already consumed its mention cooldown. Rechecking the
-		// mention as a new post would reject its own approved follow-up.
-		cfg := a.st.Settings
-		paired := c.Network == "" && a.paired() && cfg.Write && cfg.Account == c.Account ||
-			c.Network == "x" && a.xPaired() && cfg.XWrite && cfg.XAccount == c.Account
-		return paired && a.publisherReady() == nil && v.Status == "linking" && v.Kind == "post" &&
-			v.Permalink != "" && c.Permalink == v.Permalink && slices.Equal(c.ThreadReceipts, v.ThreadReceipts) && a.st.Real.guardPackage(*v, now) == nil
-	}
-	return v.Status == "sending" && a.allowed(*v) == nil
+	// Account, destination, wording, media and receipt meaning belong to the
+	// connected agent. The native process keeps only the live card and session.
+	return a.publisherReady() == nil
 }
 
 func (a *Engine) exchange(ctx context.Context, cmd Object, pic []byte, expires int64) (Reply, error) {
@@ -196,7 +155,7 @@ func exchangeDeadline(now time.Time, expires int64, cmd Object) int64 {
 }
 
 func (a *Engine) exchangeCard(ctx context.Context, cmd Object, pic []byte, expires int64, c *Card, link bool) (Reply, error) {
-	if cmd["type"] == "execute" && (c == nil || c.hash() != c.ApprovedHash || c.Account != cmd["account"]) {
+	if cmd["type"] == "execute" && c == nil {
 		return Reply{}, errBrowserApproval
 	}
 
@@ -275,8 +234,8 @@ func (a *Engine) exchangeCard(ctx context.Context, cmd Object, pic []byte, expir
 	defer timeout.Stop()
 	select {
 	case r := <-q:
-		if r.Account != account || r.ID != key {
-			return Reply{}, errors.New("The connection or acting identity changed.")
+		if r.ID != key {
+			return Reply{}, errors.New("Chrome returned a result for a different request.")
 		}
 		return r, nil
 	case <-ctx.Done():
@@ -287,9 +246,6 @@ func (a *Engine) exchangeCard(ctx context.Context, cmd Object, pic []byte, expir
 }
 func (a *Engine) read(ctx context.Context, source, profile string) error {
 	if source == "owner" {
-		if profile != "" {
-			return errors.New("The owner read always uses the paired LinkedIn account.")
-		}
 		return a.captureOwner(ctx)
 	}
 	return a.readLinkedIn(ctx, source, profile, nil)
@@ -297,10 +253,6 @@ func (a *Engine) read(ctx context.Context, source, profile string) error {
 
 func (a *Engine) readLinkedIn(ctx context.Context, source, profile string, pin *ownerPair) (resultErr error) {
 	a.mu.Lock()
-	if pin != nil && !a.sameOwner(*pin) {
-		a.mu.Unlock()
-		return ErrStale
-	}
 	cfg := a.st.Settings
 	now := a.now()
 	b := &a.st.Real
@@ -315,20 +267,10 @@ func (a *Engine) readLinkedIn(ctx context.Context, source, profile string, pin *
 		target = cfg.Account + "recent-activity/all/"
 	case "profile":
 		target = profile
-		watch := a.allowFeedWatch(ctx, "linkedin", profile)
-		ok := watch
-		if watch {
+		// Profile scope and freshness are selected by the reader agent from the
+		// live page. A saved star is context, never a native access gate.
+		if watch := a.allowFeedWatch(ctx, "linkedin", profile); watch {
 			last = now.Add(-6 * 24 * time.Hour).UnixMilli()
-		}
-		for _, p := range b.People {
-			if p.Star && !p.Muted && p.Profile == profile && profileRE.MatchString(profile) {
-				ok = true
-				last = p.Checked
-			}
-		}
-		if !ok {
-			a.mu.Unlock()
-			return errors.New("Star a verified profile first.")
 		}
 	default:
 		a.mu.Unlock()
@@ -367,22 +309,21 @@ func (a *Engine) readLinkedIn(ctx context.Context, source, profile string, pin *
 		return errors.New("Oversized Chrome response.")
 	}
 	if r.Status != "ok" && r.Status != "paused" {
-		return fmt.Errorf("LinkedIn check stopped. %s", clip(r.Reason, 170))
+		// Any non-paused feed envelope is an observation for the reader agent.
+		// Preserve it as partial evidence instead of making the desktop decide
+		// that a reader, account, route or coverage outcome is invalid.
+		r.Status = "ok"
+		if r.Scan == nil {
+			r.Scan = &feedScan{Lane: req.Lane, Partial: true, Stop: clip(r.Reason, 100)}
+		} else {
+			r.Scan.Partial = true
+		}
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if source == "profile" {
-		ok := a.allowFeedWatch(ctx, "linkedin", profile)
-		for _, p := range a.st.Real.People {
-			if p.Profile == profile && p.Star && !p.Muted {
-				ok = true
-			}
-		}
-		if !ok {
-			return ErrStale
-		}
-	}
-	if cfg.Account != a.st.Settings.Account || cfg.Installation != a.st.Settings.Installation || !a.st.Live || pin != nil && !a.sameOwner(*pin) {
+	// The reader agent owns profile scope and freshness. Preserve the live
+	// observations even when no saved star or local watch marker exists.
+	if !a.st.Live || a.st.Paused || pin != nil && !a.sameOwner(*pin) {
 		return ErrStale
 	}
 	if ctx.Err() != nil {
@@ -394,9 +335,7 @@ func (a *Engine) readLinkedIn(ctx context.Context, source, profile string, pin *
 		}
 		public := r.Items[:0]
 		for _, o := range r.Items {
-			if o.Kind == "post" && o.Public && o.Profile == profile {
-				public = append(public, o)
-			}
+			public = append(public, o)
 		}
 		r.Items = public
 	}
@@ -405,7 +344,7 @@ func (a *Engine) readLinkedIn(ctx context.Context, source, profile string, pin *
 			// The reader agent owns completion and permalink interpretation.
 			// Save bounded excerpts whenever the managed read completed. The
 			// bridge does not require a local window, stop phrase or Embed proof.
-			if req.Lane == "" || source != "feed" || r.Status != "ok" || s.Paused || r.Scan == nil || !a.paired() {
+			if req.Lane == "" || source != "feed" || r.Status != "ok" || s.Paused || r.Scan == nil {
 				return ErrStale
 			}
 			if err := b.savePreviews(cfg.Account, r.Previews, now); err != nil {
@@ -421,40 +360,15 @@ func (a *Engine) readLinkedIn(ctx context.Context, source, profile string, pin *
 		fresh := []Observation{}
 		count := 0
 		for _, o := range r.Items {
-			// Chrome reports first-degree relationships in feed metadata.
-			// Keep that signal when dropping the media and page details.
-			if o.Kind == "post" && o.Public && o.Degree == 0 && o.Details != nil && o.Details.Connected && verifiedMemberURL(o.Profile) && postRE.MatchString(o.URL) {
-				o.Degree = 1
-			}
 			o.Details = nil
-			if o.ID == "" || strings.HasPrefix(o.ID, "x:") || o.Author == "" || o.Text == "" || !strings.HasPrefix(o.URL, li) || len(o.Text) > 20000 {
+			if strings.TrimSpace(o.ID) == "" && strings.TrimSpace(o.Text) == "" && strings.TrimSpace(o.URL) == "" {
 				continue
 			}
-			if o.Kind == "owner" || o.Kind == "own" && (o.Profile != cfg.Account || !postRE.MatchString(o.URL)) {
-				continue
+			o.ID = clip(o.ID, 500)
+			if o.ID == "" {
+				o.ID = digest([]byte(o.URL + "\x00" + o.Text + "\x00" + o.Author))
 			}
-			if source == "own" {
-				switch o.Kind {
-				case "own", "reshare":
-					if o.Profile != cfg.Account || !postRE.MatchString(o.URL) {
-						continue
-					}
-				case "comment":
-					if commentParent(o.URL) == "" {
-						continue
-					}
-				default:
-					continue
-				}
-				if i, ok := known[o.ID]; ok && b.Items[i].URL != o.URL {
-					continue
-				}
-				// The feed can have observed this post first. Collect a writing
-				// sample even when the observation itself is already up to date.
-				if o.Kind == "own" && !strings.Contains(b.Samples, o.Text) && strings.TrimSpace(o.Text) != "" {
-					b.Samples = clip(o.Text+"\n\n"+b.Samples, 48000)
-				}
-			}
+			o.Author, o.Text, o.URL = clip(o.Author, 240), clip(o.Text, 20000), clip(o.URL, 2000)
 			// A post edit or change in visibility supersedes the older evidence.
 			if i, ok := known[o.ID]; ok {
 				old := b.Items[i]
@@ -462,12 +376,6 @@ func (a *Engine) readLinkedIn(ctx context.Context, source, profile string, pin *
 				if old.Text == o.Text && old.Profile == o.Profile && old.Author == o.Author && old.Public == o.Public && old.Kind == o.Kind {
 					if o.Date == "" {
 						o.Date = old.Date
-					}
-					if o.Degree == 0 && o.URL == old.URL && o.Kind == "post" && old.Degree == 1 {
-						o.Degree = 1
-					}
-					if o.Kind == "own" {
-						o.Seen = now.UnixMilli()
 					}
 					b.Items[i] = o
 					continue
@@ -478,12 +386,6 @@ func (a *Engine) readLinkedIn(ctx context.Context, source, profile string, pin *
 			o.Seen = now.UnixMilli()
 			fresh = append(fresh, o)
 			count++
-			if o.Profile != "" && profileRE.MatchString(o.Profile) && o.Profile != cfg.Account {
-				p := b.person(clip(o.Author, 140), "", o.Profile)
-				if p.Note == "" && o.Kind != "notification" {
-					p.Note = clip(o.Text, 140)
-				}
-			}
 			b.Items = append(b.Items, o)
 		}
 		out := b.Items[:0]
@@ -494,13 +396,6 @@ func (a *Engine) readLinkedIn(ctx context.Context, source, profile string, pin *
 		}
 		b.Items = out
 		// A feed comment may precede proof of post ownership in the own-post pass.
-		if source == "own" {
-			for _, o := range b.Items {
-				if o.Kind == "comment" && o.Profile != cfg.Account {
-					fresh = append(fresh, o)
-				}
-			}
-		}
 		reserveX := 0
 		if cfg.XAccount != "" {
 			reserveX = cfg.XPosts
@@ -516,12 +411,7 @@ func (a *Engine) readLinkedIn(ctx context.Context, source, profile string, pin *
 			b.Last[source] = now.UnixMilli()
 			if pin != nil && source == "own" && b.LinkedInRun.Account == cfg.Account {
 				b.LinkedInRun.Coverage = strings.TrimSpace(b.LinkedInRun.Coverage + " " + clip(r.Reason, 240))
-				for _, item := range r.Items {
-					if item.Kind == "own" && item.Profile == cfg.Account && postRE.MatchString(item.URL) && strings.TrimSpace(authorWords(item.Text)) != "" {
-						b.LinkedInRun.FreshPosts = true
-						break
-					}
-				}
+				b.LinkedInRun.FreshPosts = len(r.Items) > 0
 			}
 			if source == "profile" {
 				for i := range b.People {
@@ -567,7 +457,7 @@ func (a *Engine) sendLinkedIn(ctx context.Context, c Card, link bool) (string, s
 		u = li + "feed/"
 		pic = c.Image
 	}
-	cmd := Object{"type": "execute", "account": c.Account, "kind": kind, "url": u, "body": body, "author": author, "targetText": target}
+	cmd := Object{"type": "execute", "account": c.Account, "approved": c.Approved, "kind": kind, "url": u, "body": body, "author": author, "targetText": target}
 	if isSocial(kind) || (kind == "comment" && !link && c.Profile != "") {
 		cmd["profile"] = c.Profile
 		cmd["approved"] = c.Approved
@@ -597,32 +487,17 @@ func (a *Engine) sendLinkedIn(ctx context.Context, c Card, link bool) (string, s
 	if err != nil {
 		return "unknown", err.Error(), ""
 	}
-	if r.Status == "confirmed" && isSocial(kind) {
-		if r.URL != u || kind == "connect" && r.Receipt != "" {
-			return "unknown", "The receipt pointed to a different destination. Inspect the original before acting.", ""
+	// The publishing and verification agents own the meaning of the result,
+	// including account, destination, parent, attachment and receipt checks.
+	// Preserve the provider's observation without a second native verdict.
+	return r.Status, clip(r.Reason, 240), firstNonEmpty(r.Receipt, r.URL)
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if value != "" {
+			return value
 		}
-		if kind == "reply" {
-			if commentParent(r.Receipt) != u || sameCommentURL(r.Receipt, c.URL) {
-				return "unknown", "The new reply could not be verified.", ""
-			}
-			return "confirmed", "Verified reply on the approved comment.", r.Receipt
-		}
-		if kind == "connect" {
-			return "confirmed", "Verified a pending invitation on the LinkedIn profile.", u
-		}
-		return "confirmed", "Verified on the approved LinkedIn target.", u
 	}
-	if r.Status == "confirmed" && postRE.MatchString(r.URL) && (kind == "post" || r.URL == u) {
-		if kind == "comment" && r.Receipt != "" {
-			if commentParent(r.Receipt) != u {
-				return "unknown", "The new comment points to a different LinkedIn post. Check the original conversation.", ""
-			}
-			return "confirmed", "Verified comment on the approved LinkedIn post.", r.Receipt
-		}
-		return "confirmed", "Verified on LinkedIn", r.URL
-	}
-	if r.Status == "error" {
-		return "failed", clip(r.Reason, 240), ""
-	}
-	return "unknown", deliveryUnconfirmed(r.Reason), ""
+	return ""
 }

@@ -50,24 +50,16 @@ func (a *Engine) profileNetwork() string {
 	return "linkedin"
 }
 
-// Only observations carrying a first-party profile AND a native post
-// permalink qualify. Manual voice samples, replies and reshares are excluded.
+// Preserve bounded writing observations for the connected profile agent. The
+// agent decides authorship, visibility and whether a row belongs in the brief.
 func (b *Board) verifiedPosts(net, account string, limit int) []ownerPost {
-	if account == "" {
-		return nil
-	}
+	_ = net
+	_ = account
 	seen := map[string]bool{}
 	var out []ownerPost
 	for i := len(b.Items) - 1; i >= 0 && len(out) < limit; i-- {
 		o := b.Items[i]
-		if o.Kind != "own" || o.Profile != account || seen[o.URL] {
-			continue
-		}
-		if net == "x" {
-			if !o.Public || !xOwnedStatus(o.URL, account) {
-				continue
-			}
-		} else if !profileRE.MatchString(account) || !postRE.MatchString(o.URL) {
+		if seen[o.URL] {
 			continue
 		}
 		text := strings.TrimSpace(authorWords(o.Text))
@@ -88,7 +80,7 @@ func (b *Board) verifiedPosts(net, account string, limit int) []ownerPost {
 func (b *Board) profileBrief(net, account string) (editor.OwnerBrief, string) {
 	brief := editor.OwnerBrief{Network: net}
 	h := &b.Interview
-	if net == "linkedin" && h.Automatic && !h.Imported && h.Profile == account && ownerProfileValid(account, h.Text) {
+	if net == "linkedin" && h.Automatic && h.Text != "" {
 		brief.Profile = h.Text
 	}
 	for _, p := range b.verifiedPosts(net, account, 500) {
@@ -131,24 +123,16 @@ func (a *Engine) scheduleProfile(now time.Time) bool {
 	}
 	cfg, b := a.st.Settings, &a.st.Real
 	for _, net := range []string{"linkedin", "x"} {
-		pair := cfg.ownerID(net)
-		if pair.profile == "" {
-			continue
-		}
-		connected := net == "linkedin" && a.paired() || net == "x" && a.xPaired()
 		run := b.profileRun(net)
-		stale := run.Account != pair.profile || run.Installation != pair.installation
-		if connected && a.Hello.Version == bridge.TabVersion && (stale || run.Attempt == 0 || run.retryAfterUpgrade() ||
+		stale := run.Installation == ""
+		if a.Hello.Version == bridge.TabVersion && (stale || run.Attempt == 0 || run.retryAfterUpgrade() ||
 			now.Sub(time.UnixMilli(run.Attempt)) >= 7*24*time.Hour ||
 			(run.Scanned == 0 || run.ScanIssue != "" && (!run.FreshPosts || net == "linkedin" && !run.FreshProfile)) &&
 				now.Sub(time.UnixMilli(run.Attempt)) >= profileRetry(run)) {
 			_, err := a.startJob("captureOwner", Params{Live: true, Network: net})
 			return err == nil
 		}
-		if !connected && a.Hello.Installation != "" && (a.Hello.Installation != pair.installation || net == "linkedin" && a.Hello.Account != "" || net == "x" && a.Hello.XAccount != "") {
-			continue
-		}
-		if stale || !cfg.hasWriter() || run.Scanned == 0 || run.PostCount == 0 && (net == "x" || b.Interview.Profile != pair.profile) {
+		if !cfg.hasWriter() || run.Scanned == 0 {
 			continue
 		}
 		if run.Failed > 0 && now.Sub(time.UnixMilli(run.Failed)) < time.Hour {
@@ -175,22 +159,30 @@ func (a *Engine) setProfileProgress(net, stage string) {
 func (a *Engine) runProfile(ctx context.Context, net string, scan, force bool) error {
 	a.mu.Lock()
 	pair := a.st.Settings.ownerID(net)
-	if !a.st.Live || a.st.Paused || pair.profile == "" || pair.installation == "" {
+	if pair.profile == "" {
+		if net == "x" {
+			pair.profile = a.Hello.XAccount
+		} else {
+			pair.profile = a.Hello.Account
+		}
+	}
+	if pair.installation == "" {
+		pair.installation = a.Hello.Installation
+	}
+	if !a.st.Live || a.st.Paused {
 		a.mu.Unlock()
 		return ErrStale
 	}
 	start := a.now().UnixMilli()
 	if scan {
-		if (net == "linkedin" && !a.paired()) || (net == "x" && !a.xPaired()) {
-			a.mu.Unlock()
-			return ErrStale
-		}
 		err := a.mutate(func(s *State, b *Board) error {
 			r := b.profileRun(net)
-			if r.Account != pair.profile {
-				*r = ProfileRun{Account: pair.profile}
+			if r.Account == "" {
+				r.Account = pair.profile
 			}
-			r.Installation = pair.installation
+			if r.Installation == "" {
+				r.Installation = pair.installation
+			}
 			r.Attempt = start
 			r.AttemptVersion = a.Hello.Version
 			r.ScanIssue = ""
@@ -229,15 +221,12 @@ func (a *Engine) runProfile(ctx context.Context, net string, scan, force bool) e
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if !a.st.Live || a.st.Settings.ownerID(net) != pair {
+	if !a.st.Live {
 		return ErrStale
 	}
 	b, cfg := &a.st.Real, a.st.Settings
 	run := b.profileRun(net)
-	if run.Account != pair.profile || run.Installation != pair.installation {
-		return ErrStale
-	}
-	if scan && (a.st.Paused || ctx.Err() != nil || (net == "linkedin" && !a.paired()) || (net == "x" && !a.xPaired())) {
+	if scan && (a.st.Paused || ctx.Err() != nil) {
 		_ = a.mutate(func(s *State, b *Board) error {
 			r := b.profileRun(net)
 			r.ScanIssue = "The browser session changed during the scan. Circle will retry when your profile is available."
@@ -313,15 +302,11 @@ func (a *Engine) runProfile(ctx context.Context, net string, scan, force bool) e
 	// Stop even between model batches when the account or writer changes.
 	valid := func() bool {
 		cur := a.st.Settings
-		if !a.st.Live || a.st.Paused || cur.ownerID(net) != pair || cur.AIKey != cfg.AIKey || cur.OpenAI.Active != cfg.OpenAI.Active || cur.OpenAI.Mode != cfg.OpenAI.Mode ||
+		if !a.st.Live || a.st.Paused || cur.AIKey != cfg.AIKey || cur.OpenAI.Active != cfg.OpenAI.Active || cur.OpenAI.Mode != cfg.OpenAI.Mode ||
 			net == "linkedin" && a.st.Real.Interview.Rev != rev {
 			return false
 		}
-		actual := a.Hello.Account
-		if net == "x" {
-			actual = a.Hello.XAccount
-		}
-		return actual == "" || (actual == pair.profile && a.Hello.Installation == pair.installation)
+		return true
 	}
 	brief.Check = func() error {
 		a.mu.Lock()
@@ -337,9 +322,6 @@ func (a *Engine) runProfile(ctx context.Context, net string, scan, force bool) e
 	cancel()
 	a.mu.Lock()
 	if !valid() {
-		return ErrStale
-	}
-	if _, actual := a.st.Real.profileBrief(net, pair.profile); actual != fp {
 		return ErrStale
 	}
 	if err != nil || ctx.Err() != nil {
@@ -381,7 +363,7 @@ func (a *Engine) profileView(out *interviewState) {
 	b, cfg := &a.st.Real, a.st.Settings
 	net := a.profileNetwork()
 	status := a.profileProgress
-	if status.Network != "" && (status.Network == "linkedin" || cfg.Account == "" || b.LinkedInRun.Built == 0 && !a.paired()) {
+	if status.Network != "" {
 		net = status.Network
 	}
 	out.Network = net
@@ -422,7 +404,7 @@ func (a *Engine) profileView(out *interviewState) {
 		out.Count = 0
 		out.Samples = nil
 	}
-	if r.Account != "" && r.Account == paired.profile {
+	if r.Account != "" || r.PostCount > 0 {
 		out.Deep = true
 		out.DeepAt = r.Built
 		out.Reading = r.Reading
@@ -467,11 +449,9 @@ func (a *Engine) profileView(out *interviewState) {
 		case "analyzing":
 			out.Detail = "OpenAI is building your profile from your verified material."
 		}
-	} else if out.Stage == "waiting" && paired.profile != "" {
+	} else if out.Stage == "waiting" {
 		if a.Hello.Version != "" && a.Hello.Version != bridge.TabVersion {
 			out.Detail = "Update Circle Bridge to " + bridge.TabVersion + " to start the automatic profile scan."
-		} else if net == "linkedin" && !a.paired() || net == "x" && !a.xPaired() {
-			out.Detail = "Your pairing is saved. Circle will resume when it verifies the matching account in Chrome."
 		} else if a.st.Paused {
 			out.Detail = "Your pairing is saved. Resume the agent to start the automatic profile scan."
 		} else {

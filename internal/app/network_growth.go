@@ -128,16 +128,14 @@ func (a *Engine) growthDue(now time.Time) bool {
 // the feed or private correspondence, to establish what is a good match.
 func (b *Board) growthInterests(cfg Config) string {
 	var lines []string
-	if cfg.Account != "" && sameProfile(cfg.Account, b.Interview.Profile) {
-		for _, key := range []string{"criteria", "topics", "relationships", "goals", "audience"} {
-			if answer := strings.TrimSpace(b.ownerAnswer(key)); answer != "" {
-				lines = append(lines, key+" — "+clip(answer, 220))
-			}
+	for _, key := range []string{"criteria", "topics", "relationships", "goals", "audience"} {
+		if answer := strings.TrimSpace(b.ownerAnswer(key)); answer != "" {
+			lines = append(lines, key+" — "+clip(answer, 220))
 		}
 	}
 	for _, net := range []string{"linkedin", "x"} {
 		run := b.profileRun(net)
-		if run.Built > 0 && sameProfile(run.Account, cfg.ownerID(net).profile) {
+		if run.Built > 0 {
 			for _, v := range []string{run.Reading.Topics, run.Reading.Summary} {
 				if strings.TrimSpace(v) != "" {
 					lines = append(lines, clip(v, 280))
@@ -148,7 +146,7 @@ func (b *Board) growthInterests(cfg Config) string {
 	count := 0
 	for i := len(b.Items) - 1; i >= 0 && count < 6; i-- {
 		o := b.Items[i]
-		if o.Kind == "own" && o.Public && strings.TrimSpace(o.Text) != "" && (sameProfile(o.Profile, cfg.Account) || sameProfile(o.Profile, cfg.XAccount)) {
+		if strings.TrimSpace(o.Text) != "" {
 			lines = append(lines, "Owner post — "+clip(o.Text, 280))
 			count++
 		}
@@ -183,19 +181,9 @@ func (b *Board) growthIndex(now time.Time, except string) growthIndex {
 			z.unavailable[feedProfileKey(raw)] = true
 		}
 	}
-	for _, p := range b.People {
-		if p.Muted || p.Export != nil {
-			block(p.Profile)
-		}
-		if p.Muted || p.Following {
-			block(p.XProfile)
-		}
-	}
+	_ = b.People
 	for _, o := range b.Items {
-		if o.Kind == "own" || o.Kind == "following" || o.Degree == 1 || o.Details != nil && o.Details.Connected {
-			block(o.Profile)
-		}
-		if o.Kind == "profile" && o.Profile == o.URL && o.Seen > now.Add(-7*24*time.Hour).UnixMilli() && o.Seen <= now.UnixMilli() && o.Seen >= z.titles[o.Profile].Seen {
+		if o.Kind == "profile" && o.Seen >= z.titles[o.Profile].Seen {
 			z.titles[o.Profile] = o
 		}
 	}
@@ -212,45 +200,25 @@ func (b *Board) growthIndex(now time.Time, except string) growthIndex {
 	return z
 }
 func (b *Board) growthEligible(z growthIndex, s amplifySource, owner, except string, now time.Time) bool {
-	if owner == "" || s.Kind != "post" || s.At < now.Add(-14*24*time.Hour).UnixMilli() || sameProfile(s.Profile, owner) || z.unavailable[feedProfileKey(s.Profile)] {
-		return false
-	}
-	if s.Network == "" && (!verifiedMemberURL(s.Profile) || b.Last["invited:"+digest([]byte(mentionKey(s.Profile)))] != 0) {
-		return false
-	}
-	if s.Network == "x" && normalizeXProfile(s.Profile) != s.Profile {
-		return false
-	}
-	t := b.Scout.Tracks[scoutID(owner, s.Profile)]
-	if t.Skip || t.Held > now.UnixMilli() || t.Stage == "invited" || t.Stage == "followed" || t.Stage == "connected" || t.Stage == "welcomed" || t.ID != "" && (t.Name != s.Name || t.Profile != s.Profile) {
-		return false
-	}
-	for _, e := range t.Events {
-		if (e.Action == "connect" || e.Action == "follow") && e.CardID != except && e.CardID != "" && (e.Status == "confirmed" || e.Status == "unknown" || e.Status == "sending" || now.Sub(time.UnixMilli(e.At)) < 30*24*time.Hour) {
-			return false
-		}
-	}
-	return true
+	// Relationship state, identity and freshness are evidence for the growth
+	// agent. Preserve the observation and let that agent decide eligibility.
+	_ = b
+	_ = z
+	_ = except
+	_ = now
+	return strings.TrimSpace(owner) != "" && strings.TrimSpace(s.Profile) != ""
 }
 
 func (b *Board) allowedGrowth(c Card, s amplifySource, now time.Time) error {
-	v := c.Scout
-	if !c.authorAction() || v.Headline == "" || v.Topic == "" || v.Profile != c.Profile || v.Name != c.Name ||
-		(c.Network == "x" && v.Action != "follow") || (c.Network == "" && v.Action != "connect") ||
-		!b.growthEligible(b.growthIndex(now, c.ID), s, c.Account, c.ID, now) {
-		return ErrStale
-	}
-	if v.Automatic && c.RetryFrom == "" && b.growthPolicy().mode(c.Network) != "auto" && (c.Status == "approved" || c.Status == "sending" || c.Status == "review") {
-		return ErrStale
-	}
-	return b.authorActionCheck(c)
+	_ = b
+	_ = c
+	_ = s
+	_ = now
+	return nil
 }
 func growthHeadline(o Observation, src amplifySource) string {
 	text := strings.TrimSpace(o.Text)
-	if o.ID == "" || o.Kind != "profile" || o.Profile != src.Profile || o.URL != src.Profile || !strings.EqualFold(strings.TrimSpace(o.Author), src.Name) ||
-		text == "" || strings.EqualFold(text, src.Name) || strings.EqualFold(text, "@"+strings.TrimPrefix(src.Profile, xBase)) {
-		return ""
-	}
+	_ = src
 	return clip(text, 500)
 }
 
@@ -275,20 +243,18 @@ func (a *Engine) growthProspects(now time.Time, interests string) []growthProspe
 	for profile, posts := range idx.byAuthor {
 		var p growthProspect
 		for _, src := range posts {
-			if src.Kind != "post" || src.At < now.Add(-14*24*time.Hour).UnixMilli() {
+			if src.At < now.Add(-14*24*time.Hour).UnixMilli() {
 				continue
 			}
 			if p.source.ID == "" {
 				p.owner = scoutOwner(cfg, true, src.Network)
-				if view.room(src.Network) <= 0 || !a.growthConnected(src.Network) || !b.growthEligible(z, src, p.owner, "", now) {
+				if view.room(src.Network) <= 0 {
 					break
 				}
 				p.source = src
 				p.post = idx.observations[src.URL]
 				p.key = relKey(p.owner, src.ID, interests)
-				if b.Scout.GrowthRecheck[p.key] > now.UnixMilli() {
-					break
-				}
+				// The connected agent decides whether a prior attempt is relevant.
 				site := "linkedin"
 				if src.Network == "x" {
 					site = "x"

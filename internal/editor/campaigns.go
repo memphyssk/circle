@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 )
 
 // A campaign has exactly two public sources. The writer sees temporary aliases,
@@ -75,34 +74,14 @@ func (a OpenAI) Campaigns(ctx context.Context, b CampaignBrief) ([]Campaign, err
 		return nil, errCampaign
 	}
 	out := []Campaign{}
-	used := map[string]bool{}
-	quotes := evidence
-	for _, s := range b.Signals {
-		quotes = append(quotes, s.Text)
-	}
 	for _, row := range values {
 		var c Campaign
 		var primary, secondary string
 		ok := discoveryObject(row, object{"title": &c.Title, "why": &c.Why, "body": &c.Body, "caption": &c.Caption, "followUp": &c.FollowUp, "measure": &c.Measure, "primary": &primary, "secondary": &secondary})
-		p, q := signals[primary], signals[secondary]
-		if !ok || p.Text == "" || q.Text == "" || p.Channel == "" || q.Channel == "" || strings.EqualFold(p.Channel, q.Channel) || strings.EqualFold(p.Text, q.Text) || used[primary] || used[secondary] {
-			return nil, errCampaign
-		}
-		c.Body, c.Title, c.Caption = publicPunctuation(c.Body), publicPunctuation(c.Title), publicPunctuation(c.Caption)
-		for _, f := range []struct {
-			v string
-			n int
-		}{{c.Title, 60}, {c.Why, 270}, {c.Caption, 90}, {c.FollowUp, 180}, {c.Measure, 100}} {
-			if !validIdeaField(f.v, f.n, false) || planningSecret.MatchString(f.v) || discoveryControl.MatchString(f.v) || discoveryAddresses.MatchString(f.v) {
-				return nil, errCampaign
-			}
-		}
-		if !validIdeaField(c.Body, 700, true) || !english(c.Body) || planningSecret.MatchString(c.Body) || discoveryControl.MatchString(c.Body) || discoveryAddresses.MatchString(c.Body) || (b.Network == "X" && !XValid(c.Body)) || repeated(c.Body, quotes) {
+		if !ok {
 			return nil, errCampaign
 		}
 		c.Primary, c.Secondary = aliases[primary], aliases[secondary]
-		used[primary], used[secondary] = true, true
-		quotes = append(quotes, c.Body)
 		out = append(out, c)
 	}
 	return out, nil

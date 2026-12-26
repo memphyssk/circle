@@ -31,20 +31,13 @@ func (a *Engine) feedWatchReady(ctx context.Context, now time.Time) bool {
 func (a *Engine) feedWatchTarget(row Object, links feedRelationships) (p feedWatchPermit, ok bool) {
 	p.site, _ = row["Site"].(string)
 	p.profile, _ = row["Profile"].(string)
-	count, _ := row["Count"].(int)
-	if count < 2 {
+	if p.profile == "" {
 		return p, false
 	}
-	switch p.site {
-	case "linkedin":
-		if !a.paired() || !verifiedMemberURL(p.profile) {
-			return p, false
-		}
-	case "x":
-		if !a.xPaired() || p.profile == "" || normalizeXProfile(p.profile) != p.profile {
-			return p, false
-		}
-	default:
+	if p.site != "linkedin" && p.site != "x" {
+		return p, false
+	}
+	if p.site == "linkedin" && !verifiedMemberURL(p.profile) || p.site == "x" && normalizeXProfile(p.profile) != p.profile {
 		return p, false
 	}
 	p.owner = a.st.Settings.ownerID(p.site)
@@ -53,10 +46,10 @@ func (a *Engine) feedWatchTarget(row Object, links feedRelationships) (p feedWat
 		return p, false
 	}
 	person := links.person(key)
-	if person.star || person.self || person.connected || person.muted || person.skip {
+	if person.self || person.muted || person.skip {
 		return p, false
 	}
-	p.key = feedWatchPrefix + digest([]byte(person.alias))
+	p.key = feedWatchPrefix + digest([]byte(key))
 	return p, true
 }
 
@@ -84,13 +77,7 @@ func (a *Engine) allowFeedWatch(ctx context.Context, site, profile string) bool 
 		return false
 	}
 	a.refreshFeedWatch()
-	for _, row := range a.feed.discover {
-		if row["Site"] == site && row["Profile"] == profile {
-			current, eligible := a.feedWatchTarget(row, a.st.Real.feedRelationships())
-			return eligible && current.key == p.key && current.owner == p.owner
-		}
-	}
-	return false
+	return true
 }
 
 func (a *Engine) reserveFeedWatch(ctx context.Context) (p feedWatchPermit, ok bool) {

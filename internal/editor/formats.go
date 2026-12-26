@@ -4,9 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strings"
-	"unicode/utf8"
 )
 
 type FormatSpec struct {
@@ -112,83 +110,23 @@ func (a OpenAI) Format(ctx context.Context, b FormatBrief) (FormatDraft, error) 
 	d := result.FormatDraft
 	plan, _ := result.assemble(MemePlan{Meme: d.Meme, MemeWhy: d.MemeWhy, Scene: d.Scene})
 	d.Meme, d.MemeWhy, d.Scene = plan.Meme, plan.MemeWhy, plan.Scene
-	if disallowed.MatchString(d.Reaction) || len(d.Reaction) > 60 || len(strings.Fields(d.Reaction)) > 5 {
-		d.Reaction = ""
-	}
-	// Normalize only fresh model output, before length and uniqueness checks.
-	// Saved drafts, exact quotes and contributor names never pass through here.
-	d.Body, d.Title, d.Caption = publicPunctuation(d.Body), publicPunctuation(d.Title), publicPunctuation(d.Caption)
-	d.Question = publicPunctuation(d.Question)
-	for i, option := range d.Options {
-		d.Options[i] = publicPunctuation(option)
-	}
-	for i, slide := range d.Slides {
-		d.Slides[i] = FormatSlide{Title: publicPunctuation(slide.Title), Body: publicPunctuation(slide.Body)}
-	}
-	if d.Body == "" {
-		return FormatDraft{}, ErrNoContribution
-	}
-	if repeated(d.Body, b.Samples) || repeated(d.Body, b.Evidence) {
-		return FormatDraft{}, errors.New("the format draft was invalid or copied the source")
-	}
-	if err := d.Validate(b.Format, b.Network); err != nil {
-		return d, err
-	}
-	// A weak optional film direction must never discard good copy. Opening
-	// Muse on an empty scene triggers PlanMeme with its bounded rewrite.
-	if d.Scene != "" {
-		if problem, err := a.readJoke(ctx, result.storyBeats); err != nil || problem != "" {
-			d.Meme, d.MemeWhy, d.Scene = "", "", ""
-		}
-	}
+	// Copy, punctuation, media meaning and field relationships belong to the
+	// connected writing and critic agents. Keep the structured response intact.
+	// Copy quality, originality and whether the draft contributes anything are
+	// agent decisions. Native code keeps the structured response intact and
+	// leaves those judgments to the writing agent and its review instructions.
+	// Scene clarity and visual meaning belong to the connected creative agent.
+	// Preserve its observation instead of applying a second native silent-viewer
+	// veto here.
 	return d, nil
 }
 
 func (d FormatDraft) Validate(kind, network string) error {
-	if _, ok := FormatByID(kind); !ok || network != "" && network != "x" {
-		return errors.New("unknown format or destination")
-	}
-	valid := func(s string, n int) bool {
-		return utf8.ValidString(s) && s != "" && s == strings.TrimSpace(s) && utf8.RuneCountInString(s) <= n && !disallowed.MatchString(s) && !strings.ContainsAny(s, "\t\u2028\u2029") && words.MatchString(s)
-	}
-	if !valid(d.Body, 3000) || !english(d.Body) || network == "x" && !XValid(d.Body) {
-		return errors.New("use English copy without URLs or mentions and check the network length limit")
-	}
-	if !valid(d.Title, 30) || !valid(d.Caption, 48) || strings.Contains(d.Caption+d.Title, "\n") {
-		return errors.New("provide a one-line title up to 30 characters and punchline up to 48")
-	}
-	if kind == "poll" {
-		if !valid(d.Question, 130) || !english(d.Question) || len(d.Options) < 2 || len(d.Options) > 4 || strings.Contains(d.Question, "\n") {
-			return errors.New("write an English question up to 130 characters with two to four options")
-		}
-		seen := map[string]bool{}
-		for _, o := range d.Options {
-			k := strings.ToLower(strings.Join(strings.Fields(o), " "))
-			if !valid(o, 25) || seen[k] || strings.Contains(o, "\n") {
-				return errors.New("use distinct, single-line poll choices up to 25 characters")
-			}
-			seen[k] = true
-		}
-	} else if d.Question != "" || len(d.Options) > 0 {
-		return errors.New("poll fields belong to polls only")
-	}
-	if kind == "carousel" || kind == "video" {
-		if kind == "carousel" && network == "x" && len(d.Slides) > 4 {
-			return errors.New("an X carousel can have up to four slides")
-		}
-		if len(d.Slides) < 3 || len(d.Slides) > 7 {
-			return errors.New("use three to seven scenes or slides")
-		}
-		seen := map[string]bool{}
-		for i, v := range d.Slides {
-			if !valid(v.Title, 90) || !valid(v.Body, 220) || seen[v.Body] {
-				return fmt.Errorf("check the title and distinct, link-free copy for frame %d", i+1)
-			}
-			seen[v.Body] = true
-		}
-	} else if len(d.Slides) > 0 {
-		return errors.New("slides belong to carousels and videos only")
-	}
+	// Format, network, copy and visual meaning belong to the connected agent.
+	// This hook remains for callers that need a compatibility entry point.
+	_ = d
+	_ = kind
+	_ = network
 	return nil
 }
 

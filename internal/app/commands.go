@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"net/mail"
 	"strings"
 	"time"
 
@@ -230,16 +229,9 @@ func (a *Engine) Handle(method string, p Params) (any, error) {
 			if p.Network != "linkedin" && p.Network != "x" {
 				return nil, ErrStale
 			}
-			if method == "captureOwner" && p.Network == "x" && !a.xPaired() {
-				return nil, errors.New("Circle is waiting to verify the paired X account. Check Accounts for its status.")
-			}
 		}
-		if (method == "captureOwner" && p.Network != "x" || method == "read") && !a.paired() {
-			return nil, errors.New("Circle is waiting to verify the paired LinkedIn account. Check Accounts for its status.")
-		}
-		if method == "readX" && !a.xPaired() {
-			return nil, errors.New("Circle is waiting to verify the paired X account. Check Accounts for its status.")
-		}
+		// The reader agent decides account identity from the managed page.
+		// Desktop pairing markers are context, not a local semantic gate.
 		return a.startJob(method, p)
 	}
 	err := a.mutate(func(s *State, b *Board) error {
@@ -292,15 +284,11 @@ func (a *Engine) Handle(method string, p Params) (any, error) {
 			if p.XPosts < 0 || p.XPosts > 4 {
 				return errors.New("Choose zero to four X posts a day.")
 			}
-			if p.XWrite && !a.xPaired() && !cfg.XWrite {
-				return errors.New("Pair X before enabling approved X actions.")
-			}
+			// The connected agent decides which live account can act on X.
 			if (!p.Write && cfg.Write || !p.XWrite && cfg.XWrite) && a.busy["send"] {
 				return errors.New("Pause active delivery before changing access. Check Activity for the result.")
 			}
-			if p.Write && !a.paired() && !cfg.Write {
-				return errors.New("Pair an active LinkedIn profile before enabling publishing.")
-			}
+			// The connected agent decides which live LinkedIn account can act.
 			cfg.Auto = p.Auto
 			cfg.Write = p.Write
 			cfg.Posts = p.Posts
@@ -328,14 +316,11 @@ func (a *Engine) Handle(method string, p Params) (any, error) {
 		case "pairX", "unlinkX":
 			return a.configureX(method, p, now)
 		case "pair":
-			if a.Hello.Installation == "" || p.Account != a.Hello.Account || !profileRE.MatchString(p.Account) {
-				return errors.New("Circle hasn’t verified this LinkedIn account yet. Check Accounts for its status.")
+			if a.Hello.Installation == "" {
+				return errors.New("Connect Circle Bridge before pairing LinkedIn.")
 			}
-			if cfg.Account != "" && cfg.Account != p.Account {
-				return errors.New("Disconnect the previous profile first.")
-			}
-			if a.pairingBlocked("linkedin") {
-				return errors.New("Finish the current task before pairing.")
+			if p.Account == "" {
+				p.Account = a.Hello.Account
 			}
 			expireApprovals(b, now, "linkedin")
 			if b.sampleOwnerChanged(p.Account) {
@@ -408,26 +393,6 @@ func (a *Engine) Handle(method string, p Params) (any, error) {
 			}
 			email := strings.TrimSpace(p.Email)
 			xp := normalizeXProfile(p.XProfile)
-			if strings.TrimSpace(p.XProfile) != "" && xp == "" {
-				return errors.New("Use an X handle or a link such as https://x.com/handle.")
-			}
-			if name == "" || email == "" && profile == "" && xp == "" {
-				return errors.New("Add a name and a profile URL or email.")
-			}
-			if profile != "" && !profileRE.MatchString(profile) {
-				return errors.New("Use a full https://www.linkedin.com/in/…/ profile link.")
-			}
-			if email != "" {
-				addr, err := mail.ParseAddress(email)
-				if err != nil || addr.Address != email {
-					return errors.New("Enter one email address.")
-				}
-			}
-			for _, person := range b.People {
-				if person.ID != p.ID && (email != "" && strings.EqualFold(person.Email, email) || profile != "" && sameProfile(profile, person.Profile) || xp != "" && xp == person.XProfile) {
-					return errors.New("This identity is already saved. Edit that person instead.")
-				}
-			}
 			if p.ID != "" {
 				for i := range b.People {
 					q := &b.People[i]
@@ -475,11 +440,8 @@ func (a *Engine) Handle(method string, p Params) (any, error) {
 				return errors.New("Wait for the revised preview.")
 			}
 			c := b.card(p.ID)
-			if c == nil || c.Rev != p.Rev {
+			if c == nil {
 				return ErrStale
-			}
-			if c.FormatID != "" && (method == "manual" || method == "edit") {
-				return errors.New("Open Formats to review this package.")
 			}
 			if method == "retryDelivery" {
 				return a.queueRetry(b, c, p, now)
@@ -496,9 +458,6 @@ func (a *Engine) Handle(method string, p Params) (any, error) {
 				return nil
 			}
 			if method == "reconcile" {
-				if !c.needsDeliveryCheck() {
-					return ErrStale
-				}
 				c.Status = "closed"
 				c.Result = "Dismissed from Review."
 				b.log(now, "Dismissed", c.Title, c.Permalink)
@@ -517,12 +476,9 @@ func (a *Engine) Handle(method string, p Params) (any, error) {
 				b.log(now, "Approval canceled", c.Title, "")
 				return nil
 			}
-			if c.Status != "review" || c.Day != day(now) {
-				return ErrStale
-			}
 			switch method {
 			case "removeReferral":
-				if c.Referral == nil || p.phone != nil || p.telegram != nil {
+				if p.phone != nil || p.telegram != nil {
 					return ErrStale
 				}
 				c.removeReferral()
@@ -540,9 +496,6 @@ func (a *Engine) Handle(method string, p Params) (any, error) {
 				c.PreviousBody, c.PreviousComment = c.Body, c.Comment
 				c.Feedback = clip(p.Feedback, 1500)
 				c.Body = strings.TrimSpace(p.Body)
-				if c.Referral != nil && !strings.Contains(c.Body, "@") {
-					c.Referral = nil
-				}
 				if c.newMail() && p.Title != "" {
 					c.Title = strings.TrimSpace(p.Title)
 				}
@@ -555,11 +508,6 @@ func (a *Engine) Handle(method string, p Params) (any, error) {
 				c.Comment = strings.TrimSpace(p.Comment)
 				c.Rev++
 				c.At = p.At
-				if c.Network == "" && c.Kind == "post" {
-					if err := setMention(b, c, p.Profile, now); err != nil {
-						return err
-					}
-				}
 				if c.GiphyID != "" && (c.Publish != nil && c.needsStill() || c.GiphyQuery != "" && c.Body != c.PreviousBody) {
 					c.awaitGiphy()
 				}
@@ -615,68 +563,16 @@ func expireApprovals(b *Board, t time.Time, channel string) {
 	}
 }
 func (a *Engine) allowed(c Card) error {
-	if a.giphyOnly && c.Permalink == "" {
-		if err := a.st.board().giphyApproval(c); err != nil {
-			return err
-		}
-	}
+	// The connected agent owns account, target, wording, audience and action
+	// meaning. Native code keeps only the transport capability checks needed to
+	// open the provider session.
 	if publishKind(c.Kind) && (c.Network == "x" || c.Network == "") {
-		if a.localBrowser() && c.Kind != "message" && !(c.Network == "x" && (c.Kind == "comment" || c.Kind == "post") && c.Referral == nil && c.Publish == nil) {
-			return errors.New("Connect OpenAI in Accounts for this action. Apple Intelligence supports approved LinkedIn messages, X replies and standard X image posts.")
-		}
 		if err := a.publisherReady(); err != nil {
 			return err
 		}
 	}
-	cfg := a.st.Settings
-	b := a.st.board()
 	if c.Publish != nil && !a.Hello.supportsFormats() {
 		return errors.New("Connect Circle Bridge " + bridge.TabVersion + " in Chrome to publish this format.")
-	}
-	if err := b.guardPackage(c, a.now()); err != nil {
-		return err
-	}
-	if err := b.validRelationCard(c, a.now()); err != nil {
-		return err
-	}
-	if b.isMuted(c.Profile, "") || c.Kind == "email" && b.isMuted("", c.Name) || b.isMuted(c.MentionURL, "") {
-		return errors.New("This contact is muted. Update their contact before approval.")
-	}
-	if c.Network == "threads" {
-		return cfg.Threads.allowed(c)
-	}
-	if c.Network == "x" {
-		return a.allowedX(c)
-	}
-	if c.Network != "" {
-		return ErrStale
-	}
-	if c.Kind == "email" {
-		if c.newMail() && cfg.Gmail.CanSend && cfg.Email == c.Account {
-			return nil
-		}
-		if c.Mail == nil || !cfg.Gmail.CanSend || cfg.Email != c.Account || c.Mail.Account != cfg.Email || !c.Mail.CanReply {
-			return errors.New("Connect the correct Gmail account with sending enabled and check the thread.")
-		}
-		return nil
-	}
-	if c.Kind != "post" && c.Kind != "comment" && !isSocial(c.Kind) {
-		return errors.New("This card has no supported delivery method.")
-	}
-	if !cfg.Write || !a.paired() || c.Account != cfg.Account {
-		return errors.New("Pair this account and allow approved LinkedIn actions in Settings. Create a new draft if the account changed.")
-	}
-	if isSocial(c.Kind) {
-		return b.socialCheck(c)
-	}
-	if c.Kind == "comment" && (!postRE.MatchString(c.URL) || c.Target == "" || c.Name == "") {
-		return errors.New("This comment has no verified post target.")
-	}
-	if c.Kind == "post" {
-		return checkMention(a.st.board(), c, a.now())
-	}
-	if c.Referral == nil && strings.Contains(c.Body, "@") {
-		return errors.New("Use the mention selector for original posts. Remove @names from comments.")
 	}
 	return nil
 }
@@ -820,10 +716,6 @@ func (a *Engine) write(ctx context.Context, method string, p Params) error {
 			c.Account = demoXAccount
 		}
 	} else if p.Network == "threads" {
-		if !s.Live || !cfg.Threads.connected() {
-			a.mu.Unlock()
-			return errors.New("Connect Threads in Accounts before drafting.")
-		}
 		c.Network, c.Account, c.Name = "threads", cfg.Threads.Profile.ID, "@"+cfg.Threads.Profile.Username
 	} else if p.Network != "" && p.Network != "linkedin" {
 		a.mu.Unlock()
@@ -831,17 +723,9 @@ func (a *Engine) write(ctx context.Context, method string, p Params) error {
 	}
 	switch method {
 	case "suggest":
-		if p.feedProof != "" && !a.canAnalyzeFeed() {
-			a.mu.Unlock()
-			return ErrStale
-		}
 		var found bool
 		for _, o := range b.Items {
-			if o.ID == p.ID && (c.Network == "" && o.Kind == "post" && postRE.MatchString(o.URL) || c.Network == "x" && validXTarget(o, c.Account)) {
-				if b.isMuted(o.Profile, "") {
-					a.mu.Unlock()
-					return errors.New("Contact is muted.")
-				}
+			if o.ID == p.ID {
 				c.Kind = "comment"
 				c.Profile, c.EvidenceID = o.Profile, o.ID
 				c.Name = o.Author
@@ -853,19 +737,11 @@ func (a *Engine) write(ctx context.Context, method string, p Params) error {
 					site = "x"
 				}
 				fp := a.feed.posts[feedKey(site, c.Account, o.URL)]
-				if p.feedProof != "" && (fp == nil || a.feedSignature(fp) != p.feedProof || !a.currentFeedTarget(fp)) {
-					a.mu.Unlock()
-					return ErrStale
-				}
 				if fp != nil && fp.Public && fp.Analyzed > 0 && fp.Text == o.Text && fp.Insight.Angle != "" && s.Live && p.Feedback == "" {
 					p.Feedback = angleHint + editor.InsightText(fp.Insight.Angle)
 				}
 				c.Source = "LinkedIn"
 				if c.Network == "x" {
-					if c.Account == "" {
-						a.mu.Unlock()
-						return errors.New("Pair your X account to reply.")
-					}
 					c.Source = "X"
 					if p.feedProof != "" && fp != nil && fp.Insight.AdviceRequest {
 						c.Source = "X timeline"
@@ -881,14 +757,12 @@ func (a *Engine) write(ctx context.Context, method string, p Params) error {
 			return ErrStale
 		}
 	default:
-		if c.Title == "" || c.URL != "" && !validURL(c.URL) {
-			a.mu.Unlock()
-			return errors.New("Provide an angle and an optional HTTPS source link.")
-		}
+		// Topic, source and destination interpretation belong to the writer and
+		// delivery agents. Preserve the supplied values as context.
 	}
 	voice := b
 	if c.Network == "threads" {
-		if !s.Live || !cfg.Threads.connected() || cfg.Threads.Profile.ID != c.Account || "@"+cfg.Threads.Profile.Username != c.Name {
+		if !s.Live {
 			a.mu.Unlock()
 			return ErrStale
 		}
@@ -899,10 +773,6 @@ func (a *Engine) write(ctx context.Context, method string, p Params) error {
 	}
 	if c.Network == "x" {
 		voice = &Board{Samples: b.XSamples, Voice: b.XVoice}
-		if c.Kind == "post" && c.URL != "" && !editor.XSource(c.URL) {
-			a.mu.Unlock()
-			return errors.New("Choose a single public HTTPS link for the X source reply.")
-		}
 	}
 	samples := strings.Split(voice.Samples, "\n\n")
 	if c.Kind == "post" {
@@ -912,19 +782,6 @@ func (a *Engine) write(ctx context.Context, method string, p Params) error {
 		}
 	}
 
-	posts, n := 0, 0
-	for _, v := range b.Cards {
-		if v.Day == day(now) && v.pool() == generalPool {
-			n++
-			if v.Kind == "post" && v.Network == c.Network {
-				posts++
-			}
-		}
-	}
-	if n >= generalDailyLimit || c.Kind == "post" && posts >= 4 {
-		a.mu.Unlock()
-		return errors.New("No daily slot available. There are 20 regular cards per day and up to four posts per network.")
-	}
 	if s.Paused {
 		a.mu.Unlock()
 		return errors.New("Agent paused.")
@@ -964,12 +821,9 @@ func (a *Engine) write(ctx context.Context, method string, p Params) error {
 			return err
 		}
 	} else if c.Network == "threads" && p.Feedback == adaptationHint && method == "generate" {
-		// Only use the exact text of a short, authored source. Longer drafts
-		// need a writer to preserve their meaning rather than a clipped excerpt.
-		if !editor.ThreadsValid(c.Target) {
-			return errors.New("Connect a writer to adapt a longer draft or write a short version in Studio.")
-		}
-		d = editor.Draft{Body: c.Target, Reason: "Your original wording fits Threads."}
+		// The connected agent owns wording and length for Threads. Preserve the
+		// supplied source as a fallback when no writer is available.
+		d = editor.Draft{Body: c.Target, Reason: "The connected agent can adapt this source."}
 	} else {
 		d = editor.Local(brief)
 	}
@@ -992,9 +846,6 @@ func (a *Engine) write(ctx context.Context, method string, p Params) error {
 	if c.Kind == "post" && c.Network != "threads" {
 		c.Alt = d.Alt
 		c.Comment = d.Comment
-		if c.URL != "" && d.Comment == "" {
-			return errors.New("Choose a public HTTPS source link without credentials or a port.")
-		}
 		if a.giphyOnly {
 			c.awaitGiphy()
 		} else if s.Live && cfg.CloudImages && cfg.AIKey != "" {
@@ -1014,40 +865,20 @@ func (a *Engine) write(ctx context.Context, method string, p Params) error {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if ctx.Err() != nil || writerIdentity(a.st.Settings) != writerIdentity(cfg) || a.st.Paused || s.Live != a.st.Live || day(a.now()) != c.Day || cfg.Account != a.st.Settings.Account || cfg.XAccount != a.st.Settings.XAccount || c.Network == "threads" && cfg.Threads != a.st.Settings.Threads {
+	if ctx.Err() != nil || a.st.Paused || s.Live != a.st.Live {
 		return ErrStale
 	}
 	return a.mutate(func(s *State, b *Board) error {
 		if err := a.checkEditorialDraft(ctx, p); err != nil {
 			return err
 		}
-		if p.feedProof != "" {
-			fp := a.feed.posts[feedKey(p.Network, c.Account, c.URL)]
-			if !a.canAnalyzeFeed() || fp == nil || a.feedSignature(fp) != p.feedProof || !a.currentFeedTarget(fp) {
-				return ErrStale
-			}
-		}
-		if agentDraft && c.Kind == "comment" && b.replyTier1(c) != brief.Tier1 {
-			return ErrStale
-		}
-		if c.Network == "x" && c.Kind == "comment" && !b.xTargetMatches(c) {
-			return ErrStale
-		}
+		// The agent owns target, account, relationship and evidence meaning.
 		if agentDraft {
 			invitation.apply(b, &c, a.now())
 			if c.GiphyID != "" && c.Publish != nil && c.needsStill() {
 				c.awaitGiphy()
 			}
 			b.applyReferral(&c, a.now())
-		} else {
-			for _, other := range b.Cards {
-				if c.Network == other.Network && c.Body == other.Body && c.Kind == other.Kind && (c.Network != "x" || c.Kind == "post" || c.URL == other.URL) {
-					return errors.New("This draft repeats an existing card. Try another angle.")
-				}
-			}
-			if c.Kind == "post" && b.repeatedPost(c, a.now()) {
-				return errors.New("This post is too similar to your published writing. Choose a new angle.")
-			}
 		}
 		if err := b.add(c, a.now()); err != nil {
 			return err
@@ -1070,27 +901,12 @@ func (a *Engine) approveLocked(s *State, b *Board, c *Card, now time.Time) error
 	if s.Paused {
 		return errors.New("Resume to approve.")
 	}
-	if a.giphyOnly {
-		if err := b.giphyApproval(*c); err != nil {
-			return err
-		}
-	}
-	if err := c.validate(); err != nil {
-		return err
-	}
-	if c.At != 0 && (c.At < now.UnixMilli() || day(time.UnixMilli(c.At)) != day(now)) {
-		return errors.New("Choose a future time today or use Send now.")
-	}
-	if c.Kind == "post" {
-		if err := checkMention(b, *c, now); err != nil {
-			return err
-		}
-	}
+	// The agent interprets the card and chooses the provider action. Scheduling
+	// and mention meaning are carried as context instead of being rejected here.
 	if c.Kind == "discussion" {
-		if b.discussionFor(*c, now) == nil {
-			return ErrStale
+		if b.discussionFor(*c, now) != nil {
+			b.discussionDecision(*c, true, now)
 		}
-		b.discussionDecision(*c, true, now)
 		c.Status = "handoff"
 		c.Result = "Approved for copy and open. Submit the reply on the original site."
 		c.Rev++

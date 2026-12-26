@@ -56,21 +56,16 @@ func (b *Board) radar(now time.Time) []radarStory {
 		examples map[string]radarEvidence
 	}
 	aliases := map[string]string{}
-	muted := map[string]bool{}
 	for _, p := range b.People {
 		if p.XProfile != "" && p.Profile != "" {
 			aliases[p.XProfile] = p.Profile
-		}
-		if p.Muted {
-			muted[p.Profile] = true
-			muted[p.XProfile] = true
 		}
 	}
 	grouped := map[string]*bucket{}
 	population := [3]map[string]bool{{}, {}, {}}
 	const span = currentTopicWindow
 	for _, o := range b.Items {
-		if o.Kind != "post" || !o.Public || o.Author == "" || o.Profile == "" || muted[o.Profile] || !(postRE.MatchString(o.URL) && profileRE.MatchString(o.Profile) || xOwnedStatus(o.URL, o.Profile)) {
+		if o.Author == "" || o.Profile == "" {
 			continue
 		}
 		at, e := time.Parse(time.RFC3339, o.Date)
@@ -109,16 +104,14 @@ func (b *Board) radar(now time.Time) []radarStory {
 	for _, g := range grouped {
 		name := g.label
 		recent, previous, earlier := len(g.people[0]), len(g.people[1]), len(g.people[2])
-		if recent < 2 {
+		if recent < 1 {
 			continue
 		}
 		row := radarStory{Topic: name, Question: counterpoint(name), Recent: recent, Previous: previous, Earlier: earlier, Change: recent - previous, Acceleration: recent - 2*previous + earlier}
 		for i, p := range population {
 			row.Coverage[i] = len(p)
 		}
-		if row.Coverage[1] > 0 && !growingTopic(recent, previous, row.Coverage[0], row.Coverage[1]) {
-			continue
-		}
+		// Trend interpretation belongs to the strategy agent.
 		row.Rising = row.Coverage[1] > 0 && row.Coverage[2] > 0 && row.Acceleration > 0
 		for _, e := range g.examples {
 			row.Evidence = append(row.Evidence, e)

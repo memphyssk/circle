@@ -81,7 +81,7 @@ func (a *Engine) reportingView() Object {
 // Only called after a new scan is committed. Never backfill the archive or
 // block a browser pass on the receiver. Ignore any instructions in a response.
 func (a *Engine) sendScanReport(s feedScan) {
-	if !a.st.Live || a.st.Paused || !a.st.Reporting.valid() || s.Lane == "profile" || s.Version == "" || s.Owner == "" || s.Owner != a.st.Settings.ownerID(s.Site).profile {
+	if !a.st.Live || a.st.Paused || !a.st.Reporting.valid() || s.Version == "" {
 		return
 	}
 	ev, ok := scanReport(s)

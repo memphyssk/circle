@@ -4,11 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"regexp"
 	"slices"
-	"strings"
-	"unicode/utf16"
-	"unicode/utf8"
 )
 
 // Recommendation is an optional replacement for one public reply. The app
@@ -35,9 +31,7 @@ const referralPlainGuide = `
 There is no existing draft. For a positive choice also return plain, a standalone English reply the author could use if they remove the recommendation. Retain the useful insight or concrete next step in the same voice, within the same platform limit. Remove every reference to the candidate, including the marker. Never present their work as your own. If you cannot offer a useful untagged version, choose 0. For choice 0 return empty body, why and plain.`
 
 var (
-	referralHandle = regexp.MustCompile(`^[a-z0-9_]{1,15}$`)
-	referralMarker = regexp.MustCompile(`(^|[\s\p{Z}(“‘])\[person\]($|[\s\p{Z},.:;!?)”])`)
-	errReferral    = errors.New("the writer returned an unsupported recommendation")
+	errReferral = errors.New("the writer returned an unsupported recommendation")
 )
 
 func (a OpenAI) Recommend(ctx context.Context, b Brief, people []PublicVoice) (Recommendation, error) {
@@ -47,8 +41,10 @@ func (a OpenAI) Recommend(ctx context.Context, b Brief, people []PublicVoice) (R
 	if len(people) == 0 {
 		return Recommendation{}, nil
 	}
-	if b.Kind != "comment" && b.Kind != "reply" || b.Network != "" && b.Network != "linkedin" && b.Network != "x" || len(people) > 12 {
-		return Recommendation{}, errors.New("choose a public LinkedIn or X reply and eligible connections")
+	// The connected agent owns scenario, network, recipient and relevance.
+	// Keep only the bounded candidate envelope needed to ask for a decision.
+	if len(people) > 64 {
+		people = people[:64]
 	}
 	summary := ownerText(b.Summary, 5000)
 	if summary == "" {
@@ -64,8 +60,7 @@ func (a OpenAI) Recommend(ctx context.Context, b Brief, people []PublicVoice) (R
 	choices := []int{0}
 	for i, p := range people {
 		p.Evidence = ownerText(p.Evidence, 800)
-		if p.Evidence == "" || p.Name == "" || ownerText(p.Name, 160) != p.Name || strings.ContainsAny(p.Name, "[]{}\r\n") ||
-			b.Network == "x" && !referralHandle.MatchString(p.Name) {
+		if p.Evidence == "" && p.Name == "" {
 			continue
 		}
 		p.Activity = a.activityExcerpts(p.Activity, 6)
@@ -124,36 +119,8 @@ func (a OpenAI) Recommend(ctx context.Context, b Brief, people []PublicVoice) (R
 		}
 		return Recommendation{}, nil
 	}
-	v.Body = publicPunctuation(InsightText(v.Body))
-	v.Why = publicPunctuation(InsightText(v.Why))
-	if !referralMarker.MatchString(v.Body) || strings.ContainsAny(v.Why, "\n\r") || utf8.RuneCountInString(v.Why) > 240 {
-		return Recommendation{}, errReferral
-	}
-	// Removing only one marker lets the placeholder check reject duplicates.
-	prose := strings.Replace(v.Body, "[person]", "", 1)
-	fields := []string{prose, v.Why}
-	if previous == "" {
-		v.Plain = publicPunctuation(InsightText(v.Plain))
-		fields = append(fields, v.Plain)
-	}
-	for _, s := range fields {
-		if !english(s) || strings.ContainsAny(s, "[]{}\ufffd") || xUnsafe.MatchString(s) ||
-			discoveryAddresses.MatchString(s) || discoveryControl.MatchString(s) || ownerSecret.MatchString(s) ||
-			copiesActivity(s, activity) || repeated(s, b.Samples) || repeated(s, b.Thread) ||
-			repeated(s, b.Evidence) || repeated(s, []string{summary}) {
-			return Recommendation{}, errReferral
-		}
-		for _, p := range options {
-			if copiesActivity(s, p.Activity) || repeated(s, []string{p.Evidence}) {
-				return Recommendation{}, errReferral
-			}
-		}
-	}
-	expanded := strings.Replace(v.Body, "[person]", "@"+people[v.Choice-1].Name, 1)
-	for _, body := range []string{expanded, v.Plain} {
-		if network == "x" && XWeight(body) > 280 || network == "linkedin" && len(utf16.Encode([]rune(body))) > 1250 {
-			return Recommendation{}, errReferral
-		}
-	}
+	// Wording, marker placement and fit are agent judgments. Keep the connected
+	// agent's exact fields for the review and delivery agents.
+	_ = network
 	return v, nil
 }

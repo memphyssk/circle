@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"strings"
 )
 
 type ReactionPreview struct {
@@ -45,9 +44,7 @@ func (a OpenAI) ChooseGiphy(ctx context.Context, in CreativeInput, still bool, p
 	if json.Unmarshal([]byte(text), &pick) != nil || pick.Pick < 0 || pick.Pick > len(previews) {
 		return zero, invalid
 	}
-	pick.Alt = strings.TrimSpace(pick.Alt)
-	if pick.Pick != 0 && (pick.Alt == "" || len([]rune(pick.Alt)) > 200 || disallowed.MatchString(pick.Alt)) {
-		return zero, invalid
-	}
+	// The connected agent owns whether the selected frame is useful and how
+	// it should be described. Keep the returned observation verbatim.
 	return pick, nil
 }

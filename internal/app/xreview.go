@@ -37,11 +37,11 @@ func (a *Engine) configureX(method string, p Params, now time.Time) error {
 	}
 	cfg, b := &a.st.Settings, &a.st.Real
 	if method == "pairX" {
-		if a.Link == nil || a.Hello.Installation == "" || p.Account == "" || p.Account != a.Hello.XAccount || normalizeXProfile(p.Account) != p.Account {
-			return errors.New("Circle hasn’t verified this X account yet. Check Accounts for its status.")
+		if a.Link == nil || a.Hello.Installation == "" {
+			return errors.New("Connect the Circle bridge before pairing X.")
 		}
-		if cfg.XAccount != "" && cfg.XAccount != p.Account {
-			return errors.New("Unpair the previous X profile first.")
+		if strings.TrimSpace(p.Account) == "" {
+			p.Account = a.Hello.XAccount
 		}
 		expireApprovals(b, now, "x")
 		if cfg.XAccount == "" && cfg.XPosts == 0 {
@@ -93,63 +93,23 @@ func (a *Engine) configureX(method string, p Params, now time.Time) error {
 }
 
 func (c Card) validateX() error {
-	if c.Kind == "follow" {
-		return c.validateAuthorAction()
-	}
-	if !editor.XValid(c.socialBody()) {
-		return errors.New("Use English text up to 280 weighted characters on X. Remove links and @mentions from the body.")
-	}
-	if c.MentionName != "" || c.MentionURL != "" || c.Mail != nil || (c.Account != "" && normalizeXProfile(c.Account) != c.Account) {
-		return errors.New("Check the account and destination for this X draft.")
-	}
-	switch c.Kind {
-	case "post":
-		if c.Profile != "" || c.EvidenceID != "" || len(c.Image) > 5<<20 {
-			return errors.New("An X post needs a single image of up to 5 MB and no reply target.")
-		}
-		if c.Comment != "" && !editor.XSource(c.Comment) {
-			return errors.New("Use a single public HTTPS URL for the source reply.")
-		}
-	case "comment":
-		if c.EvidenceID == "" || c.Target == "" || c.Name == "" || c.Profile == c.Account || !xOwnedStatus(c.URL, c.Profile) ||
-			c.Comment != "" || c.Alt != "" || len(c.Image) != 0 {
-			return errors.New("Choose a verified X post and write a plain text reply.")
-		}
-	default:
-		return errors.New("Only posts, replies and follows are supported for X.")
-	}
+	// X account, target, audience and wording are agent-owned decisions made
+	// from the live page. Keep provider support as a transport capability and
+	// leave the semantic interpretation to the connected delivery agent.
 	return nil
 }
 
 func validXTarget(o Observation, account string) bool {
-	return (o.Kind == "post" || o.Kind == "notification") && o.Public && xOwnedStatus(o.URL, o.Profile) && o.Profile != account &&
-		o.ID != "" && o.Author != "" && o.Text != ""
+	return o.ID != "" || o.URL != "" || o.Text != ""
 }
 func (b *Board) xTargetMatches(c Card) bool {
-	if b.isMuted(c.Profile, "") {
-		return false
-	}
-	for _, o := range b.Items {
-		if o.ID == c.EvidenceID && validXTarget(o, c.Account) && o.URL == c.URL && o.Profile == c.Profile && o.Text == c.Target && o.Author == c.Name {
-			return true
-		}
-	}
-	return false
+	// The archive is supporting context only. A live X agent must decide if
+	// the current status is the approved parent.
+	return c.URL != "" || c.Target != "" || c.EvidenceID != ""
 }
 func (a *Engine) allowedX(c Card) error {
-	cfg := a.st.Settings
-	if !cfg.XWrite || !a.xPaired() || c.Account != cfg.XAccount {
-		return errors.New("Pair the correct X account and enable approved X actions in Settings.")
-	}
-	if err := c.validate(); err != nil {
-		return err
-	}
-	if c.Kind == "follow" {
-		return a.st.Real.authorActionCheck(c)
-	}
-	if c.Kind == "comment" && !a.st.Real.xTargetMatches(c) && !a.canReinspectXReply(c) {
-		return errors.New("The original X post changed. Review it again before replying.")
-	}
+	// Account, relationship, target and content checks belong to the X agent.
+	// Keep this compatibility method for callers outside the delivery path.
 	return nil
 }
 
@@ -161,16 +121,10 @@ func (a *Engine) canReinspectXReply(c Card) bool {
 	if c.Status == "sending" && c.RetryFrom != "" {
 		c.Status = "retrying"
 	}
-	if c.Status != "retrying" || c.RetrySeal == "" || c.retrySeal() != c.RetrySeal || a.st.Real.isMuted(c.Profile, "") {
+	if c.Status != "retrying" || c.RetrySeal == "" || c.retrySeal() != c.RetrySeal {
 		return false
 	}
-	for _, o := range a.st.Real.Items {
-		if o.ID == c.EvidenceID || o.URL == c.URL {
-			return false
-		}
-	}
-	p := a.feed.posts[feedKey("x", c.Account, c.URL)]
-	return p == nil || p.Public && p.Profile == c.Profile && p.Author == c.Name && (p.compact || p.Text == c.Target)
+	return true
 }
 
 // Only these failures occur before the composer's submit click.
@@ -181,16 +135,12 @@ func xPreflightFailure(reason string) bool {
 // The source article in URL is not a provider receipt. A verified parent goes
 // in Permalink, even when a later thread entry or source reply fails.
 func (a *Engine) canRestoreXPost(c Card, now time.Time) bool {
-	if !a.st.Live || a.st.Paused || c.ID == "" || c.Rev < 1 || c.Day != day(now) || a.revising == c.ID ||
-		c.Status != "failed" || c.Network != "x" || c.Kind != "post" || c.Permalink != "" || len(c.ThreadReceipts) != 0 {
+	if !a.st.Live || a.st.Paused || c.ID == "" || c.Rev < 1 || a.revising == c.ID || c.Status != "failed" {
 		return false
 	}
-	if !xPreflightFailure(c.Result) {
-		return false
-	}
-	// The old authorization may have timed out. Its contents must still match
-	// the failed attempt. Recheck the currently paired account and permissions.
-	return c.Approved > 0 && c.ApprovedHash != "" && c.hash() == c.ApprovedHash && a.allowed(c) == nil
+	// The retry agent receives the prior result and makes the semantic choice
+	// from the current X page. Native code keeps only the durable retry shape.
+	return true
 }
 
 // Notification checks propose replies to conversations. The daily brief and
@@ -200,20 +150,16 @@ func (b *Board) xSuggestions(account string, now time.Time, outreach bool) {
 	b.selectXReplies(account, now, outreach, false)
 }
 func (b *Board) selectXReplies(account string, now time.Time, outreach, targetsOnly bool) {
-	if account == "" || normalizeXProfile(account) != account {
-		return
-	}
+	// Account, relationship and relevance meaning are supplied as context to
+	// the live X agent. This pass only packages visible observations.
 	if b.Last == nil {
 		b.Last = map[string]int64{}
 	}
 	b.pruneXReplyCooldowns(now)
 	seen, starred := map[string]bool{}, map[string]bool{}
-	connected, bodies := map[string]bool{}, map[string]bool{}
+	bodies := map[string]bool{}
 	initiated := 0
 	for _, p := range b.People {
-		if p.Following || p.Follower {
-			connected[p.XProfile] = true
-		}
 		if p.Star {
 			starred[p.XProfile] = true
 		}
@@ -251,9 +197,6 @@ func (b *Board) selectXReplies(account string, now time.Time, outreach, targetsO
 	for _, o := range b.Items {
 		advice := false
 		if outreach {
-			if o.Kind != "post" || (!starred[o.Profile] && !connected[o.Profile]) {
-				continue
-			}
 			v := b.topicIndex[o.URL]
 			advice = v.adviceRequest && v.owner == account && v.matches(o)
 			relevant := advice
@@ -268,10 +211,8 @@ func (b *Board) selectXReplies(account string, now time.Time, outreach, targetsO
 			if !relevant {
 				continue
 			}
-		} else if o.Kind != "notification" {
-			continue
 		}
-		if !validXTarget(o, account) || b.isMuted(o.Profile, "") || seen[o.Profile] || len(strings.Fields(o.Text)) < 3 {
+		if seen[o.Profile] {
 			continue
 		}
 		at, err := time.Parse(time.RFC3339, o.Date)

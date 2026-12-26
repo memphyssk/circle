@@ -8,7 +8,8 @@ import (
 
 type timelinePlan struct {
 	due, deep bool
-	// A nonempty map limits the scan to these lanes, each with its own depth.
+	// retry carries only bounded recovery context. The reader agent chooses
+	// the live lane and how far to continue from the current page.
 	retry map[string]bool
 }
 
@@ -17,13 +18,12 @@ type timelinePlan struct {
 // or turns an old failure into immediate work. These are read jobs only.
 func (a *Engine) timelinePlan(site string, now time.Time) timelinePlan {
 	inHours := now.Hour() >= 7 && now.Hour() < 23
-	if a.feed.blocked || a.Hello.Version != bridge.TabVersion || !a.sitePaired(site) {
+	if a.feed.blocked || a.Hello.Version != bridge.TabVersion {
 		return timelinePlan{}
 	}
 	last, deep := int64(0), int64(0)
-	owner := a.st.Settings.ownerID(site).profile
 	for _, s := range a.feed.scans {
-		if s.Site != site || s.Owner != owner || s.When > now.UnixMilli() || s.Lane == "profile" || s.Lane == "home" {
+		if s.Site != site || s.When > now.UnixMilli() {
 			continue
 		}
 		last = max(last, s.When)

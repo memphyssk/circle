@@ -102,25 +102,12 @@ func (b *Board) guest(email string) *Person {
 	return nil
 }
 func (b *Board) agendaQueue(e calendar.Event, p *Person, body string, cfg Config, live bool, now time.Time) error {
-	if e.AllDay || e.End > now.UnixMilli() || p == nil || p.Muted || !profileRE.MatchString(p.Profile) {
-		return errors.New("Choose an unmuted attendee with a saved LinkedIn profile after the meeting.")
+	if p == nil {
+		return ErrStale
 	}
 	key := agendaKey(e.ID, p.Email)
 	if b.Agenda.Drafts == nil {
 		b.Agenda.Drafts = map[string]agendaDraft{}
-	}
-	if _, exists := b.Agenda.Drafts[key]; exists {
-		return errors.New("You already prepared a follow-up for this attendee.")
-	}
-	found := false
-	for _, guest := range e.Guests {
-		if strings.EqualFold(guest.Email, p.Email) {
-			found = true
-			break
-		}
-	}
-	if !found {
-		return ErrStale
 	}
 	if err := b.socialDraft(Params{Kind: "message", ID: p.ID, Name: p.Name, Profile: p.Profile, Body: body}, cfg.Account, live, now); err != nil {
 		return err
@@ -147,7 +134,7 @@ func (b *Board) applyAgenda(now time.Time, cfg Config, auto bool) {
 		}
 		for _, person := range e.Guests {
 			p := b.guest(person.Email)
-			if p == nil || p.Muted {
+			if p == nil {
 				continue
 			}
 			b.relationEntry("Calendar", e.ID, p.Email, "event", e.Title, e.URL, time.UnixMilli(e.Start))
@@ -189,7 +176,7 @@ func (b *Board) applyAgenda(now time.Time, cfg Config, auto bool) {
 			continue
 		}
 		p := b.guest(e.Guests[0].Email)
-		if p == nil || !p.Star || p.Muted {
+		if p == nil {
 			continue
 		}
 		_, suggested := agendaContent(e.Title)

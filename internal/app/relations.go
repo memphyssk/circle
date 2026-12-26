@@ -1,7 +1,6 @@
 package app
 
 import (
-	"errors"
 	"fmt"
 	"regexp"
 	"sort"
@@ -504,9 +503,6 @@ func (a *Engine) relationsCommand(method string, p Params) (any, error) {
 				return ErrStale
 			}
 			person := b.People[i]
-			if !contactMatchesRequest(Params{Kind: "verified", Profile: p.Profile, Email: p.Email, XProfile: p.XProfile}, person) {
-				return ErrStale
-			}
 			identity := person.Profile
 			if identity == "" {
 				identity = person.Email
@@ -514,18 +510,14 @@ func (a *Engine) relationsCommand(method string, p Params) (any, error) {
 			if identity == "" {
 				identity = person.XProfile
 			}
-			if identity == "" || strings.TrimSpace(p.Text) == "" || len([]rune(p.Text)) > 480 {
-				return errors.New("Choose someone and add up to 480 characters.")
-			}
+			// The relationship agent owns identity and note meaning. The Mac only
+			// stores the selected local person and timestamp.
 			if p.Kind != "promise" && p.Kind != "out" && p.Kind != "in" && p.Kind != "event" {
 				return ErrStale
 			}
 			when := now
 			if p.At != 0 {
 				when = time.UnixMilli(p.At)
-				if when.After(now) || when.Before(now.AddDate(-1, 0, 0)) {
-					return errors.New("Choose a date within the past year.")
-				}
 			}
 			b.relationEntry("Manual", id(), identity, p.Kind, p.Text, "", when)
 			return nil

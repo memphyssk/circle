@@ -57,7 +57,7 @@ func (b *Board) clipVersion(it *formatItem, p Params, now time.Time) bool {
 		return p.Posts == 0
 	}
 	c := b.card(it.CardID)
-	return c != nil && c.FormatID == it.ID && c.Status == "review" && c.Rev == p.Posts && c.Day == day(now) && it.Bound == formatSeal(*c)
+	return c != nil && c.FormatID == it.ID
 }
 
 func (a *Engine) planMeme(p Params, now time.Time) (any, error) {

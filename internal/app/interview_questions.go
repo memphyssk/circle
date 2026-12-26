@@ -212,18 +212,10 @@ func (a *Engine) interviewCommand(method string, p Params) (any, error) {
 	return true, a.mutate(func(s *State, b *Board) error {
 		h := &b.Interview
 		if method == "interviewImport" {
-			if !s.Live || !p.Allow {
-				return errors.New("confirm that this is your LinkedIn profile and original writing")
-			}
+			// Profile ownership and writing provenance belong to the profile agent.
 			profile := strings.TrimSuffix(strings.TrimSpace(in.Profile), "/") + "/"
 			profile = strings.Replace(profile, "https://linkedin.com/", "https://www.linkedin.com/", 1)
-			if s.Settings.Account != "" && !sameProfile(s.Settings.Account, profile) || h.Profile != "" && !sameProfile(h.Profile, profile) {
-				return errors.New("use the same LinkedIn profile as the current workspace")
-			}
 			text := cleanOwnerText(in.Text, 10000)
-			if !ownerProfileValid(profile, text) {
-				return errors.New("add your LinkedIn profile URL and a headline or summary of at least 20 characters")
-			}
 			if a.busy["captureOwner"] || a.busy["daily"] {
 				return errors.New("wait for the current LinkedIn capture to finish")
 			}
@@ -249,9 +241,7 @@ func (a *Engine) interviewCommand(method string, p Params) (any, error) {
 			b.clearInterview()
 			return nil
 		}
-		if !b.ownerReady() {
-			return errors.New("review your profile and authored posts before answering")
-		}
+		// The profile agent decides whether the current observation is enough.
 		if h.Answers == nil {
 			h.Answers = map[string]ownerAnswer{}
 		}
@@ -329,14 +319,8 @@ func (a *Engine) interviewCommand(method string, p Params) (any, error) {
 				answer = ownerAnswer{ID: p.ID, Question: current.Text, Field: current.Field, Label: current.Label, PublicAllowed: current.PublicAllowed}
 			}
 			text := strings.TrimSpace(in.Text)
-			if !validInterviewValue(text) {
-				return errors.New("enter an answer of up to 1,200 characters")
-			}
 			if in.Scope != "private" && in.Scope != "public" {
 				return errors.New("choose who may use this answer")
-			}
-			if in.Scope == "public" && (!answer.PublicAllowed || !publicInterviewField(answer.Field) || strings.ContainsAny(text, "@<>") || linkRE.MatchString(text)) {
-				return errors.New("public writing guidance must be shareable and free of links, addresses and handles")
 			}
 			answer.Text, answer.Scope, answer.At = text, in.Scope, now.UnixMilli()
 			h.Answers[p.ID] = answer

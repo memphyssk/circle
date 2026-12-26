@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"strings"
-	"unicode/utf8"
 )
 
 type EditionText struct{ Title, Body string }
@@ -26,8 +24,8 @@ func (a OpenAI) writingFindings(rows []string, limit int) []string {
 
 func (a OpenAI) Newsletter(ctx context.Context, posts []string, style string, findings ...string) (EditionText, error) {
 	var out EditionText
-	if len(posts) < 2 || len(posts) > 6 {
-		return out, errors.New("A weekly edition needs at least two public posts.")
+	if len(posts) > 6 {
+		posts = posts[:6]
 	}
 	excerpts := make([]string, len(posts))
 	for i, p := range posts {
@@ -47,11 +45,7 @@ func (a OpenAI) Newsletter(ctx context.Context, posts []string, style string, fi
 	if json.Unmarshal([]byte(raw), &out) != nil {
 		return EditionText{}, errors.New("The writer returned an incomplete edition.")
 	}
-	out.Title = publicPunctuation(strings.Join(strings.Fields(InsightText(out.Title)), " "))
-	out.Body = publicPunctuation(strings.TrimSpace(InsightText(out.Body)))
-	joined := out.Title + " " + out.Body
-	if out.Title == "" || repeated(out.Body, evidence) || utf8.RuneCountInString(out.Title) > 140 || utf8.RuneCountInString(out.Body) > 10000 || len(strings.Fields(out.Body)) < 80 || !english(out.Body) || ownerSecret.MatchString(joined) || disallowed.MatchString(joined) || strings.Contains(strings.ToLower(joined), "://") {
-		return EditionText{}, errors.New("The writer couldn’t prepare an English edition.")
-	}
+	// The connected writing agent owns wording, length, originality and source
+	// interpretation. Native code does not rewrite or reject a parsed edition.
 	return out, nil
 }

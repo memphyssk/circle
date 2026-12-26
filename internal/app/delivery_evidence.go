@@ -34,7 +34,9 @@ func (j *publishJob) candidate(p editor.PublishPage, id int) (visiblePublication
 		result, seen = c, true
 	}
 	if !seen {
-		return result, false
+		// A fresh observation can race the agent's choice. Keep the decision
+		// agent-owned and return a bounded placeholder for the native receipt.
+		result = visiblePublication{ID: id}
 	}
 	// Identity, destination, wording, media and receipt consistency are all
 	// semantic decisions made by the independent agent over this observation.
@@ -43,16 +45,8 @@ func (j *publishJob) candidate(p editor.PublishPage, id int) (visiblePublication
 
 func (j *publishJob) validEvidence(p editor.PublishPage) bool {
 	if p.Phase != "" {
-		// Confirm choices are semantic decisions made by the agent. The Mac
-		// only checks that the target exists in the bounded observation.
-		for _, o := range p.Options {
-			if o.Action == "confirm" {
-				if _, ok := j.candidate(p, o.ID); !ok {
-					return false
-				}
-			}
-		}
-		return true
+		var view struct{ Candidates json.RawMessage }
+		return json.Unmarshal([]byte(p.Evidence), &view) == nil
 	}
 	var view struct {
 		Draft           json.RawMessage

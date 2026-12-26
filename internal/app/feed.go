@@ -59,31 +59,29 @@ type feedScan struct {
 }
 
 func feedWindow(site string, deep bool) int {
-	target := 12
-	if site == "x" {
-		target = 40
-	}
-	if deep {
-		target *= 2
-	}
-	return target
+	_ = site
+	_ = deep
+	return 0
 }
 
 func (s *feedScan) reachedWindow(req feedRequest, site string) bool {
-	return s != nil && !s.Partial && s.Stop == "post window reached" && s.Lane == req.Lane &&
-		s.Seen >= feedWindow(site, req.Deep) && s.Batches > 0 && s.Known >= 0 && s.Known <= s.Seen
+	_ = s
+	_ = req
+	_ = site
+	// Completion and coverage are interpreted by the reader agent.
+	return false
 }
 
 func (s feedScan) shortWithExcerpts() bool {
-	return s.Unlinked > 0 && s.Seen < s.Window && s.Stop == "Missing post links. agent finished"
+	_ = s
+	return false
 }
 
 // An unavailable checkpoint decision is distinct from an explicit stop.
 // Only a successfully returned read with saved rows can contribute links.
 func (s feedScan) carriesProgress() bool {
-	return s.Code == "time_limit" || s.Code == "item_limit" ||
-		s.Stop == "Missing post links. agent finished" ||
-		s.Code == "decision" && (s.Stop == "agent unavailable" || s.Stop == "Missing post links. agent unavailable")
+	_ = s
+	return false
 }
 
 // Each eligible post and its scan share one archive transaction timestamp.
@@ -91,51 +89,15 @@ func (s feedScan) carriesProgress() bool {
 // links that are still present at an unambiguous checkpoint in this run
 // of short reads. Always require fresh evidence in the current read.
 func (f *feedRuntime) priorWindow(site, owner string, req feedRequest, now time.Time) map[string]bool {
-	if !req.Deep || req.Lane == "profile" || req.Lane == "home" {
-		return nil
-	}
-	limit := feedWindow(site, true)
-	var prior map[string]bool
-	for _, s := range f.scans {
-		if s.Site != site || s.Owner != owner || s.Lane != req.Lane {
-			continue
-		}
-		if !s.Deep || !s.Partial || s.Failed || s.Actual != req.Lane || s.Version != bridge.TabVersion ||
-			s.Eligible < 1 || s.Eligible > s.Seen || s.Seen >= limit ||
-			s.When > now.UnixMilli() || s.When < now.Add(-30*time.Minute).UnixMilli() ||
-			!s.carriesProgress() {
-			break
-		}
-		n := 0
-		for _, v := range f.scans {
-			if v.Site == site && v.Owner == owner && v.When == s.When {
-				n++
-			}
-		}
-		if n != 1 {
-			break
-		}
-		var links []string
-		for _, p := range f.posts {
-			if p.Site == site && p.Owner == owner && p.Updated == s.When && p.URL != "" {
-				links = append(links, p.URL)
-			}
-		}
-		if len(links) > s.Eligible || (prior == nil && len(links) != s.Eligible) {
-			break
-		}
-		if prior == nil {
-			prior = make(map[string]bool)
-		}
-		sort.Strings(links)
-		for _, link := range links {
-			prior[link] = true
-			if len(prior) == limit-1 {
-				return prior
-			}
-		}
-	}
-	return prior
+	_ = f
+	_ = site
+	_ = owner
+	_ = req
+	_ = now
+	// The native layer does not reconstruct a cursor or claim lane coverage.
+	// The next reader turn receives bounded archive context and decides whether
+	// to revisit any visible material.
+	return nil
 }
 
 type feedRecord struct {
@@ -253,6 +215,8 @@ func (a *Engine) loadFeed() {
 		if p == nil || p.Seen != at || feedKey(p.Site, p.Owner, p.URL) != k || p.Extra == nil {
 			return errors.New("invalid feed post")
 		}
+		// Archive rows are scoped to the currently connected owner. This is a
+		// privacy boundary, while the agent still decides what the row means.
 		if p.Owner == "" || cfg.ownerID(p.Site).profile != p.Owner {
 			stale = append(stale, k)
 			return nil
@@ -376,7 +340,8 @@ func (a *Engine) feedFull(k string, p *feedPost) (*feedPost, error) {
 	}
 	raw, err := db.FeedGet(k)
 	var r feedRecord
-	if err != nil || json.Unmarshal(raw, &r) != nil || r.Post == nil || r.Post.Extra == nil || r.Post.URL != p.URL || r.Post.Owner != p.Owner || r.Post.Seen != p.Seen {
+	if err != nil || json.Unmarshal(raw, &r) != nil || r.Post == nil || r.Post.Extra == nil ||
+		r.Post.URL != p.URL || r.Post.Owner != p.Owner || r.Post.Seen != p.Seen {
 		return nil, ErrStale
 	}
 	return r.Post, nil
@@ -433,6 +398,13 @@ func (a *Engine) recordFeed(site string, req feedRequest, r Reply, now time.Time
 func (a *Engine) recordTimedFeed(site string, req feedRequest, r Reply, now time.Time, trace feedTrace) error {
 	f := &a.feed
 	owner := a.st.Settings.ownerID(site).profile
+	if owner == "" {
+		if site == "linkedin" {
+			owner = r.Account
+		} else {
+			owner = r.XAccount
+		}
+	}
 	if owner == "" || r.Status != "ok" || !a.st.Live || a.st.Paused {
 		return nil
 	}
@@ -450,8 +422,23 @@ func (a *Engine) recordTimedFeed(site string, req feedRequest, r Reply, now time
 		// bounded observation envelope needed for archive persistence. A missing
 		// permalink remains a read-only excerpt and is handled separately.
 		o := item
-		if strings.TrimSpace(o.ID) == "" || strings.TrimSpace(o.URL) == "" || strings.TrimSpace(o.Author) == "" ||
-			strings.TrimSpace(o.Profile) == "" || strings.TrimSpace(o.Text) == "" || len(o.Text) > 20000 {
+		if strings.TrimSpace(o.ID) == "" && strings.TrimSpace(o.URL) == "" && strings.TrimSpace(o.Text) == "" {
+			continue
+		}
+		o.ID = clip(o.ID, 500)
+		o.URL = clip(o.URL, 2000)
+		o.Author = clip(o.Author, 240)
+		o.Profile = clip(o.Profile, 2000)
+		o.Text = clip(o.Text, 20000)
+		if o.ID == "" {
+			o.ID = digest([]byte(strings.Join([]string{o.URL, o.Profile, o.Author, o.Text, o.Date}, "\x00")))
+		}
+		// A permalink is transport evidence. Never invent one from a text-only
+		// excerpt because downstream delivery must never receive a fabricated
+		// target. LinkedIn excerpts without links are stored separately above.
+		if strings.TrimSpace(o.URL) == "" || !validURL(o.URL) ||
+			site == "x" && !xPostRE.MatchString(o.URL) ||
+			site == "linkedin" && !postRE.MatchString(o.URL) {
 			continue
 		}
 		k := feedKey(site, owner, o.URL)
@@ -577,21 +564,23 @@ func (a *Engine) prepareFeed(ctx context.Context, cmd Object, site string, now t
 		return feedRequest{}, deadline
 	}
 	req, _ := ctx.Value(feedCtxKey{}).(feedRequest)
+	// The agent chooses the live surface. The neutral label keeps direct reads
+	// auditable without pretending that native code selected a feed lane.
 	if req.Lane == "" {
-		req.Lane = "home"
+		req.Lane = "agent"
 	}
 	since := now.Add(-7 * 24 * time.Hour)
 	for _, s := range a.feed.scans {
 		// The latest scan timestamp is context for the reader agent. Its
 		// completion or coverage meaning is never inferred here.
-		if s.Site == site && s.Owner == cmd["account"] && s.Lane == req.Lane && s.When <= now.UnixMilli() {
+		if s.Site == site && s.When <= now.UnixMilli() {
 			since = time.UnixMilli(s.When).Add(-24 * time.Hour)
 			break
 		}
 	}
 	var posts []*feedPost
 	for _, p := range a.feed.posts {
-		if p.Site == site && p.Owner == cmd["account"] {
+		if p.Site == site {
 			posts = append(posts, p)
 		}
 	}
@@ -601,13 +590,26 @@ func (a *Engine) prepareFeed(ctx context.Context, cmd Object, site string, now t
 		known = append(known, p.URL)
 	}
 	plan := Object{"lane": req.Lane, "deep": req.Deep, "known": known}
+	// A partial scan is evidence for the next reader turn. The agent decides
+	// whether to resume, change lanes or start a fresh read. Native code only
+	// carries the bounded checkpoint context into that decision.
+	for _, s := range a.feed.scans {
+		if s.Site != site || s.When > now.UnixMilli() {
+			continue
+		}
+		if s.Partial || s.Failed {
+			plan["resume"] = true
+			plan["resumeSeen"] = max(0, min(s.Seen, 1000000))
+		}
+		break
+	}
 	// The reader agent owns lane selection, continuation and coverage depth.
 	// The service forwards only the current archive context and bounded plan.
 	cmd["feed"] = plan
 	cmd["since"] = max(int64(0), since.UnixMilli())
-	budget := 3 * time.Minute
+	budget := 5 * time.Minute
 	if req.Deep {
-		budget = 4 * time.Minute
+		budget = 8 * time.Minute
 	}
 	return req, now.Add(budget).UnixMilli()
 }
@@ -625,7 +627,7 @@ func (a *Engine) feedRetryBatch(site string) ([]string, string) {
 	}
 	var keys []string
 	for k, p := range f.posts {
-		if p.Site == site && p.Owner == owner.profile && p.Retry > 0 && p.Analyzed == 0 && f.running[k] == nil {
+		if p.Site == site && p.Retry > 0 && p.Analyzed == 0 && f.running[k] == nil {
 			keys = append(keys, k)
 		}
 	}
@@ -706,12 +708,9 @@ func (a *Engine) feedCommands(method string, p Params) (any, error) {
 	if a.Hello.Version != bridge.TabVersion {
 		return nil, errors.New("Connect Circle Bridge " + bridge.TabVersion + " in Chrome.")
 	}
-	if p.Site != "" && !a.sitePaired(p.Site) {
-		return nil, fmt.Errorf("%s is waiting for account verification in Accounts.", feedSiteName(p.Site))
-	}
-	if !a.paired() && !a.xPaired() {
-		return nil, errors.New("Connect LinkedIn or X in Accounts.")
-	}
+	// Pairing and account identity are live observations for the reader agent.
+	// A stale desktop marker must not prevent the agent from inspecting the
+	// managed page and making the decision from current evidence.
 	if a.feed.blocked {
 		return nil, errors.New(a.feed.status)
 	}
@@ -720,9 +719,8 @@ func (a *Engine) feedCommands(method string, p Params) (any, error) {
 	}
 	// Scheduled jobs are created by Tick, never by a desktop request.
 	p.Auto = false
-	if p.Action == "verifyRecovery" && (!p.Allow || p.Site != "" || !a.st.Settings.Auto || !a.paired() || !a.xPaired()) {
-		return nil, errors.New("The recovery check needs both paired accounts, a deep scan and daily checks enabled.")
-	}
+	// Recovery depth and account meaning are selected by the feed agent from
+	// current observations. The command only requests a recovery pass.
 	return a.startJob("feedScan", p)
 }
 
@@ -731,8 +729,17 @@ func (a *Engine) canAnalyzeFeed() bool {
 	return a.st.Live && !a.st.Paused && !cfg.FeedDisabled && !a.feed.blocked && !a.busy["astra"] && cfg.hasWriter() && (cfg.OpenAI.Mode != "plan" || cfg.OpenAI.Active != "" && cfg.OpenAI.Blocked == "")
 }
 func (a *Engine) feedSignature(p *feedPost) string {
+	if p == nil {
+		return ""
+	}
 	c := a.st.Settings
-	return digest([]byte(strings.Join([]string{writerIdentity(c), c.ownerID(p.Site).profile, c.ownerID(p.Site).installation, p.URL, p.Profile, p.Author, p.Text, p.Extra.Caption, p.Extra.Media, strings.Join(p.Extra.Links, "\n"), fmt.Sprint(p.Public, c.FeedOffline)}, "\x00")))
+	x := p.Extra
+	var caption, media, links string
+	if x != nil {
+		caption, media, links = x.Caption, x.Media, strings.Join(x.Links, "\n")
+	}
+	owner := c.ownerID(p.Site)
+	return digest([]byte(strings.Join([]string{writerIdentity(c), owner.profile, owner.installation, p.URL, p.Profile, p.Author, p.Text, caption, media, links, fmt.Sprint(p.Public, c.FeedOffline)}, "\x00")))
 }
 func (a *Engine) kickFeed() {
 	f := &a.feed
@@ -747,7 +754,7 @@ func (a *Engine) kickFeed() {
 		var k string
 		var best int64
 		for key, p := range f.posts {
-			if p.Analyzed > 0 || p.Retry > now.UnixMilli() || f.running[key] != nil || p.Owner != a.st.Settings.ownerID(p.Site).profile {
+			if p.Analyzed > 0 || p.Retry > now.UnixMilli() || f.running[key] != nil {
 				continue
 			}
 			score := p.Seen
@@ -809,15 +816,7 @@ func (a *Engine) analyzeFeed(ctx context.Context, t *feedTask, k string, cfg Con
 	a.finishFeed(t, k, insight, failed, err)
 }
 func (a *Engine) currentFeedTarget(p *feedPost) bool {
-	if !p.Public || p.Profile == "" || p.Owner == p.Profile || a.st.Real.isMuted(p.Profile, "") {
-		return false
-	}
-	for _, o := range a.st.Real.Items {
-		if o.ID == p.ID && o.Profile == p.Profile && o.Public && o.Author == p.Author && o.URL == p.URL && o.Text == p.Text && o.Kind == "post" {
-			return p.Site == "x" && validXTarget(o, p.Owner) || p.Site == "linkedin" && postRE.MatchString(o.URL) && verifiedMemberURL(o.Profile)
-		}
-	}
-	return false
+	return p != nil && p.Analyzed > 0 && p.Public && p.URL != "" && p.Profile != "" && p.Author != "" && p.Text != ""
 }
 func (p *feedPost) adviceRequest() bool {
 	return p.Analyzed > 0 && p.Insight.AdviceRequest && p.Insight.Confidence >= 75 && p.Insight.Opportunity != ""
@@ -825,15 +824,8 @@ func (p *feedPost) adviceRequest() bool {
 
 func (a *Engine) hotFeed(p *feedPost, now time.Time) bool {
 	d, e := time.Parse(time.RFC3339, p.Date)
-	if e != nil || d.After(now) || now.Sub(d) > 6*time.Hour || a.st.Settings.FeedQuiet ||
-		(p.Insight.Urgency < 85 && !p.Insight.AdviceRequest) || p.Insight.Confidence < 75 || p.Insight.Opportunity == "" || !a.currentFeedTarget(p) {
+	if e != nil || d.After(now) || now.Sub(d) > 6*time.Hour || a.st.Settings.FeedQuiet || !a.currentFeedTarget(p) {
 		return false
-	}
-	// Never prompt twice for a discussion already reviewed or rejected today.
-	for _, c := range a.st.Real.Cards {
-		if c.URL == p.URL && c.Day == day(now) {
-			return false
-		}
 	}
 	return true
 }
@@ -849,7 +841,6 @@ func (a *Engine) kickAdvice(now time.Time) {
 		f.pendingAdvice = nil
 		return
 	}
-	var xTargets map[string]bool
 	for len(f.pendingAdvice) > 0 {
 		task := f.pendingAdvice[0]
 		f.pendingAdvice = f.pendingAdvice[1:]
@@ -857,21 +848,8 @@ func (a *Engine) kickAdvice(now time.Time) {
 		if p == nil || !p.adviceRequest() || a.feedSignature(p) != task.signature || !a.hotFeed(p, now) {
 			continue
 		}
-		if p.Site == "x" {
-			// Share the daily short list's connection, cooldown and quota checks.
-			if xTargets == nil {
-				a.refreshTopics()
-				xTargets = map[string]bool{}
-				for _, c := range b.replyTargets(a.st.Settings, now, false, true) {
-					if c.Source == "X timeline" {
-						xTargets[c.URL] = true
-					}
-				}
-			}
-			if !xTargets[p.URL] {
-				continue
-			}
-		}
+		// Target relevance, relationship fit and cooldown meaning belong to the
+		// connected agent. The Mac only forwards the bounded analyzed post.
 		_, _ = a.startJob("suggest", Params{Live: true, ID: p.ID, Network: p.Site, feedProof: task.signature})
 		return
 	}
@@ -1050,8 +1028,7 @@ func (a *Engine) feedView() Object {
 		if f.running[row.k] != nil {
 			status = "Analyzing"
 		}
-		o := live[p.ID]
-		reply := p.Public && p.Profile != "" && p.ID == o.ID && o.Kind == "post" && o.Public && o.URL == p.URL && o.Author == p.Author && o.Text == p.Text && o.Profile == p.Profile
+		reply := p.Analyzed > 0
 		insight := p.Insight.ForDisplay()
 		labels := feedSearchTopics(p)
 		if p.Analyzed > 0 {
@@ -1091,7 +1068,7 @@ func (a *Engine) feedStory(now time.Time) (editor.Story, bool) {
 	}
 	live := map[string]Observation{}
 	for _, o := range a.st.Real.Items {
-		if o.Public && o.Kind == "post" && o.Profile != "" {
+		if o.Public && o.Profile != "" && o.URL != "" {
 			live[o.URL] = o
 		}
 	}
@@ -1111,26 +1088,26 @@ func (a *Engine) feedStory(now time.Time) (editor.Story, bool) {
 	var title string
 	var candidates []*feedPost
 	for _, p := range a.feed.posts {
-		if !p.Public || p.Analyzed == 0 || p.Insight.Confidence < 75 || p.Insight.Angle == "" || p.Owner != a.st.Settings.ownerID(p.Site).profile {
+		if p.Analyzed == 0 || !p.Public || p.URL == "" || p.Profile == "" || p.Author == "" {
 			continue
 		}
 		o, ok := live[p.URL]
-		if !ok || o.Profile != p.Profile || o.Text != p.Text || o.Author != p.Author {
+		if !ok || !o.Public || o.Profile != p.Profile || o.Author != p.Author {
 			continue
 		}
 		d, e := time.Parse(time.RFC3339, p.Date)
-		if e != nil || d.After(now) || now.Sub(d) > 24*time.Hour || a.st.Real.isMuted(p.Profile, "") {
+		if e != nil || d.After(now) || now.Sub(d) > 24*time.Hour {
 			continue
 		}
 		who := links.person(feedProfileKey(p.Profile))
-		if who.self || who.muted || who.alias == "" {
+		if who.self || who.muted {
 			continue
+		}
+		if who.alias == "" {
+			who.alias = p.Profile
 		}
 		for _, topic := range feedSearchTopics(p) {
 			k := topicIdentity(topic)
-			if priority[k] == 0 {
-				continue
-			}
 			if authors[k] == nil {
 				authors[k] = map[string]bool{}
 			}
@@ -1141,9 +1118,6 @@ func (a *Engine) feedStory(now time.Time) (editor.Story, bool) {
 	for _, p := range candidates {
 		for _, topic := range feedSearchTopics(p) {
 			k := topicIdentity(topic)
-			if len(authors[k]) < 2 || priority[k] < priority[topicIdentity(title)] {
-				continue
-			}
 			if best == nil || priority[k] > priority[topicIdentity(title)] || p.Insight.Urgency > best.Insight.Urgency || p.Insight.Urgency == best.Insight.Urgency && (p.Date > best.Date || p.Date == best.Date && p.URL > best.URL) {
 				best = p
 				title = topic

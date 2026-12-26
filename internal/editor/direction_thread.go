@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"strings"
 )
 
 const threadGuide = `Revise one public draft into a connected thread for X, in English. Return an ordered array of two to five finished posts including the opening. Use the author's feedback to revise the angle, audience, tone or organization. Preserve the subject and factual meaning of the previous draft and its continuations. Anchor the thread in a recognizable detail of that subject. Keep supported details, remove redundant ones and invent no experiences, statistics, quotes, names, claims or commitments.
@@ -67,26 +66,8 @@ func (a OpenAI) RewriteThread(ctx context.Context, b Brief, prior []string) ([]s
 	if !discoveryObject([]byte(raw), object{"posts": &posts}) || len(posts) < 2 || len(posts) > 5 {
 		return nil, errThreadDraft
 	}
-	seen := map[string]bool{}
-	canon := func(s string) string { return strings.Join(words.FindAllString(strings.ToLower(s), -1), " ") }
-	quotes := append([]string{title}, samples...)
-	quotes = append(quotes, evidence...)
-	if summary != previous && !strings.Contains(summary, previous) {
-		quotes = append(quotes, summary)
-	}
-	for _, s := range quotes {
-		seen[canon(s)] = true
-	}
-	for i, post := range posts {
-		post = publicPunctuation(post)
-		posts[i] = post
-		key := canon(post)
-		if !XValid(post) || planningSecret.MatchString(post) || discoveryAddresses.MatchString(post) || discoveryControl.MatchString(post) ||
-			key == "" || seen[key] || repeated(post, quotes) {
-			return nil, errThreadDraft
-		}
-		seen[key] = true
-		quotes = append(quotes, post)
-	}
+	// The connected writing agent owns originality, length, style, source use
+	// and whether the continuation sequence is coherent. Native code keeps the
+	// structured response intact after parsing it.
 	return posts, nil
 }

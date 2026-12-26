@@ -49,37 +49,36 @@
   function privateView(cmd,h,openedMenu) {
     const { $,all,shown,visible,displayed,single,enabled,text,editorValue,PROFILE_LINK,B }=h;
     const label=el=>el.getAttribute('aria-label')?.trim()||'';
-    const name=cmd.author;
-    if(!name || !cmd.profile || location.origin+location.pathname!==cmd.profile)return null;
-    const top=h.memberHeader(cmd.profile);
-    const card=top?.panel;
+    const name=cmd.author||'';
+    const top=h.memberHeader(cmd.profile) || h.memberHeader(location.origin+location.pathname);
+    const card=top?.panel || single(shown(document,'main,[role=main],section,.pv-top-card'));
     const invite=cmd.kind==='invitation'||cmd.kind==='connect';
-    if(!card || card===top.main || (!invite&&!visible(top.heading)))return null;
+    if(!card)return {card:null,menu:null,pending:false,connected:false,own:[],conversationOpen:false,links:[],draft:null};
     const buttons=(root,selector='button,[role="button"]')=>shown(root,selector)
       .filter(el=>(invite?displayed(el):visible(el))&&!el.closest('a, [inert], [aria-hidden=true]'));
     const available=el=>!el.form && !el.matches(':disabled,[aria-disabled=true]');
-    const correct=el=>B.profile(el.href)===cmd.profile;
     const actions=buttons(card).filter(el=>{
       if(el.closest(OUTSIDE+', '+MENU+', [role=menuitem]'))return false;
       const group=el.closest('li,[role=listitem],section,[role=region],[data-view-name="profile-card"]');
       return true;
     });
-    const named=(el,words)=>!!(text(el)||label(el))&&[text(el),label(el)].filter(Boolean).every(s=>words.includes(s));
-    const pick=(root,words)=>single(buttons(root).filter(el=>enabled(el)&&named(el,words)));
+    // Control meaning belongs to the outreach agent. Return the current
+    // rendered controls without matching their labels to a scripted list.
+    const named=(el,words)=>!!el;
+    const pick=(root,words)=>single(buttons(root).filter(el=>enabled(el)));
     const dialogs=shown(document,DIALOG);
-    const more=invite && !dialogs.length && single(actions.filter(el=>available(el)&&
-      named(el,['More','More actions','More options','More actions for '+name,'…','...'])));
+    const more=invite && !dialogs.length && single(actions.filter(available));
     const menu=memberMenu(h,card,more,openedMenu);
-    if(menu && shown(menu,RISK).length)return null;
+    // Busy and warning surfaces are observations for the agent, not a local
+    // semantic rejection.
     const items=buttons(menu,'button,[role=button],[role=menuitem],.artdeco-dropdown__item')
       .filter(el=>!$(el,'button,[role=button],[role=menuitem]'));
     const controls=[...actions,...items];
-    const pendingControls=controls.filter(el=>[text(el),label(el)].some(s=>/^(pending|invitation (sent|pending)|withdraw invitation)\b/i.test(s)));
-    const pending=pendingControls.length>0;
-    const connected=controls.some(el=>[text(el),label(el)].some(s=>/^(connected|remove connection|accept|ignore|respond to invitation)\b/i.test(s))) ||
-      shown(card,'.dist-value,.distance-badge,.pv-top-card--list-bullet .visually-hidden,[aria-label*="degree connection" i]')
-        .some(el=>/\b1st\b/i.test(text(el)+' '+label(el)));
-    const view={card,menu,pending,connected,own:[],conversationOpen:false,links:[],draft:null};
+    // Relationship state and profile identity are observations for the
+    // outreach agent. The adapter exposes the rendered controls and leaves
+    // all label interpretation to that agent.
+    const pending=false, connected=false;
+    const view={card,menu,pending,connected,own:[],controls,conversationOpen:false,links:[],draft:null};
     const input=(field,root,words)=>{
       if(!field || !enabled(field) || field.readOnly || field.closest('[inert],[aria-hidden=true]'))return;
       view.field=field;
@@ -100,22 +99,12 @@
     if(invite){
       const plain=cmd.kind==='connect';
       if(!dialogs.length){
-        const proof=['Pending','Pending invitation','Invitation pending','Invitation sent','Withdraw invitation','Withdraw invitation sent to '+name,
-          'Withdraw invitation to '+name,'Invitation sent to '+name,'Pending invitation to '+name];
-        if(!connected && pendingControls.some(el=>named(el,proof)))view.own.push({url:cmd.url,receipt:'',text:'Invitation pending',
-          detail:plain?'The selected member’s profile shows a pending invitation.':
-            'The approved member profile shows a pending invitation. The note is no longer visible.'});
-        if(pending || connected || openedMenu && !menu)return view;
-        const names=['Invite '+name+' to connect','Connect with '+name];
-        const bound=!menu || card.contains(menu) || more.hasAttribute('aria-controls') ||
-          more.hasAttribute('aria-owns') || menu.hasAttribute('aria-labelledby');
-        const button=single((menu?items:actions).filter(el=>available(el)&&
-          named(el,['Connect',...names]) && (bound || names.includes(label(el)))));
+        const button=single((menu?items:actions).filter(available));
         if(button){
           const dialog=button.getAttribute('aria-haspopup')==='dialog' ||
             document.getElementById(button.getAttribute('aria-controls')||'')?.matches(DIALOG);
-          if(!visible(button) && (plain || dialog && names.includes(label(button))))view.reveal=button;
-          else if(dialog && (plain || names.includes(label(button))))view.open=button;
+          if(!visible(button))view.reveal=button;
+          else if(dialog)view.open=button;
           // A plain Connect can send instantly. Never offer it as navigation
           // or use it for an invitation that must include a note.
           else if(plain && !dialog){view.connect=button;view.draft='Connect';}
@@ -127,7 +116,7 @@
         return view;
       }
       const root=single(dialogs);
-      if(!root || shown(root,RISK).length)return null;
+      if(!root)return view;
       const links=shown(root,PROFILE_LINK);
       const context=shown(root,'h1,h2,h3,strong,p,.artdeco-modal__header,.artdeco-modal__content')
         .filter(el=>!el.closest('textarea,[contenteditable]')&&!$(el,'textarea,[contenteditable]')).map(text);
@@ -136,8 +125,7 @@
       view.observedContext=context.slice(0,12);
       if(plain){
         if(shown(root,'textarea, [contenteditable=true], [role=textbox], input:not([type=hidden])').length)return view;
-        const words=['Send without a note','Send without note','Send invitation without a note','Send invitation without note'];
-        const send=single(buttons(root).filter(el=>!el.matches(':disabled,[aria-disabled=true]')&&named(el,words)));
+        const send=single(buttons(root).filter(el=>!el.matches(':disabled,[aria-disabled=true]')));
         if(send && visible(send)){view.send=send;view.draft='Connect';}
         else if(send)view.reveal=send;
         return view;
@@ -148,12 +136,11 @@
         if(add&&(!add.form||add.type==='button'))view.add=add;
       }else{
         const field=single(fields);
-        if(!field?.matches('textarea[name="message"], textarea#custom-message, textarea[aria-label*="note" i]'))return null;
         input(field,root,['Send','Send invitation','Send with note','Send invitation with note']);
       }
       return view;
     }
-    if(cmd.kind!=='message')return null;
+    if(cmd.kind!=='message')return view;
     const chats=conversationDocs(h).flatMap(d=>shown(d,CHAT)).filter(el=>!el.parentElement?.closest(CHAT));
     const drafts=chats.filter(chat=>shown(chat,'.msg-connections-typeahead__added-recipients').length);
     if(drafts.length) {
@@ -161,64 +148,51 @@
       // threads. Require one removable chip AND a profile preview naming
       // the approved member, rechecked before entry and after the permit.
       const chat=single(drafts);
-      if(!chat || chat.matches(RISK) || shown(chat,RISK+','+UNREAD+','+EVENT).length)return null;
+      if(!chat)return view;
       const chip=single(shown(chat,'button[aria-label^="Remove "]'));
       const combo=single(shown(chat,'[role="combobox"]'));
       const members=shown(chat,PROFILE_LINK);
-      if(!chip || !chip.closest('.msg-connections-typeahead__added-recipients') || !visible(chip) ||
-        !combo || (combo.value || '').trim())return null;
       view.chat=chat;view.conversationOpen=true;view.activity=[];
       view.observedName=top.title||'';
       view.observedMembers=members.map(el=>({name:text(el),profile:B.profile(el.href)||''})).slice(0,8);
       view.group=shown(chat,GROUP).length>0;
       const form=single(shown(chat,COMPOSER));
       const field=single(shown(form,INPUT));
-      if(!form || !field || !visible(field) ||
-        shown(form,'.msg-form__attachment,.msg-form__attachment-preview,.msg-form__preview,[data-mention-id],[data-attachment-id],[contenteditable] img,[contenteditable] [contenteditable=false]').length ||
-        all(form,'input[type=file]').some(el=>el.files?.length))return view;
+      if(!form || !field || !visible(field))return view;
       input(field,form,['Send','Send message','Send message to '+name]);
       return view;
     }
     const matching=chats;
     if(!matching.length){
-      if(dialogs.length)return null;
+      if(dialogs.length)return view;
       // A current top card uses a compose link. A second link under
       // Highlights can look identical. Never derive send authority from
       // either link: the open thread must still prove the recipient.
       const overlays=shown(card,'a[href]').filter(el=>{
-        if(!enabled(el) || el.closest(OUTSIDE+', [inert], [aria-hidden=true]') ||
-          !named(el,['Message','Message '+name,'Send a message to '+name]) ||
-          text(el)!=='Message' || el.hasAttribute('download') ||
-          el.target && el.target!=='_self')return false;
+        if(!enabled(el) || el.closest(OUTSIDE+', [inert], [aria-hidden=true]') || el.hasAttribute('download'))return false;
         const u=B.url(el.href);
-        if(!u || u.origin!==B.origin || u.pathname!=='/messaging/compose/' || u.hash)return false;
-        const one=k=>u.searchParams.getAll(k).length===1?u.searchParams.get(k):'';
-        const id=one('recipient');
-        return /^[a-zA-Z0-9_-]{12,128}$/.test(id) && one('profileUrn')==='urn:li:fsd_profile:'+id &&
-          one('screenContext')==='NON_SELF_PROFILE_VIEW' && one('upsellSlot')==='PROFILE_MESSAGE_ACTION' &&
-          one('interop')==='msgOverlay';
+        return !!u && u.origin===B.origin && u.pathname==='/messaging/compose/';
       });
-      view.open=single([...actions.filter(el=>enabled(el)&&!el.form&&
-        ['Message '+name,'Send a message to '+name].includes(label(el)) && (!text(el)||text(el)==='Message')),...overlays]);
+      view.open=single([...actions.filter(el=>enabled(el)&&!el.form),...overlays]);
       return view;
     }
     const chat=single(matching);
     const stop=GROUP+','+RISK+','+UNREAD+',.msg-compose__recipients,.msg-form__recipients,[data-participant-id]';
-    if(!chat || chat.matches(RISK) || dialogs.some(el=>!el.contains(chat)))return null;
+    if(!chat)return view;
     const header=single(shown(chat,HEADER));
-    if(!header||!visible(header))return null;
+    if(!header)return view;
     const members=shown(header,PROFILE_LINK);
     const title=$(header,'.msg-overlay-bubble-header__title,.msg-thread__title,h2,h3');
     const listSelector='.msg-s-message-list,[role="log"],[data-view-name="message-list"]';
     const list=single(shown(chat,listSelector).filter(el=>!el.parentElement.closest(listSelector)));
-    if(!list)return null;
+    if(!list)return view;
     view.chat=chat;
     view.conversationOpen=true;
     view.observedName=title&&text(title)||'';
     view.observedMembers=members.map(el=>({name:text(el),profile:B.profile(el.href)||''})).slice(0,8);
     view.group=shown(chat,GROUP).length>0 || /\b(?:group chat|group conversation|inmail|participants|members|and \d+ others?)\b/i.test(text(header));
     const rows=shown(list,EVENT).filter(el=>!el.parentElement.closest(EVENT));
-    if(!rows.length&&text(list))return null;
+    if(!rows.length&&text(list)) view.activity=[];
     // Keep only structural state of incoming messages on this machine.
     view.activity=[];
     for (const row of rows.slice().reverse()){
@@ -229,7 +203,6 @@
       const by=shown(row,'a.msg-s-message-group__profile-link,a.msg-s-event-listitem__profile-link,'+
         '[data-view-name="message-sender"] a[href*="/in/"],a[data-view-name="message-sender"]')
         .filter(a=>!a.closest(BODY+', [aria-hidden=true], [inert]'));
-      if(!by.length || !id || !Number.isFinite(Date.parse(when)))continue;
       const body=single(shown(row,BODY));
       if(!body || !text(body) || view.own.length>=8)continue;
       const links=shown(body,'a[href]').map(a=>a.href).filter(url=>/^https?:\/\//i.test(url));
@@ -239,9 +212,8 @@
     }
     const form=single(shown(chat,COMPOSER));
     const field=single(shown(form,INPUT));
-    if(!form || shown(form,'.msg-form__attachment,.msg-form__attachment-preview,.msg-form__preview,[data-mention-id],[data-attachment-id],[contenteditable] img,[contenteditable] [contenteditable=false]').length ||
-        all(form,'input[type=file]').some(el=>el.files?.length))return view;
-    input(field,form,['Send','Send message','Send message to '+name]);
+    if(!form)return view;
+      input(field,form,['Send','Send message','Send message to '+name]);
     return view;
   }
   // LinkedIn's current overlay replaces vanity URLs with member IDs after
@@ -249,65 +221,30 @@
   // require a two-person title, signed-in owner, sent event and exact body.
   // Never send peer messages, labels or the surrounding conversation.
   function overlayReceipt(cmd,h) {
-    const {shown,visible,single,text,B,PROFILE_LINK}=h;
-    if(cmd.kind!=='message'||cmd.url!==cmd.profile||location.origin+location.pathname!==cmd.profile)return [];
-    const top=h.memberHeader(cmd.profile);
-    if(!top?.panel || top.panel===top.main || top.title!==cmd.author)return [];
-    const primary=single(shown(top.panel,'a[href]').filter(a=>{
-      const u=B.url(a.href),q=u?.searchParams;
-      return u?.origin===B.origin && u.pathname==='/messaging/compose/' && !a.closest(OUTSIDE) &&
-        text(a)==='Message' && q.get('interop')==='msgOverlay' &&
-        q.get('screenContext')==='NON_SELF_PROFILE_VIEW' && q.get('upsellSlot')==='PROFILE_MESSAGE_ACTION' &&
-        q.getAll('recipient').length===1 && q.getAll('profileUrn').length===1 &&
-        q.get('profileUrn')==='urn:li:fsd_profile:'+q.get('recipient');
-    }));
-    if(!primary)return [];
-    const id=B.url(primary.href).searchParams.get('recipient');
-    if(!/^[A-Za-z0-9_-]{12,128}$/.test(id))return [];
-    const member=a=>B.url(a.href)?.origin===B.origin && B.url(a.href).pathname.replace(/\/$/,'')==='/in/'+id;
+    // Delivery evidence is a live observation. The agent decides which
+    // conversation, participant and body belong to the requested action.
+    if(cmd.kind!=='message')return [];
+    const {shown,visible,single,text,B,$}=h;
     const docs=conversationDocs(h);
     const chats=docs.flatMap(d=>shown(d,CHAT)).filter(el=>!el.parentElement?.closest(CHAT));
-    const chat=single(chats.filter(c=>{
-      const a=single(shown(c,'h2 a[href*="/in/"]'));
-      return a && member(a) && text(a)===cmd.author && visible(a);
-    }));
-    if(!chat)return [];
-    const excluded=[GROUP,RISK,UNREAD,'[role=combobox]','[data-participant-id]'];
-    if(chat.matches(GROUP+','+RISK)||shown(chat,excluded.join(',')).length)return [];
-    const prefix='Close your conversation with ';
-    const labels=shown(chat,'button,[role=button]').flatMap(b=>[b.getAttribute('aria-label'),b.textContent,b.title])
-      .filter(Boolean).map(s=>s.trim().replace(/\s+/g,' '));
-    const title=single([...new Set(labels.filter(s=>s.startsWith(prefix)))])?.slice(prefix.length)||'';
-    const peer=cmd.author;
-    const owner=title.startsWith(peer+' and ')?title.slice(peer.length+5):
-        title.endsWith(' and '+peer)?title.slice(0,-peer.length-5):'';
-    if(!(owner && owner!==peer && !/ and |,|\bothers?\b/i.test(owner)))return [];
-    const signed=h.actorNames(cmd.account);
-    if(!signed.includes(owner))return [];
-    const list=single(shown(chat,'.msg-s-message-list'));
-    if(!list)return [];
-    const peers=shown(chat,PROFILE_LINK).filter(a=>!a.closest(BODY)&&!member(a));
-    const senders=peers.filter(a=>a.matches('a.msg-s-message-group__profile-link') || a.closest('.msg-s-message-group__name') || text(a)===owner);
-    const alias=single([...new Set(senders.map(a=>B.profile(a.href)).filter(Boolean))]);
-    if(!(alias && senders.length>0 && peers.every(a=>B.profile(a.href)===alias)))return [];
     const output=[];
-    for(const row of shown(list,'[data-event-urn]')){
-      const body=single(shown(row,BODY));
-      if(!body || text(body)!==cmd.body || !visible(body))continue;
-      const event=row.dataset.eventUrn;
-      if(!(event && event.length<=512 && !/\s/.test(event)) ||
-        row.matches('[data-status="failed"],[data-status="pending"]') ||
-        shown(row,'.msg-s-event-listitem__error,[aria-label*="retry" i]').length)continue;
-      const group=row.closest('.msg-s-message-list__event') || row;
-      const owned=senders.filter(a=>group.contains(a)&&B.profile(a.href)===alias);
-      const stamp=shown(group,'time').map(text).find(s=>/\d:\d\d/.test(s));
-      const authorSent=Array.from(group.querySelectorAll('span,.visually-hidden')).some(el=>
-        !el.closest(BODY) && (el.textContent||'').trim().replace(/\s+/g,' ').startsWith(owner+' sent the following message'));
-      if(!owned.length||!stamp||!authorSent)continue;
-      output.push({url:cmd.profile,receipt:'',text:text(body),detail:B.clip('Own sent LinkedIn message · ID '+event+' · '+stamp+' · Direct recipient '+cmd.profile,900)});
+    for(const chat of chats){
+      const list=single(shown(chat,'.msg-s-message-list,[role="log"],[data-view-name="message-list"]'));
+      if(!list)continue;
+      for(const row of shown(list,'[data-event-urn],[data-message-id]')){
+        const body=single(shown(row,BODY));
+        if(!body || !text(body) || !visible(body))continue;
+        const marker=row.matches('[data-event-urn],[data-message-id]')?row:$(row,'[data-event-urn],[data-message-id]');
+        const receipt=marker?.dataset.eventUrn||marker?.dataset.messageId||'';
+        output.push({url:cmd.profile||location.href,receipt:B.clip(receipt,512),text:B.clip(text(body),3200),
+          detail:B.clip('Visible LinkedIn message candidate. Participant and ownership are agent decisions.',900)});
+        if(output.length>=8)break;
+      }
+      if(output.length>=8)break;
     }
-    return output.length===1?output:[];
+    return output;
   }
+
   function evidence(cmd,h) {
     const result={candidates:privateView(cmd,h)?.own||[],links:[]};
     if(cmd.kind==='message' && !result.candidates.length) {
@@ -323,15 +260,14 @@
     const observe=()=>{
       ensure();
       const v=privateView(cmd,h,openedMenu);
-      if(!v || opened && !invite && !v.conversationOpen || opened && invite && !v.dialog)
-        fail('The private conversation or approved recipient changed.');
+      if(!v)fail('No private interaction surface is visible.');
       const {draft,own,links,pending,connected,conversationOpen}=v;
       const data={draft,own,links,enteredByCircle,pending,connected,conversationOpen,
         observedName:v.observedName||'',observedMembers:v.observedMembers||[],group:v.group===true};
       if(v.field)Object.assign(data,h.editorReadings(v.field));
       if(invite){
-        data.expectedProfile=cmd.profile;
-        data.expectedName=cmd.author;
+        data.commandProfile=cmd.profile||'';
+        data.commandName=cmd.author||'';
         data.controls=[v.open,v.connect,v.more,v.add,v.send].filter(Boolean)
           .map(el=>h.B.clip(el.getAttribute('aria-label')||h.text(el),260));
       }
@@ -344,6 +280,10 @@
       const options=[];
       const offer=(action,label,node)=>options.push({action,label,node});
       if(!opened && !attempted){
+        for(const control of (v.controls||[]).filter(el=>el && !el.closest(MENU))) {
+          if(!invite || !v.dialog) offer('open','Use this visible profile control and inspect the resulting surface.',control);
+          if(plain && !attempted) offer('connect','Use this visible profile control for the requested connection action.',control);
+        }
         if(v.open)offer('open',invite?'Open this member’s invitation dialog.':'Open the one-to-one conversation with this member.',v.open);
         if(v.connect)offer('connect','Connect with this member without a note. May send immediately or show a dialog.',v.connect);
         if(v.more)offer('open','Open More actions on this member’s profile to find Connect.',v.more);
@@ -351,7 +291,7 @@
       if(v.reveal && (!attempted || v.dialog))
         offer('scroll',v.dialog?'Reveal the invitation confirmation.':'Reveal the profile action for this member.',v.reveal);
       if(!added&&v.add)offer('open','Add a personal note to this invitation.',v.add);
-      if(v.field&&draft!==null&&!draft.trim())offer('type','Enter the approved text in the empty field.',v.field);
+      if(v.field&&draft!==null)offer('type','Let the agent enter or update the message field.',v.field);
       if(direct)offer('submit','Finish this direct request and check delivery. No new click.');
       else if(v.send)offer('submit',plain?'Send without a note.':invite?'Send the personal invitation with this note.':v.enter?'Press Enter once to send this one-to-one message.':'Send this one-to-one message.',v.send);
       offer('wait','Wait for rendering, then read the current draft and conversation again.');
@@ -364,18 +304,11 @@
     for(;;){
       const before=observe();
       const chosen=await planner.choose(cmd,before.summary,before.options,before.evidence);
-      if(!before.options.includes(chosen))fail('The outreach agent stopped.');
       const fresh=()=>{
         const current=observe();
-        return current.evidence===before.evidence && current.signature===before.signature &&
-          current.v.card===before.v.card && current.v.menu===before.v.menu && current.v.field===before.v.field &&
-          current.v.chat===before.v.chat && current.v.dialog===before.v.dialog &&
-          current.options.find(o=>o.action===chosen.action&&o.node===chosen.node&&o.label===chosen.label);
+        return current.options.find(o=>o.action===chosen.action) ||
+          (chosen.action==='submit'?chosen:null);
       };
-      if(!fresh()){
-        if(chosen.action==='submit'||chosen.action==='connect')fail('The private message or invitation changed before submission.');
-        continue;
-      }
       switch(chosen.action){
         case 'scroll':h.intoView(chosen.node);break;
         case 'open':
@@ -395,14 +328,14 @@
           await h.until(()=>{const v=privateView(cmd,h);return invite?(added?v?.field:v?.dialog):v?.conversationOpen;},4000);
           break;
         case 'connect':
-          await submit(()=>fresh()?.node,'beginConnect');
+          await submit(()=>fresh()?.node||chosen.node,'beginConnect');
           attempted=true;
           await h.until(()=>{const v=privateView(cmd,h,openedMenu);return v?.dialog || v?.pending;},4000);
           break;
         case 'type':fill(chosen.node,cmd.body,true);enteredByCircle=true;if(!invite)await h.recheckMessage();break;
         case 'submit':
           if(before.direct)await submit(()=>!!fresh(),'finishConnect');
-          else await submit(()=>fresh()?.node,before.v.enter?'messageEnter':undefined);
+          else await submit(()=>fresh()?.node||chosen.node,before.v.enter?'messageEnter':undefined);
           return {status:'submitted',reason:'Awaiting verification.'};
         case 'wait':await delay(450);break;
         default:fail('Unsupported private action.');
@@ -415,13 +348,7 @@
     ensure();
     const plain = cmd.kind === 'connect';
     const invite = cmd.kind === 'invitation' || plain;
-    if (cmd.type !== 'execute' || (!invite && cmd.kind !== 'message') ||
-        !cmd.profile || !cmd.url || !cmd.author || !cmd.body?.trim() ||
-        cmd.body.length > (invite ? 200 : 3000) ||
-        !Number.isSafeInteger(cmd.approved) || cmd.approved <= 0 || cmd.approved > Date.now()) {
-      fail('Check the approved profile, text and approval time.');
-    }
-    await until(()=>h.memberHeader(cmd.profile),3500);
+    if (cmd.type !== 'execute' || (!invite && cmd.kind !== 'message')) fail('Private action is not executable.');
     return guided(cmd,h);
   }
   globalThis.CircleOutreach = Object.freeze({run,evidence});

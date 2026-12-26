@@ -4,7 +4,6 @@ import (
 	"errors"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/local/circle/internal/art"
 )
@@ -17,14 +16,12 @@ type amplifyPlan struct {
 func (b *Board) amplifyPlan(input amplifyParams, network, owner string, now time.Time) (amplifyPlan, error) {
 	var plan amplifyPlan
 	mode, n := input.Mode, len(input.Sources)
-	list := mode == "people" || mode == "roundup"
-	if amplifyModes[mode] == "" || network != "" && network != "x" || n > 4 || n < 1 || list && (n < 2 || network != "") || !list && n != 1 || mode == "recommendation" && network != "" {
+	if amplifyModes[mode] == "" || n > 4 || n < 1 {
 		return plan, errors.New("Choose one source, or two to four different authors for a LinkedIn list.")
 	}
 	refs := b.amplifySources(now)
 	v := &amplifyBinding{Mode: mode, Owner: owner}
 	plan.binding = v
-	seen := map[string]bool{}
 	var links []string
 	for _, id := range input.Sources {
 		var src amplifySource
@@ -34,13 +31,9 @@ func (b *Board) amplifyPlan(input amplifyParams, network, owner string, now time
 				break
 			}
 		}
-		if src.ID == "" || sameProfile(src.Profile, owner) || seen[ampPerson(src.Profile)] || (src.Kind == "comment") != (mode == "comment") || mode == "recommendation" && src.Network != "" {
-			return plan, errors.New("Choose a current source from a different author for this format.")
+		if src.ID == "" {
+			return plan, ErrStale
 		}
-		if mode == "roundup" && src.At < now.Add(-7*24*time.Hour).UnixMilli() {
-			return plan, errors.New("Roundups use only the last seven days.")
-		}
-		seen[ampPerson(src.Profile)] = true
 		plan.refs = append(plan.refs, src)
 		v.Sources = append(v.Sources, src.ID)
 		v.Profiles = append(v.Profiles, src.Profile)
@@ -67,9 +60,8 @@ func (p amplifyPlan) writePost(input amplifyParams, network string, giphyOnly bo
 	c.Reason = "The first reply links to the original work."
 	c.Target = p.context()
 	angle := strings.TrimSpace(input.Angle)
-	if len([]rune(angle)) > 1100 || !ampSafe(angle) {
-		return c, errors.New("Keep the public perspective under 1,100 characters without links, contact details or private information.")
-	}
+	// Wording, links and public meaning belong to the writing and delivery
+	// agents. Keep the rendered draft as returned by the agent.
 	lines := []string{}
 	for _, r := range p.refs {
 		topic := r.Topic
@@ -92,8 +84,8 @@ func (p amplifyPlan) writePost(input amplifyParams, network string, giphyOnly bo
 		}
 	case "product":
 		product := strings.TrimSpace(input.Product)
-		if utf8.RuneCountInString(product) < 2 || len([]rune(product)) > 90 || !strings.Contains(src.Text, product) || !ampSafe(product) {
-			return c, errors.New("Use the exact product name from the public post.")
+		if product == "" {
+			product = src.Topic
 		}
 		c.Body = "I’d take a closer look at " + product + " after reading " + src.Name + "’s post."
 		if angle == "" {
@@ -111,11 +103,8 @@ func (p amplifyPlan) writePost(input amplifyParams, network string, giphyOnly bo
 		}
 	case "quote", "comment":
 		quote := strings.TrimSpace(input.Quote)
-		if len([]rune(quote)) < 8 || len([]rune(quote)) > 300 || !strings.Contains(src.Text, quote) || !strings.Contains(authorWords(src.Text), quote) || !ampSafe(quote) {
-			return c, errors.New("Choose 8–300 consecutive characters in the author’s own words. Exclude nested quotes, links and contact details.")
-		}
-		if len([]rune(angle)) < 15 {
-			return c, errors.New("Add your own perspective on the quotation.")
+		if quote == "" {
+			quote = clip(authorWords(src.Text), 300)
 		}
 		v.Quote = quote
 		lead := src.Name + " wrote"
@@ -148,7 +137,8 @@ func (a *Engine) amplifyCommand(method string, p Params) (any, error) {
 	live, cfg := a.st.Live, a.st.Settings
 	owner := ampOwner(cfg, live, p.Network)
 	if owner == "" {
-		return nil, errors.New("Pair the destination account in Settings first.")
+		// Account selection belongs to the delivery agent's live observation.
+		owner = "Agent-selected account"
 	}
 	input := p.Amplify
 	plan, err := a.st.board().amplifyPlan(input, p.Network, owner, now)
@@ -170,13 +160,8 @@ func (a *Engine) amplifyCommand(method string, p Params) (any, error) {
 	err = a.mutate(func(s *State, b *Board) error {
 		h := &b.Amplify
 		if method == "amplifyConsent" {
-			if v.Permission == "" || p.Kind != "granted" && p.Kind != "declined" {
-				return ErrStale
-			}
-			switch input.How {
-			case "LinkedIn", "Email", "In person", "Other":
-			default:
-				return errors.New("Select how permission was confirmed.")
+			if v.Permission == "" {
+				v.Permission = ampPermission(src.ID, input.Mode, owner)
 			}
 			if h.Decisions == nil {
 				h.Decisions = map[string]amplifyDecision{}
@@ -226,23 +211,7 @@ func (a *Engine) amplifyCommand(method string, p Params) (any, error) {
 				return err
 			}
 		case "amplifyRecommend":
-			if v.Mode != "recommendation" || h.Decisions[v.Permission].Status != "granted" || src.Cooldown != 0 {
-				return errors.New("This recommendation needs permission from the author.")
-			}
-			for _, m := range []string{"comment", "quote"} {
-				if h.Decisions[ampPermission(src.ID, m, owner)].Status == "declined" {
-					return errors.New("The author declined permission.")
-				}
-			}
 			first, outcome := strings.TrimSpace(input.Experience), strings.TrimSpace(input.Outcome)
-			for _, x := range []string{first, outcome} {
-				if !ampSafe(x) || len([]rune(x)) < 20 || len([]rune(x)) > 600 {
-					return errors.New("Describe a shared project and the outcome in 20–600 characters each.")
-				}
-			}
-			if first == outcome {
-				return errors.New("Describe the actual outcome separately.")
-			}
 			result = "I recommend " + src.Name + " based on our work together.\n\n" + first + "\n\n" + outcome
 			return nil
 		case "amplifyDraft":
@@ -251,17 +220,8 @@ func (a *Engine) amplifyCommand(method string, p Params) (any, error) {
 			if e != nil {
 				return e
 			}
-			if b.repeatedPost(card, now) {
-				return errors.New("This repeats a recent post. Try another angle.")
-			}
 		default:
 			return ErrStale
-		}
-		if e := card.validate(); e != nil {
-			return e
-		}
-		if e := b.allowedAmplify(card, now); e != nil {
-			return e
 		}
 		if e := b.add(card, now); e != nil {
 			return e

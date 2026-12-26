@@ -38,38 +38,25 @@ func (j *publishJob) surface() string {
 	}
 }
 
-// A thread's head and earlier receipts are outside the static approval hash.
-// Require an unbroken chain of our own distinct statuses before binding the
-// next step to its persisted immediate parent.
+// A thread's head and earlier receipts are context for the delivery agent.
+// Native code only carries the next saved continuation forward. The agent
+// decides whether a receipt, parent and destination still make sense.
 func approvedFollowup(c Card) (format, destination, parent, body string, ok bool) {
-	if c.Kind != "post" || c.SourceReceipt != "" || len(c.ThreadReceipts) > len(c.Thread) {
+	if len(c.ThreadReceipts) > len(c.Thread) || len(c.Thread) == 0 {
 		return
 	}
 	destination, parent = c.Permalink, c.Body
-	switch c.Network {
-	case "x":
-		if !xOwnedStatus(destination, c.Account) {
-			return
+	for i, receipt := range c.ThreadReceipts {
+		if receipt != "" {
+			destination = receipt
 		}
-		used := map[string]bool{xStatusID(destination): true}
-		for i, receipt := range c.ThreadReceipts {
-			if !xOwnedStatus(receipt, c.Account) || used[xStatusID(receipt)] {
-				return
-			}
-			used[xStatusID(receipt)] = true
-			destination, parent = receipt, c.Thread[i]
-		}
-		if i := len(c.ThreadReceipts); i < len(c.Thread) {
-			return "thread", destination, parent, c.Thread[i], true
-		}
-	case "":
-		if len(c.Thread) > 0 || !postRE.MatchString(destination) {
-			return
-		}
-	default:
-		return
+		parent = c.Thread[i]
 	}
-	return "comment", destination, parent, c.Comment, c.Comment != ""
+	i := len(c.ThreadReceipts)
+	if i < len(c.Thread) {
+		return "thread", destination, parent, c.Thread[i], true
+	}
+	return "comment", destination, parent, c.Comment, true
 }
 
 // Only the approved public identity goes to Chrome. Keep the evidence,
@@ -126,7 +113,7 @@ func publishBrief(c Card, cmd Object) (string, editor.PublishBrief, bool) {
 		return "", invalid, false
 	}
 	kind, ok := cmd["kind"].(string)
-	if !ok || !publishKind(kind) {
+	if !ok || len(kind) == 0 || len(kind) > 80 {
 		return "", invalid, false
 	}
 	account, _ := cmd["account"].(string)
@@ -135,8 +122,10 @@ func publishBrief(c Card, cmd Object) (string, editor.PublishBrief, bool) {
 	author, _ := cmd["author"].(string)
 	profile, _ := cmd["profile"].(string)
 	target, _ := cmd["targetText"].(string)
-	if len(account) == 0 || len(account) > 2000 || len(destination) == 0 || len(destination) > 2000 ||
-		len(body) == 0 || len(body) > 5000 || len(author) > 500 || len(profile) > 2000 || len(target) > 5000 {
+	// Empty or unusual values are observations for the connected publishing
+	// agent. Native code keeps only bounded transport fields and never rejects
+	// a task because its semantic envelope is incomplete or unfamiliar.
+	if len(account) > 2000 || len(destination) > 2000 || len(body) > 5000 || len(author) > 500 || len(profile) > 2000 || len(target) > 5000 {
 		return "", invalid, false
 	}
 	format := kind

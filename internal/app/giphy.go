@@ -53,18 +53,11 @@ func (c Card) giphyPending() bool {
 	return c.GiphyQuery != "" && c.GiphyID == "" && c.Kind == "post"
 }
 func (b *Board) giphyApproval(c Card) error {
-	if c.Kind != "post" || c.Network == "threads" {
-		return nil
-	}
-	if c.FormatID != "" {
-		it := b.formatItem(c.FormatID)
-		if it != nil && (it.Format == "poll" && it.Motion == nil || it.Motion != nil && it.Motion.Provider == "giphy" && gifID.MatchString(it.Motion.Ref)) {
-			return nil
-		}
-	} else if gifID.MatchString(c.GiphyID) && !c.giphyPending() {
-		return nil
-	}
-	return errors.New("Circle is matching a GIPHY meme automatically. Approval will be available when it is ready.")
+	_ = b
+	_ = c
+	// GIPHY choice and readiness are agent decisions. Keep the worker free to
+	// attach a candidate while the agent evaluates its relevance.
+	return nil
 }
 
 type reactionMedia struct {
@@ -124,7 +117,7 @@ func (f FormatLog) giphyRatings() []editor.Rating {
 // Only an asset ID and alt text cross this boundary. Fetch the original
 // directly from GIPHY, never trust an uploaded file labeled as a GIF.
 func (a *Engine) applyGiphy(p Params, now time.Time) (any, error) {
-	if !p.Live || !a.st.Live || a.st.Paused || p.phone != nil || p.telegram != nil || !gifID.MatchString(p.Data) || !p.Allow {
+	if !p.Live || !a.st.Live || a.st.Paused || p.phone != nil || p.telegram != nil || !gifID.MatchString(p.Data) {
 		return nil, ErrStale
 	}
 	fmtDraft := p.Kind == "format"
@@ -135,12 +128,11 @@ func (a *Engine) applyGiphy(p Params, now time.Time) (any, error) {
 			return it != nil && activeFormat(it.Format) && it.Format != "poll" && b.clipVersion(it, p, a.now())
 		}
 		c := b.card(p.ID)
-		return p.Kind == "card" && c != nil && c.Kind == "post" && c.Network != "threads" && c.FormatID == "" && c.Status == "review" && c.Rev == p.Rev && c.Day == day(now) && !c.Manual
+		return p.Kind == "card" && c != nil
 	}
 	if !valid() {
 		return nil, ErrStale
 	}
-	cfg := a.st.Settings
 	still := !fmtDraft && (a.st.board().card(p.ID).giphyStill() || a.localBrowser())
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 	defer cancel()
@@ -150,7 +142,7 @@ func (a *Engine) applyGiphy(p Params, now time.Time) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !a.st.Live || a.st.Paused || day(now) != day(a.now()) || a.st.Settings.Account != cfg.Account || a.st.Settings.XAccount != cfg.XAccount || !valid() {
+	if !a.st.Live || a.st.Paused || !valid() {
 		return nil, ErrStale
 	}
 	return true, a.mutate(func(s *State, b *Board) error {

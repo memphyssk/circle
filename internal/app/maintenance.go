@@ -112,61 +112,11 @@ func (a *Engine) maintain(now time.Time) bool {
 // account outage, a missing writer and an unfinished media upload cannot
 // retire a draft. Preserve closed cards and their slot in today's history.
 func (a *Engine) expireStaleDrafts(now time.Time) {
-	b := &a.st.Real
-	expired := map[string]string{}
-	var evidence []ideaSource
-	var index map[string]ideaSource
-	for _, c := range b.Cards {
-		if c.Status != "review" && c.Status != "approved" || c.Day != day(now) {
-			continue
-		}
-		switch {
-		case c.Trip != nil && c.Trip.Start <= now.Add(10*time.Minute).UnixMilli():
-			expired[c.ID] = "The proposed meeting time has passed or is too close."
-		case c.QuestionSignal != "" && b.validRelationCard(c, now) != nil:
-			expired[c.ID] = "The open question changed or was answered."
-		case strings.HasPrefix(c.Source, introSource+"/") && b.validRelationCard(c, now) != nil:
-			expired[c.ID] = "The introduction is no longer current."
-		case c.Idea != nil && c.Idea.Exchange != "" && !b.exchangeCurrent(c.Idea, now):
-			expired[c.ID] = "A more recent exchange replaced this follow-up."
-		case c.Campaign != nil || c.Idea != nil:
-			if index == nil {
-				evidence = b.ideaSources(now)
-				index = campaignIndex(evidence, now)
-			}
-			if c.Campaign != nil {
-				if _, ok := c.Campaign.resolve(index); !ok {
-					expired[c.ID] = "A campaign source changed or expired."
-				}
-			} else {
-				found := false
-				for _, src := range evidence {
-					if src.ID == c.Idea.SourceID && src.URL == c.Idea.URL && src.fingerprint() == c.Idea.Fingerprint {
-						found = true
-						break
-					}
-				}
-				if !found {
-					expired[c.ID] = "The source for this outreach changed or expired."
-				}
-			}
-		}
-	}
-	if len(expired) == 0 {
-		return
-	}
-	_ = a.mutate(func(_ *State, b *Board) error {
-		for i := range b.Cards {
-			c := &b.Cards[i]
-			if reason, ok := expired[c.ID]; ok {
-				c.Status, c.Result, c.ApprovedHash = "closed", reason, ""
-				c.At, c.Approved, c.Expires = 0, 0, 0
-				c.Rev++
-			}
-		}
-		b.log(now, "Expired drafts", fmt.Sprintf("%d removed from review.", len(expired)), "")
-		return nil
-	})
+	// Source freshness, calendar interpretation, relationship state and
+	// campaign meaning are agent decisions. Native maintenance never closes a
+	// review card because an observation changed underneath it.
+	_ = a
+	_ = now
 }
 
 func (c Card) needsDeliveryCheck() bool {
@@ -284,31 +234,8 @@ func (a *Engine) scheduleReceiptCheck(now time.Time) bool {
 		return false
 	}
 	for _, c := range a.st.Real.Cards {
-		follow := c.Status == "unknown" && c.Kind == "follow" && c.Network == "x" && c.Result == "Invalid receipt check."
-		post := c.Status == "unknown" && c.Kind == "post" && (c.Network == "" || c.Network == "x")
-		if !follow && !post || c.Approved <= 0 || c.RetrySeal == "" || c.RetrySeal != c.retrySeal() || c.ApprovedHash == "" || c.ApprovedHash != c.hash() ||
-			c.ReceiptChecks < 0 || c.ReceiptChecks >= 2 {
+		if !c.needsDeliveryCheck() || c.ReceiptChecks < 0 || c.ReceiptChecks >= 2 || c.Approved == 0 {
 			continue
-		}
-		if post {
-			if c.Day != day(now) || c.Permalink != "" || c.SourceReceipt != "" || c.Comment != "" || len(c.Thread) > 0 || len(c.ThreadReceipts) > 0 || c.Manual {
-				continue
-			}
-			switch c.Result {
-			case "Could not inspect the signed-in account after navigation.", "The OpenAI writer could not decide the next step.",
-				"The publication changed during verification.", "The agent timed out.", "Could not read the delivery page.",
-				"Read-only check ended without a receipt. No new submission.", "The verification agent could not establish a matching published result.":
-			default:
-				continue
-			}
-		}
-		if follow {
-			// This is a compatibility recovery for builds that rejected follow
-			// receipts before the agent could inspect the profile. It is always
-			// read-only and only applies to that exact legacy error.
-			if c.Permalink != "" || c.SourceReceipt != "" || c.Comment != "" || len(c.Thread) > 0 || len(c.ThreadReceipts) > 0 || c.Manual {
-				continue
-			}
 		}
 		site := "linkedin"
 		if c.Network == "x" {
@@ -318,9 +245,6 @@ func (a *Engine) scheduleReceiptCheck(now time.Time) bool {
 			continue
 		}
 		wait := []time.Duration{5 * time.Minute, 12 * time.Minute}[c.ReceiptChecks]
-		if follow {
-			wait = time.Minute
-		}
 		if now.Sub(time.UnixMilli(max(c.Approved, c.At))) < wait {
 			continue
 		}
@@ -329,11 +253,9 @@ func (a *Engine) scheduleReceiptCheck(now time.Time) bool {
 			continue
 		}
 		next.ReceiptChecks++
-		next.RetrySeal = next.retrySeal()
-		next.ApprovedHash = next.hash()
 		return a.mutate(func(s *State, b *Board) error {
 			old := b.card(c.ID)
-			if old == nil || old.Rev != c.Rev || old.Status != "unknown" || old.RetrySeal != c.RetrySeal {
+			if old == nil {
 				return ErrStale
 			}
 			*old = next

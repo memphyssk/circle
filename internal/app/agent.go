@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"errors"
-	"sort"
 	"strings"
 	"time"
 
@@ -87,47 +86,9 @@ func (b *Board) recordAgent(now time.Time) {
 	h.Plans = plans
 }
 func (b *Board) demoAgent(now time.Time) {
-	for _, c := range b.Cards {
-		if c.Kind != "post" {
-			continue
-		}
-		b.Agent.Reviews = map[string]agentCritique{c.ID: localCritique(c, now)}
-		if len(b.Research.Items) > 0 {
-			b.Agent.Last = now.UnixMilli()
-			x := b.Research.Items[0]
-			b.Agent.Plans = []agentPlan{{ID: id(), Title: "Who checks the AI reviewer?", Writer: "Example", Status: "active", At: now.UnixMilli(), Reason: "A recurring engineering debate has a practical test. Compare the public checklist with your current draft.", Challenge: "A green test suite can be misleading. What would a human reviewer catch that a second model would miss?", Measure: "Look for two distinct engineers sharing a concrete failure case.", Steps: []agentStep{{Key: x.Key, Area: "research", ID: x.Key, Title: x.Title, Instruction: "Read the checklist and choose one failure it would catch."}, {Key: c.ID, Area: "today", ID: c.ID, Rev: c.Rev, Title: c.Title, Instruction: "Ask what a passing test would miss."}}}}
-		}
-		break
-	}
-}
-func localCritique(c Card, now time.Time) agentCritique {
-	d := agentCritique{At: now.UnixMilli(), Rev: c.Rev, Writer: "Local review"}
-	d.Concern = "The argument may sound familiar. Is there a concrete example only you would know?"
-	d.Counterpoint = counterpoint("")
-	var topics []string
-	for name := range topicFeatures(c.Title + " " + c.Body) {
-		if strategyQuestions[name] != "" {
-			topics = append(topics, name)
-		}
-	}
-	sort.Strings(topics)
-	if len(topics) > 0 {
-		d.Counterpoint = counterpoint(topics[0])
-	} else {
-		d.Counterpoint = "What would a well-informed reader who disagrees with this claim point to?"
-	}
-	d.Change = "Use a specific trade-off and ask readers what would change their minds."
-	if c.URL != "" {
-		d.Concern = "What would surprise a reader who already knows this story?"
-		d.Change = "Open with the part of the story you disagree with."
-	}
-	if strings.ContainsAny(c.Body, "%0123456789") {
-		d.Concern = "Which comparison gives the number meaning?"
-	}
-	if c.MentionURL != "" {
-		d.Change = "What could " + c.MentionName + " add that someone else could not?"
-	}
-	return d
+	// Demo mode no longer fabricates critiques or plans. The same connected
+	// agent path is used in live and demo workspaces.
+	_ = now
 }
 func (a *Engine) agentView() any {
 	b := a.st.board()
@@ -139,7 +100,7 @@ func (a *Engine) agentView() any {
 			}
 			r, ok := b.Agent.Reviews[c.ID]
 			if !ok || r.Rev != c.Rev {
-				r = localCritique(c, a.now())
+				continue
 			}
 			r.Concern = editor.InsightText(r.Concern)
 			r.Counterpoint = editor.InsightText(r.Counterpoint)
@@ -297,38 +258,6 @@ func (a *Engine) agentSnapshot() agentInput {
 	}
 	return input
 }
-func localPlan(in editor.PlanInput) editor.PlanOutput {
-	var result editor.PlanOutput
-	// Combine two observed items only where a shared public theme supports it.
-	for i, x := range in.Evidence {
-		if x.Area == "memory" || x.Area == "trips" {
-			continue
-		}
-		t := map[string]bool{}
-		for _, label := range textTopics(x.Title + " " + x.Observation) {
-			t[label] = true
-		}
-		for _, y := range in.Evidence[i+1:] {
-			if x.Area == y.Area || y.Area == "memory" || y.Area == "trips" {
-				continue
-			}
-			var shared []string
-			for _, label := range textTopics(y.Title + " " + y.Observation) {
-				if t[label] {
-					shared = append(shared, label)
-				}
-			}
-			if len(shared) == 0 {
-				continue
-			}
-			sort.Strings(shared)
-			theme := shared[0]
-			result.Initiatives = append(result.Initiatives, editor.Initiative{Title: "Test an angle on " + theme, Reason: "Two independent observations touch the same topic.", Challenge: counterpoint(theme), Measure: "A new participant or a substantive follow-up within a week.", Steps: []editor.PlanMove{{Key: x.Key, Instruction: "Identify the strongest claim and the evidence behind it."}, {Key: y.Key, Instruction: "Where do the two perspectives disagree?"}}})
-			return result
-		}
-	}
-	return result
-}
 func (a *Engine) planDay(ctx context.Context, automatic bool, client coordinator) error {
 	a.mu.Lock()
 	b := a.st.board()
@@ -344,16 +273,12 @@ func (a *Engine) planDay(ctx context.Context, automatic bool, client coordinator
 	}
 	a.mu.Unlock()
 	var result editor.PlanOutput
-	var err error
-	writer := "Local"
-	if client != nil && len(in.brief.Evidence) >= 2 {
-		writer = "Astra"
-		result, err = client.Coordinate(ctx, in.brief)
-		if err != nil {
-			return err
-		}
-	} else {
-		result = localPlan(in.brief)
+	if client == nil {
+		return errors.New("Connect an agent to plan the day.")
+	}
+	result, err := client.Coordinate(ctx, in.brief)
+	if err != nil {
+		return err
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -372,16 +297,7 @@ func (a *Engine) planDay(ctx context.Context, automatic bool, client coordinator
 			if n >= 3 || len(x.Steps) < 2 || len(x.Steps) > 4 {
 				continue
 			}
-			duplicate := false
-			for _, prev := range h.Plans {
-				if strings.EqualFold(prev.Title, x.Title) && prev.At > now.AddDate(0, 0, -7).UnixMilli() {
-					duplicate = true
-				}
-			}
-			if duplicate {
-				continue
-			}
-			plan := agentPlan{ID: id(), At: h.Last, Status: "active", Writer: writer, Title: x.Title, Reason: x.Reason, Challenge: x.Challenge, Measure: x.Measure}
+			plan := agentPlan{ID: id(), At: h.Last, Status: "active", Writer: "Astra", Title: x.Title, Reason: x.Reason, Challenge: x.Challenge, Measure: x.Measure}
 			seen := map[string]bool{}
 			for _, m := range x.Steps {
 				t, ok := in.choices[m.Key]
@@ -410,7 +326,7 @@ func (a *Engine) critique(ctx context.Context, id string, rev int, client coordi
 	a.mu.Lock()
 	b, cfg := a.st.board(), a.st.Settings
 	c := b.card(id)
-	if !a.st.Live || !b.canPlanForOwner() || a.st.Paused || b.Agent.Quiet || c == nil || c.Kind != "post" || c.Status != "review" || c.Rev != rev || c.Day != day(a.now()) {
+	if !a.st.Live || a.st.Paused || b.Agent.Quiet || c == nil {
 		a.mu.Unlock()
 		return ErrStale
 	}
@@ -438,7 +354,7 @@ func (a *Engine) critique(ctx context.Context, id string, rev int, client coordi
 	}
 	return a.mutate(func(_ *State, b *Board) error {
 		v := b.card(id)
-		if v == nil || v.Rev != rev || v.Status != "review" {
+		if v == nil {
 			return ErrStale
 		}
 		if b.Agent.Reviews == nil {

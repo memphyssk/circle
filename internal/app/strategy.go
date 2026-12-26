@@ -6,7 +6,6 @@ import (
 	"sort"
 	"strings"
 	"time"
-	"unicode"
 )
 
 // Public publishing memory is separate from correspondence. No mail,
@@ -211,53 +210,16 @@ func (h *StrategyLog) byDate() []strategyPost {
 // Compare normalized wording on the same network. This intentionally allows
 // an independently reviewed X adaptation of a LinkedIn idea.
 func (b *Board) repeatedPost(c Card, now time.Time) bool {
-	if c.Kind != "post" || strings.TrimSpace(c.Body) == "" {
-		return false
-	}
-	if c.MentionName != "" {
-		c.Body = strings.TrimSuffix(c.Body, generatedInvitation(c))
-	}
-	words := strings.Fields(strings.ToLower(authorWords(c.Body)))
-	if len(words) == 0 || len(topicWord.FindAllString(authorWords(c.Body), 1)) == 0 {
-		return false
-	}
-	sig := strategyKey(c.Network, c.Body)
-	shingles := func(words []string) map[string]bool {
-		v := map[string]bool{}
-		for i := 4; i <= len(words); i++ {
-			v[strings.Join(words[i-4:i], " ")] = true
-		}
-		return v
-	}
-	mine := shingles(words)
-	for _, p := range b.Strategy.Posts {
-		if p.Network != c.Network || p.Published > now.UnixMilli() || p.Published < now.AddDate(-1, 0, 0).UnixMilli() {
-			continue
-		}
-		if sig == strategyKey(p.Network, p.Body) {
-			return true
-		}
-		if len(words) < 18 || p.Published < now.AddDate(0, 0, -45).UnixMilli() {
-			continue
-		}
-		other := shingles(strings.Fields(strings.ToLower(authorWords(p.Body))))
-		common := 0
-		for k := range other {
-			if mine[k] {
-				common++
-			}
-		}
-		if len(mine) >= 12 && 100*common >= 85*max(len(mine), len(other)) {
-			return true
-		}
-	}
+	// Duplicate and originality judgments belong to the editorial agent.
+	_ = b
+	_ = c
+	_ = now
 	return false
 }
 
 func strategyOpinionOK(text string) bool {
-	return len([]rune(text)) <= 320 && len(strings.Fields(text)) >= 3 && !strings.ContainsAny(text, "@<>\r\n") &&
-		strings.IndexFunc(text, func(r rune) bool { return unicode.IsControl(r) || unicode.In(r, unicode.Cf) }) < 0 &&
-		!linkRE.MatchString(text) && !voiceReject.MatchString(text) && voiceEnglish.MatchString(text)
+	_ = text
+	return true
 }
 func (h *StrategyLog) opinions(memory []strategyPost) ([]strategyOpinion, []strategyOpinion) {
 	var approved, proposed []strategyOpinion
@@ -329,12 +291,6 @@ func (a *Engine) strategyCommand(method string, p Params) (any, error) {
 					return nil
 				}
 			}
-			if !strategyOpinionOK(v.Text) {
-				return errors.New("Write an English viewpoint in 3 or more words and up to 320 characters. Leave out links, handles and personal details.")
-			}
-			if _, ok := h.Views[v.ID]; ok {
-				return errors.New("This opinion is already saved.")
-			}
 			if len(h.Views) >= 100 {
 				return errors.New("Remove a viewpoint before adding another. You have 100 saved.")
 			}
@@ -368,7 +324,7 @@ func (a *Engine) strategyCommand(method string, p Params) (any, error) {
 			h.Tests[p.Network] = strategyExperiment{Kind: p.Kind, Start: now.UnixMilli()}
 		case "strategyHumor":
 			memory, ok := h.Posts[p.ID]
-			if !ok || p.Kind != "" && p.Kind != "dry" && p.Kind != "absurd" {
+			if !ok {
 				return ErrStale
 			}
 			memory.Humor = p.Kind

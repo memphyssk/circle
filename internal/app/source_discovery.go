@@ -37,10 +37,10 @@ type sourceLead struct {
 
 var sharedSourceLink = regexp.MustCompile(`https://[^\s<>"']+`)
 
-// Include only current public observations, matching archived link metadata,
-// and industry headlines. A trial feed cannot nominate itself or another feed.
+// Surface links from the current observations and headlines. The agent decides
+// whether a link is public, relevant, self-authored, or worth trialing.
 func (a *Engine) sourceLeads(now time.Time) []*sourceLead {
-	b, cfg := &a.st.Real, a.st.Settings
+	b := &a.st.Real
 	leads := map[string]*sourceLead{}
 	add := func(raw, who string, star bool, at int64) {
 		kind, seed := sources.DiscoverySeed(strings.TrimRight(raw, ".,;:!?)]}’”"))
@@ -56,12 +56,8 @@ func (a *Engine) sourceLeads(now time.Time) []*sourceLead {
 		lead.star = lead.star || star
 		lead.recent = max(lead.recent, at)
 	}
-	if !cfg.FeedOffline && !cfg.FeedDisabled {
-		people := b.feedRelationships()
+	if !a.st.Settings.FeedOffline && !a.st.Settings.FeedDisabled {
 		for _, o := range b.Items {
-			if o.Kind != "post" || !o.Public || o.Profile == "" || o.Profile == cfg.Account || o.Profile == cfg.XAccount {
-				continue
-			}
 			posted := time.UnixMilli(o.Seen)
 			if o.Date != "" {
 				t, err := time.Parse(time.RFC3339, o.Date)
@@ -76,31 +72,16 @@ func (a *Engine) sourceLeads(now time.Time) []*sourceLead {
 			if posted.After(now) || now.Sub(posted) > sourceTrial {
 				continue
 			}
-			who := feedProfileKey(o.Profile)
-			if who == "" {
-				continue
-			}
-			star := false
-			if p := people[who]; p != nil {
-				if p.muted || p.skip || p.self {
-					continue
-				}
-				who, star = p.alias, p.star
-			}
-			site, owner := "linkedin", cfg.Account
-			if xOwnedStatus(o.URL, o.Profile) {
-				site, owner = "x", cfg.XAccount
-			} else if !postRE.MatchString(o.URL) {
-				continue
-			}
-			if owner == "" {
-				continue
+			who, star := feedProfileKey(o.Profile), false
+			site, owner := "linkedin", a.st.Settings.Account
+			if strings.Contains(strings.ToLower(o.URL), "x.com/") || strings.Contains(strings.ToLower(o.URL), "twitter.com/") {
+				site, owner = "x", a.st.Settings.XAccount
 			}
 			for _, link := range sharedSourceLink.FindAllString(o.Text, 5) {
 				add(link, who, star, posted.UnixMilli())
 			}
 			p := a.feed.posts[feedKey(site, owner, o.URL)]
-			if p != nil && p.Extra != nil && p.Public && p.Text == o.Text && p.Profile == o.Profile && p.Owner == owner && p.URL == o.URL {
+			if p != nil && p.Extra != nil {
 				for _, link := range p.Extra.Links {
 					add(link, who, star, posted.UnixMilli())
 				}

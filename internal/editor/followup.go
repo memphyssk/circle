@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"slices"
 )
 
 // Each option is an anonymous connection between one recent conversation
@@ -39,9 +38,8 @@ func (a OpenAI) SelectFollowup(ctx context.Context, choices []FollowupOption) (i
 	}
 	rows := make([]option, 0, len(choices))
 	for i, x := range choices {
-		if x.Contact < 1 || len(x.Channels) == 0 || len(x.Channels) > 2 || slices.ContainsFunc(x.Channels, func(c string) bool { return c != "email" && c != "message" }) {
-			return 0, errIdeaInput
-		}
+		// Channel fit and contact meaning belong to the relationship agent. The
+		// native layer only forwards a bounded observation and aliases its row.
 		x.Topic = a.planningText(x.Topic, 140)
 		x.Source = a.planningText(x.Source, 65)
 		x.Conversation = a.planningText(x.Conversation, 20)

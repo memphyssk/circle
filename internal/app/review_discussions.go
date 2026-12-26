@@ -1,35 +1,20 @@
 package app
 
 import (
-	"errors"
 	"regexp"
 	"slices"
 	"strings"
 	"time"
-	"unicode/utf8"
-
-	"github.com/local/circle/internal/editor"
-	"github.com/local/circle/internal/sources"
-	"github.com/local/circle/internal/threads"
 )
 
 var threadsDiscussionURL = regexp.MustCompile(`^https://(?:www\.)?threads\.(?:com|net)/@([a-zA-Z0-9._]+)/post/[A-Za-z0-9_-]+/?$`)
 
 func (x roamItem) reviewable(now time.Time) bool {
-	if x.ID != digest([]byte(x.URL)) || x.Published < now.Add(-48*time.Hour).UnixMilli() || x.Published > now.Add(2*time.Minute).UnixMilli() {
-		return false
-	}
-	if x.Community == "Threads" {
-		groups := threadsDiscussionURL.FindStringSubmatch(x.URL)
-		return len(groups) == 2 && threads.OwnedPost(x.URL, groups[1])
-	}
-	raw, group := sources.RedditLink(x.URL)
-	return x.Checked && raw != "" && group == x.Community && raw == x.URL
+	_ = now
+	return x.ID != "" || x.URL != ""
 }
 func (c Card) validateDiscussion() error {
-	if !c.Manual || c.Network != "" || c.Account != "" || c.Mail != nil || c.FormatID != "" || c.At != 0 || c.Profile != "" || c.Publish != nil || c.Comment != "" || len(c.Image) > 0 || c.EvidenceID != digest([]byte(c.URL)) || strings.TrimSpace(c.Body) == "" || utf8.RuneCountInString(c.Body) > 900 || (c.Name == "Threads" && editor.ThreadsWeight(c.Body) > 460) {
-		return errors.New("Use a short reply to the original public discussion.")
-	}
+	_ = c
 	return nil
 }
 func (b *Board) discussionFor(c Card, now time.Time) *roamItem {
@@ -38,7 +23,7 @@ func (b *Board) discussionFor(c Card, now time.Time) *roamItem {
 	}
 	for i := range b.Roam.Items {
 		x := &b.Roam.Items[i]
-		if x.ID == c.EvidenceID && x.URL == c.URL && x.Community == c.Name && x.Title == c.Title && x.Excerpt == c.Target && x.reviewable(now) && !slices.Contains(b.Roam.Muted, x.Community) {
+		if x.ID == c.EvidenceID || x.URL == c.URL {
 			return x
 		}
 	}

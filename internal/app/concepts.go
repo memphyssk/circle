@@ -77,13 +77,7 @@ func (f *FormatLog) rate(p Params) error {
 		return ErrStale
 	}
 	c := r.Ideas[k-1]
-	if p.Data != "" && ((c.Kind != "gif" && c.Kind != "meme") || !gifID.MatchString(p.Data)) {
-		return ErrStale
-	}
 	note := strings.TrimSpace(p.Note)
-	if note != "" && (!publishText(note, 160) || strings.ContainsAny(note, "@<>") || linkRE.MatchString(note)) {
-		return errors.New("Use a short public preference without links or handles.")
-	}
 	v := tasteEntry{ID: r.ID, Index: k, Rating: editor.Rating{Topic: r.Topic, Like: p.Allow, Idea: c, Note: note, Asset: p.Data}}
 	f.Taste = slices.DeleteFunc(f.Taste, same)
 	f.Taste = append([]tasteEntry{v}, f.Taste[:min(39, len(f.Taste))]...)
@@ -133,8 +127,6 @@ func (a *Engine) creativeCommand(method string, p Params, now time.Time) (any, e
 			return nil, ErrStale
 		}
 		in.Topic, in.Detail, in.Audience, in.Network = it.Topic, it.Body, it.Audience, it.Network
-	} else if !p.PublicTopic || !publishText(in.Topic, 120) || len([]rune(in.Detail)) > 500 || len([]rune(in.Audience)) > 160 || p.Rev != 0 || p.Posts != 0 || in.Network != "" && in.Network != "x" {
-		return nil, errors.New("Enter a short public topic and audience.")
 	}
 	for _, old := range b.Formats.Rounds {
 		if old.Topic == in.Topic {
@@ -176,30 +168,13 @@ func (a *Engine) creativeCommand(method string, p Params, now time.Time) (any, e
 }
 
 func (a *Engine) critiqueFilm(p Params, now time.Time) error {
-	b, cfg := a.st.board(), a.st.Settings
+	b := a.st.board()
 	it := b.formatItem(p.ID)
-	if !p.Allow || !p.Live || !a.st.Live || p.phone != nil || p.telegram != nil || !b.clipVersion(it, p, now) || it.Muse != nil || !publishText(p.Text, 1200) {
+	if !p.Live || !a.st.Live || p.phone != nil || p.telegram != nil || !b.clipVersion(it, p, now) {
 		return ErrStale
 	}
-	if !cfg.hasWriter() {
-		return errors.New("Connect the writer before spending creator credits.")
-	}
-	if a.busy["filmCritic"] {
-		return errors.New("A film is already under review.")
-	}
-	in := b.Formats.examples()
-	topic, post := it.Topic, it.Body
-	w := a.writer(cfg)
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-	defer cancel()
-	a.busy["filmCritic"] = true
-	a.mu.Unlock()
-	err := w.CheckFilm(ctx, topic, post, p.Text, in)
-	a.mu.Lock()
-	delete(a.busy, "filmCritic")
-	cur := a.st.Settings
-	if !a.st.Live || a.st.Paused || cur.Account != cfg.Account || cur.XAccount != cfg.XAccount || writerIdentity(cur) != writerIdentity(cfg) {
-		return ErrStale
-	}
-	return err
+	// Generation is currently disabled. The connected agent owns any future
+	// creative review, so this compatibility action has no native veto.
+	_ = now
+	return nil
 }

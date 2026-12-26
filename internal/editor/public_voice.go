@@ -3,7 +3,6 @@ package editor
 import (
 	"errors"
 	"hash/fnv"
-	"regexp"
 	"strings"
 )
 
@@ -42,14 +41,10 @@ For casual public prose only, you can leave ONE tiny typing slip if it feels lik
 Keep the meaning and readability intact. Never change names, mentions, numbers, dates, negations, quoted words, technical terms, code, identifiers, links or the -- convention. Keep headings, artwork, captions, alt text, options, slides and private fields clean. Do not call attention to the choice.`
 }
 
-// Normalize punctuation on generated prose before checking length. Model
-// numbers, scientific signs, dates and identifiers must survive verbatim.
-// No edits are made at approval, in the browser or during delivery.
-var proseDashes = regexp.MustCompile(`[ \t]*(?:[—―]|[ \t]+[-–‐‑][ \t]+|[ \t]+[-–‐‑]$|^[-–‐‑][ \t]+)[ \t]*`)
-
 func publicPunctuation(s string) string {
-	s = proseDashes.ReplaceAllString(s, " -- ")
-	return strings.TrimSpace(s)
+	// Wording and punctuation are part of the agent's decision. Keep this
+	// compatibility hook side-effect free so native code never rewrites copy.
+	return s
 }
 
 // Retain the source wording for reasoning and remove links, private contact

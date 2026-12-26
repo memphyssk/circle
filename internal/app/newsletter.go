@@ -7,7 +7,6 @@ import (
 	"sort"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/local/circle/internal/editor"
 	"github.com/local/circle/internal/sources"
@@ -85,9 +84,6 @@ func (a *Engine) beginEdition(auto bool) error {
 	}
 	now := a.now()
 	posts := editionSources(&s.Real, now)
-	if len(posts) < 2 {
-		return errors.New("Circle needs two different public posts of yours from the last seven days.")
-	}
 	cfg := s.Settings
 	old := s.Real.Newsletter
 	style := s.Real.editorialStyle(&s.Real, "", "weekly newsletter", cfg.Style, now)
@@ -160,9 +156,6 @@ func (a *Engine) editionCommand(method string, p Params) (any, error) {
 		case "editionSave":
 			title := strings.Join(strings.Fields(p.Title), " ")
 			body := strings.TrimSpace(p.Body)
-			if title == "" || body == "" || utf8.RuneCountInString(title) > 160 || utf8.RuneCountInString(body) > 24000 {
-				return errors.New("Enter a title up to 160 characters and a body up to 24,000 characters.")
-			}
 			n.Title = title
 			n.Body = body
 			n.Rev++

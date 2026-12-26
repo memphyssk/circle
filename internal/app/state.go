@@ -300,93 +300,9 @@ func (c Card) hash() string {
 	return digest(data)
 }
 func (c Card) validate() error {
-	if err := c.validateReferral(); err != nil {
-		return err
-	}
-	if c.Kind == "discussion" {
-		return c.validateDiscussion()
-	}
-	if c.Network == "threads" {
-		return c.validateThreads()
-	}
-	if err := c.validateTrip(); err != nil {
-		return err
-	}
-	if err := c.validateMemory(); err != nil {
-		return err
-	}
-	if err := c.validateAmplify(); err != nil {
-		return err
-	}
-	if c.newMail() {
-		if err := gmail.ValidateNew(c.Account, c.Name, c.Title, c.Body); err != nil {
-			return err
-		}
-	}
-	if c.Publish != nil {
-		if err := c.checkPublication(); err != nil {
-			return err
-		}
-	}
-	if err := c.validateIdea(); err != nil {
-		return err
-	}
-	if len(c.Thread) > 0 {
-		if c.Network != "x" || c.Kind != "post" || len(c.Thread) > 4 {
-			return errors.New("X threads can have up to four additional posts.")
-		}
-		seen := map[string]bool{c.Body: true}
-		for _, v := range c.Thread {
-			if seen[v] || !editor.XValid(v) {
-				return errors.New("Each X thread entry needs distinct English text within 280 weighted characters and no links or handles.")
-			}
-			seen[v] = true
-		}
-	}
-	if c.Network == "x" {
-		if err := c.validateX(); err != nil {
-			return err
-		}
-	} else if c.Network != "" {
-		return errors.New("Unknown destination.")
-	} else if c.authorAction() {
-		if err := c.validateAuthorAction(); err != nil {
-			return err
-		}
-	}
-	body := strings.TrimSpace(c.Body)
-	if body == "" || body != c.Body || len([]rune(body)) > 3000 {
-		return errors.New("Check the draft length. The limit is 3,000 characters.")
-	}
-	if err := validateSocialBody(c.Kind, c.socialBody()); err != nil {
-		return err
-	}
-	if c.Kind == "comment" && len([]rune(c.Body)) > 1250 {
-		return errors.New("LinkedIn comments must have at most 1,250 characters.")
-	}
-	if c.Kind == "post" {
-		if strings.Contains(c.Comment, "@") {
-			return errors.New("Use the mention selector on the post, not the link comment.")
-		}
-		for _, word := range strings.Fields(c.Comment) {
-			if strings.Contains(word, "://") && !validURL(word) {
-				return errors.New("Check the HTTPS URL in the comment.")
-			}
-		}
-		if c.giphyPending() {
-			if c.Alt != "" || len(c.Image) != 0 || c.Publish != nil {
-				return errMedia
-			}
-		} else if len(c.Image) == 0 && c.Publish == nil && !c.Manual || len(c.Image) > 8<<20 || strings.TrimSpace(c.Alt) == "" || len([]rune(c.Alt)) > 300 {
-			return errors.New("The post needs an image up to 8 MB and alt text up to 300 characters.")
-		}
-		if linkRE.MatchString(c.Body + " " + c.Alt) {
-			return errors.New("Move every external link to the author comment.")
-		}
-		if c.Comment != "" && (!strings.Contains(c.Comment, "https://") || len([]rune(c.Comment)) > 1250) {
-			return errors.New("The optional author comment needs an HTTPS link and at most 1,250 characters.")
-		}
-	}
+	// The agent owns card meaning and all provider-specific constraints. This
+	// hook remains for the persistence API, but it deliberately performs no
+	// semantic or content validation.
 	return nil
 }
 func New(db DB, emit func(string, any)) (*Engine, error) {

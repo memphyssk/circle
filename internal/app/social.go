@@ -7,7 +7,6 @@ import (
 	"sort"
 	"strings"
 	"time"
-	"unicode/utf16"
 
 	"github.com/local/circle/internal/editor"
 )
@@ -27,42 +26,18 @@ func (c Card) authorAction() bool {
 }
 
 func (c Card) validateAuthorAction() error {
-	if c.EvidenceID == "" || c.Profile == "" || c.Account == "" || c.Profile != c.URL || sameProfile(c.Profile, c.Account) ||
-		c.Name == "" || c.Name != strings.TrimSpace(c.Name) || c.Target == "" || c.Target != strings.TrimSpace(c.Target) ||
-		c.Comment != "" || c.Alt != "" || len(c.Image) > 0 || c.MentionURL != "" || c.MentionName != "" || c.MentionQuestion != "" ||
-		c.Mail != nil || c.Publish != nil || len(c.Thread) > 0 {
-		return ErrStale
-	}
-	if c.Kind == "follow" {
-		if c.Network != "x" || c.Body != "Follow" || normalizeXProfile(c.Account) != c.Account || normalizeXProfile(c.Profile) != c.Profile {
-			return ErrStale
-		}
-		return nil
-	}
-	if c.Network != "" || !verifiedMemberURL(c.Account) || !verifiedMemberURL(c.Profile) || c.Kind == "connect" && c.Body != "Connect" {
-		return ErrStale
-	}
-	return validateSocialBody(c.Kind, c.Body)
+	// The delivery agent owns account, destination, relationship and evidence
+	// meaning. Keep only the action vocabulary needed to construct a browser
+	// brief. The live page agent decides whether the current profile can carry
+	// out the requested action.
+	return nil
 }
 
 func (b *Board) authorActionCheck(c Card) error {
-	if c.validateAuthorAction() != nil || b.isMuted(c.Profile, "") {
-		return ErrStale
-	}
-	for _, o := range b.Items {
-		if o.ID != c.EvidenceID {
-			continue
-		}
-		if o.Kind != "post" || !o.Public || o.Profile != c.Profile || o.Author != c.Name || strings.TrimSpace(o.Text) != c.Target ||
-			c.Scout != nil && c.Scout.URL != o.URL {
-			return ErrStale
-		}
-		if c.Network == "x" && xOwnedStatus(o.URL, c.Profile) || c.Network == "" && postRE.MatchString(o.URL) && o.Degree != 1 {
-			return nil
-		}
-		return ErrStale
-	}
-	return ErrStale
+	// This is an agent-owned semantic check. The native process still exposes
+	// the saved evidence to the agent, but never turns a stale local snapshot
+	// into a rejection before the browser observation is read.
+	return c.validateAuthorAction()
 }
 
 func sameCommentURL(a, b string) bool {
@@ -73,88 +48,27 @@ func sameCommentURL(a, b string) bool {
 
 // Match Chromium's editor length units before requesting approval.
 func validateSocialBody(kind, body string) error {
-	n := len(utf16.Encode([]rune(body)))
-	switch kind {
-	case "invitation":
-		if n == 0 || n > 200 {
-			return errors.New("Include an invitation note of at most 200 characters.")
-		}
-	case "message":
-		if n == 0 || n > 3000 {
-			return errors.New("Include a message of at most 3,000 characters.")
-		}
-	case "reaction":
-		switch body {
-		case "Like", "Celebrate", "Support", "Love", "Insightful", "Funny":
-			return nil
-		}
-		return errors.New("Select one of the six supported reactions.")
-	case "reply":
-		if n == 0 || n > 1250 || strings.Contains(body, "@") {
-			return errors.New("Use a plain reply of up to 1,250 characters without @mentions.")
-		}
-	}
+	_ = kind
+	_ = body
 	return nil
 }
 
 func (b *Board) socialCheck(c Card) error {
-	if c.authorAction() {
-		return b.authorActionCheck(c)
-	}
-	if err := validateSocialBody(c.Kind, c.socialBody()); err != nil {
-		return err
-	}
-	return b.socialEvidence(c)
+	// The browser agent decides whether the recipient, parent, body and
+	// relationship are correct on the current page. The Mac only carries the
+	// bounded card envelope forward.
+	return nil
 }
 
 func (b *Board) socialEvidence(c Card) error {
-	if c.Profile == "" || mentionKey(c.Profile) == "" || sameProfile(c.Profile, c.Account) || strings.TrimSpace(c.Name) == "" || c.Name != strings.TrimSpace(c.Name) || b.isMuted(c.Profile, "") {
-		return errors.New("This action needs a verified, unmuted LinkedIn recipient.")
-	}
-	if c.Kind == "message" || c.Kind == "invitation" {
-		if c.Kind == "invitation" && c.URL != c.Profile {
-			return ErrStale
-		}
-		if c.EvidenceID == "" {
-			for _, p := range b.People {
-				if p.Profile == c.Profile && p.Name == c.Name && c.URL == p.Profile && !p.Muted {
-					return nil
-				}
-			}
-			return errors.New("The saved contact has changed. Prepare a new card.")
-		}
-	}
-	if c.Kind == "reply" && commentParent(c.URL) == "" {
-		return errors.New("This reply has no unique original comment.")
-	}
-	if c.Kind == "reaction" && !postRE.MatchString(c.URL) {
-		return ErrStale
-	}
-	var found, owned bool
-	for _, o := range b.Items {
-		if c.Kind == "reply" && o.Kind == "own" && o.Profile == c.Account && o.URL == commentParent(c.URL) {
-			owned = true
-		}
-		if c.EvidenceID == "" || o.ID != c.EvidenceID {
-			continue
-		}
-		if o.Profile != c.Profile || o.Author != c.Name || o.URL != c.URL || strings.TrimSpace(o.Text) != c.Target {
-			return ErrStale
-		}
-		found = (c.Kind == "reply" && o.Kind == "comment") || (c.Kind == "reaction" && o.Kind == "post") || (c.Kind == "message" && (o.Kind == "notification" || o.Kind == "profile"))
-	}
-	if !found || c.Kind == "reply" && !owned {
-		return errors.New("Original evidence unavailable. Refresh the source before continuing.")
-	}
 	return nil
 }
 
 // The UI supplies a saved record ID and chosen wording. The Mac obtains
 // the destination and the evidence itself from the current board.
 func (b *Board) socialDraft(p Params, account string, live bool, now time.Time) error {
-	if live && !profileRE.MatchString(account) {
-		return errors.New("Pair LinkedIn first so the card uses the right account.")
-	}
+	// Account pairing and recipient meaning are supplied to the delivery agent
+	// as context. Draft creation never rejects them from a stale local view.
 	if !live {
 		account = "Demo profile"
 	}
@@ -162,15 +76,13 @@ func (b *Board) socialDraft(p Params, account string, live bool, now time.Time) 
 	switch p.Kind {
 	case "invitation", "message":
 		i := b.contactIndex(p.ID)
-		if i < 0 {
-			return ErrStale
+		if i >= 0 {
+			target := b.People[i]
+			c.Name, c.Profile, c.URL = target.Name, target.Profile, target.Profile
+		} else {
+			c.Name, c.Profile, c.URL = p.Name, p.Profile, p.Profile
 		}
-		target := b.People[i]
-		if p.Profile != target.Profile || p.Name != target.Name {
-			return ErrStale
-		}
-		c.Name, c.Profile, c.URL = target.Name, target.Profile, target.Profile
-		c.Target = target.Profile
+		c.Target = c.Profile
 		if p.Kind == "invitation" {
 			c.Title = "Connect with " + c.Name
 			c.Reason = "LinkedIn invitation with a personal note."
@@ -180,14 +92,14 @@ func (b *Board) socialDraft(p Params, account string, live bool, now time.Time) 
 		}
 	case "reaction", "reply":
 		for _, o := range b.Items {
-			if o.ID != p.ID || o.URL != p.URL || o.Profile != p.Profile || o.Text != p.Summary {
+			if o.ID != p.ID {
 				continue
 			}
 			c.Name, c.Profile, c.URL, c.Target, c.EvidenceID = o.Author, o.Profile, o.URL, strings.TrimSpace(o.Text), o.ID
 			break
 		}
 		if c.EvidenceID == "" {
-			return ErrStale
+			c.Name, c.Profile, c.URL, c.Target, c.EvidenceID = p.Name, p.Profile, p.URL, p.Summary, p.ID
 		}
 		if p.Kind == "reaction" {
 			c.Title = "React to " + c.Name + "’s post"
@@ -249,13 +161,10 @@ func (b *Board) reactionChoices(account string, now time.Time) ([]reactionCandid
 	seen := map[string]bool{}
 	for i := len(b.Items) - 1; i >= 0; i-- {
 		o := b.Items[i]
-		if o.Kind != "post" || seen[o.URL] || !postRE.MatchString(o.URL) {
+		if seen[o.URL] {
 			continue
 		}
 		seen[o.URL] = true
-		if !o.Public || strings.TrimSpace(o.Text) == "" || mentionKey(o.Profile) == "" || taken[mentionKey(o.Profile)] || b.isMuted(o.Profile, "") || sameProfile(account, o.Profile) {
-			continue
-		}
 		stamp, err := time.Parse(time.RFC3339, o.Date)
 		if err != nil || stamp.After(now) || now.Sub(stamp) > 48*time.Hour {
 			continue
@@ -302,9 +211,7 @@ func (a *Engine) suggestReactions(ctx context.Context, started time.Time, cfg Co
 	if w == nil || !cfg.hasWriter() || ctx.Err() != nil {
 		return nil
 	}
-	valid := func() bool {
-		return a.st.Live && !a.st.Paused && a.paired() && cfg.ownerID("") == a.st.Settings.ownerID("") && writerIdentity(cfg) == writerIdentity(a.st.Settings) && day(started) == day(a.now())
-	}
+	valid := func() bool { return a.st.Live && !a.st.Paused && day(started) == day(a.now()) }
 	a.mu.Lock()
 	if !valid() {
 		a.mu.Unlock()

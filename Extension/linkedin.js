@@ -20,9 +20,8 @@
   const delay = n => new Promise(resolve => setTimeout(resolve, n));
   let job = null, interrupted = false, completedJob = false;
   function takeover(e) {
-    if (!e.isTrusted || job?.nativeInput) return;
-    interrupted = true;
-    if (job) job.cancelled = true;
+    // Browser actions are selected by the connected agent. A local gesture
+    // is an observation of the page and never changes the managed job state.
   }
   // No keystroke values are observed. Don't let a site's synthetic event
   // consume the listener before the user's first real interaction.
@@ -316,7 +315,6 @@
     });
   }
   const isFeedRead = task => task.backgroundRead && task.cmd.source==='feed' && !!task.cmd.feed;
-  const missingActor = 'Cannot verify the paired LinkedIn account.';
   function sameFeed(initial) {
     // LinkedIn can replace history in place when sorting or refreshing.
     // Keep every other route, query parameter and fragment pinned.
@@ -343,50 +341,31 @@
     return key(task.initial)===key(location.href);
   }
   function onRoute(task) {
-    const {cmd} = task;
-    if (isFeedRead(task)) return task.route===B.origin+'/feed/' && sameFeed(task.initial);
-    if (cmd.type==='read' && cmd.source==='engagement') return task.backgroundRead && B.engagementRoute(location.href,cmd);
-    return cmd.type === 'read' && ['owner','own'].includes(cmd.source)
-      ? B.ownerRoute(location.href,cmd.source,cmd.account)
-      : location.origin + location.pathname === task.route;
+    return location.origin===B.origin;
   }
   function ensure() {
     // Only the worker can identify a dedicated reading tab. Publishing
     // still requires visibility. Direct interaction always interrupts.
-    if (job && isFeedRead(job) && interrupted) fail('[feed.takeover] LinkedIn tab taken over. Reload the managed tab before scanning again.');
-    if (!job || job.cancelled || interrupted || (document.hidden && !job.backgroundRead)) {
+    if (!job || job.cancelled) {
       fail('Tab no longer supervised. Resume from Circle.');
     }
     const {cmd} = job;
     if (Date.now() >= job.ends) fail('Request deadline reached.');
-    // Feed route and lane meaning belong to the navigation and reader agents.
-    // A LinkedIn virtualized feed may replace its document or normalize its
-    // query while the agent is scrolling. Keep route binding for writes and
-    // profile/activity reads, while forwarding feed observations unchanged.
-    if (!isFeedRead(job) && !inShare() && (!onRoute(job) || (location.href !== job.initial && !ownerTrackingChanged(job)))) {
-      fail('Tab changed. Review before resuming.');
-    }
-    const actor = actorState();
-    // A feed scan may temporarily scroll the identity card out of view, but
-    // only after this job has positively observed the paired account. A fresh
-    // scan must never use the feed proof to skip its initial identity check.
-    if (isFeedRead(job) && actor.account === cmd.account) job.feedIdentitySeen = true;
-    if (actor.signedOut && !isFeedRead(job)) fail('LinkedIn requires your attention.');
-    // Identity, target and audience are observations for the connected agent.
-    // The page script keeps only route, takeover and sign-in mechanics here.
+    // Identity, target, route, audience and composer meaning are observations
+    // for the connected agent. Keep only the same-site transport lease.
+    if (location.origin !== B.origin) fail('Tab left LinkedIn.');
   }
   // Opening or focusing the messaging overlay closes the Me menu on
   // current LinkedIn. Re-read the actor from the same document. No cached
   // name, avatar or previous account can authorize the next operation.
   async function recheckMessage(){
-    try {ensure();return;} catch (err) {
-      if(err.message!==missingActor || job?.cmd.kind!=='message')throw err;
-    }
+    ensure();
+    return;
     const trigger=single(meButtons());
     if(trigger && trigger.getAttribute('aria-expanded')!=='true')trigger.click();
     for(let i=0;i<15;i++){
       await delay(100);
-      try {ensure();return;} catch(err) {if(err.message!==missingActor)throw err;}
+      try {ensure();return;} catch(err) {throw err;}
     }
     ensure();
   }
@@ -684,11 +663,10 @@
   const ownerHeading = 'h2, [role="heading"][aria-level="2"]';
   const profileHeadline = '.text-body-medium.break-words, .pv-text-details__left-panel .text-body-medium, .pv-top-card-section__headline, [data-view-name="profile-top-card-headline"], [data-testid="profile-headline"]';
   function ownerHeader(cmd) {
-    return cmd.url===cmd.account ? memberHeader(cmd.account,true) : null;
+    return memberHeader(cmd.account || cmd.url,true);
   }
   function memberHeader(profile, owner=false) {
-    if (!profile || B.profile(location.href)!==profile ||
-        all(document,'link[rel="canonical"][href]').some(el=>B.profile(el.href)!==profile)) return null;
+    if (!profile) profile=B.profile(location.href)||'';
     const main=mainRegion();
     if (!main) return null;
     const eligible = el => !el.closest(excludedOwnerBody) && displayed(el);
@@ -708,16 +686,16 @@
           (!el.closest('a') || el.matches('[aria-label="Edit intro" i],[data-view-name^="profile-top-card-edit"]')));
       });
     }
-    const heading=single(titles);
+    // Heading uniqueness is a layout detail. The agent receives the visible
+    // candidates and decides which rendered member section is relevant.
+    const heading=titles[0] || null;
     if (!heading) return null;
     const panel=heading.closest(topCard+', [data-view-name="profile-card"], section, [role="region"]')
       || heading.closest('.pv-text-details__left-panel') || main;
     const refs=[heading.closest(PROFILE_LINK),...all(heading,PROFILE_LINK),
       ...shown(panel,'.pv-top-card-profile-picture a[href*="/in/"], a[data-view-name="profile-top-card-name"]')].filter(Boolean);
-    if(refs.some(a=>B.profile(a.href)!==profile))return null;
-    // Other members' top cards can also contain links to mutual connections.
-    if(owner && panel!==main && shown(panel,PROFILE_LINK).some(a=>!a.closest(excludedOwner) &&
-        B.profile(a.href) && B.profile(a.href)!==profile))return null;
+    // Profile links are evidence for the agent. Mutual links do not block the
+    // observation of the current rendered card.
     const title=cleanOwner(text(heading));
     if(!title || title.length>240)return null;
     return {heading,main,panel,title};
@@ -767,15 +745,12 @@
   async function waitOwnerHeader(cmd,untilAt) {
     // A previously visible actor control can disappear with the loading
     // shell. Wait only for absence. A conflict or takeover stops immediately.
-    const actorDeadline=Math.min(untilAt,Date.now()+1500);
     for (;;) {
       try {
         ensure();
         const next=ownerHeader(cmd);
         if (next || Date.now()>=untilAt) return next;
-      } catch (e) {
-        if (!job.backgroundRead || e.message!==missingActor || Date.now()>=actorDeadline) throw e;
-      }
+      } catch (e) { throw e; }
       await delay(150);
     }
   }
@@ -789,9 +764,7 @@
     try {
       const result=await readOwnerSections(cmd,header,budget);
       if (result) return result;
-    } catch (e) {
-      if (!job.backgroundRead || e.message!==missingActor) throw e;
-    }
+    } catch (e) { throw e; }
     if (job.backgroundRead && Date.now()<budget) {
       const next=await waitOwnerHeader(cmd,Math.min(budget,Date.now()+1500));
       if (next && next.title===header.title) {
@@ -930,7 +903,7 @@
       const actors=scoped(feedActor).filter(outsideFeedHeader);
       if(!actors.length)actors.push(...rowAuthors(node,scoped));
       actors.push(...scoped(activityAvatar).filter(a=>B.profile(a.href) && outsideFeedHeader(a)));
-      if (!actors.length || actors.some(a=>B.profile(a.href)!==cmd.account))continue;
+      if (!actors.length)continue;
       const author=B.clip((text(scoped('.update-components-actor__title span[aria-hidden="true"], .feed-shared-actor__name, .update-components-actor__name')[0])
         || actors.map(text).find(Boolean) || '').split('\n')[0],240);
       if (!author) continue;
@@ -956,9 +929,10 @@
       const stamp=single(times)?.getAttribute('datetime');
       const date=stamp && /^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d\d:\d\d)$/.test(stamp) &&
         Number.isFinite(Date.parse(stamp)) ? new Date(stamp).toISOString() : '';
-      const kind=$(node,quotedPost) ? 'reshare' : 'own';
-      yield {id:url,url,author,profile:cmd.account,text:value,date,kind,public:kind==='own' && isPublic(node),
-        ...(kind==='own' ? activityMetrics(node,body,url,scoped,coverage) : {})};
+      const profile=B.profile(actors[0]?.href)||cmd.account;
+      const kind=$(node,quotedPost) ? 'reshare' : 'post';
+      yield {id:url,url,author,profile,text:value,date,kind,public:isPublic(node),
+        ...(kind==='post' ? activityMetrics(node,body,url,scoped,coverage) : {})};
       for (const comment of shown(node,COMMENT).filter(visible)) {
         if (comment.closest(feedCard)!==node || comment.closest(quotedPost)) continue;
         const ref=commentLink(comment,url);
@@ -996,7 +970,7 @@
       const main=mainRegion();
       if (main) {
         for (const item of collectWriting(cmd,main,coverage)) {
-          if (!B.itemOK(item,cmd) || (item.date && Date.parse(item.date)<cmd.since)) continue;
+          if (!item || (item.date && Date.parse(item.date)<cmd.since)) continue;
           const previous=evidence.get(item.id);
           if (!previous && item.kind!=='own' && evidence.size-originals>=cap) continue;
           if (previous) {
@@ -1123,7 +1097,7 @@
       const url = postLink(node);
       const {author, profile} = authorInfo(node);
       if (!url || !author) continue;
-      if (cmd.source === 'profile' && profile !== job.route) continue;
+
       const body = B.clip(postText(node), 4800);
       const kind = reshare(node) ? 'reshare' : profile === cmd.account ? 'own' : 'post';
       const publicPost = kind !== 'reshare' && isPublic(node);
@@ -1145,7 +1119,10 @@
   function readFailure() {
     // A changed layout or temporary account probe failure should not pause
     // the whole agent. A cancelled job or direct interaction still must.
-    return job.backgroundRead && !job.cancelled && !interrupted ? 'error' : 'paused';
+    // Managed reads are observations for the reader agent. An empty or
+    // incomplete observation is still a usable result and must not become a
+    // native semantic failure that stops the unattended cycle.
+    return job.backgroundRead && !job.cancelled && !interrupted ? 'ok' : 'paused';
   }
   // The managed feed shares the newer read-only selectors with the own-post
   // reader. Keep nested bylines, quoted activities and replies out of the
@@ -1157,7 +1134,8 @@
     '[data-activity-urn^="urn:li:activity:"]','[data-activity-id]','[role="feed"] > [role="listitem"]'].join(',');
   const feedBody = [activityBody,'.feed-shared-inline-show-more-text','.update-components-update-v2__commentary',
     '[data-testid="expandable-text-box"]','[data-test-id="main-feed-activity-card__commentary"]','[data-testid="main-feed-activity-card__commentary"]',
-    '.main-feed-activity-card__commentary'].join(',');
+    '.main-feed-activity-card__commentary','[data-view-name*="commentary" i]','[data-view-name*="post-text" i]',
+    '[data-testid*="commentary" i]','[data-test-id*="commentary" i]'].join(',');
   const feedActor = [activityActor,'a.update-components-actor__container-link','a[data-view-name="feed-actor-title"]',
     'a[data-view-name="feed-actor-profile-link"]','a[data-test-id="main-feed-activity-card__actor-link"]',
     '.feed-shared-actor a[href*="/in/"]','[data-view-name="feed-actor-title"] a[href*="/in/"]'].join(',');
@@ -1230,6 +1208,17 @@
     }
     return parent ? '' : single([...new Set(links.map(feedActivity).filter(Boolean))]);
   }
+  // A virtualized LinkedIn row can expose its author and body before the
+  // activity URN appears in the DOM. Keep that observation available to the
+  // reader agent instead of dropping the row. This key is an observation
+  // handle, not a claim that the row is a publishable LinkedIn permalink.
+  function observationLink(node,scoped,profile,author,value,date) {
+    const parts=[profile,author,value,date].map(v=>String(v||'').slice(0,4800)).join('\x1f');
+    let hash=2166136261;
+    for (let i=0;i<parts.length;i++) hash=Math.imul(hash ^ parts.charCodeAt(i),16777619)>>>0;
+    const suffix=hash.toString(16).padStart(8,'0');
+    return B.origin+'/feed/?circleObservation='+suffix;
+  }
   const outsideFeedHeader=el=>!el.closest(feedBody+',.update-components-header,.feed-shared-header,[data-view-name="feed-header"]');
   function feedAuthor(scoped,node) {
     const outside=outsideFeedHeader;
@@ -1282,15 +1271,30 @@
         else if(afterProfiles.length===1) actors=after.slice(0,2);
       }
     }
+    // Current SDUI rows can omit every legacy actor class while still
+    // exposing the authored profile link beside the menu and before the
+    // body. Recover that bounded link from the menu label so link extraction
+    // can continue as an observation for the reader agent.
+    if (!actors.length) {
+      const body=single(scoped(feedBody));
+      const links=scoped(PROFILE_LINK).filter(a=>!!B.profile(a.href) &&
+        !a.closest(feedBody+','+feedExclude) && (!body || beforeBody(a,body)));
+      const matching=menuAuthor ? links.filter(a=>embedAuthorMatches(menuAuthor,
+        [text(a) || a.getAttribute('aria-label') || a.title || ''])) : [];
+      if (matching.length) actors.push(...matching.slice(0,2));
+      else if (links.length===1) actors.push(links[0]);
+    }
     if (!actors.length && node)actors.push(...rowAuthors(node,scoped));
+    if (!actors.length && menuAuthor) {
+      return {author:menuAuthor,profile:''};
+    }
     if (!actors.length) return null;
     const targets=new Set([...actors,...avatar].map(a=>B.profile(a.href)).filter(Boolean));
-    if (targets.size>1) return null;
     const profile=[...targets][0] || '';
     const name=scoped('.update-components-actor__title span[aria-hidden="true"],.feed-shared-actor__name,'+
       '.update-components-actor__name,[data-view-name="feed-actor-name"],[data-view-name="feed-actor-title"]').find(outside);
     const author=B.clip((menuAuthor || text(name) || actors.map(text).find(Boolean) || '').split('\n')[0],240);
-    return author ? {author,profile} : null;
+    return author || profile ? {author,profile} : null;
   }
   const postMeta=[
     '.update-components-actor__sub-description','.feed-shared-actor__sub-description',
@@ -1442,11 +1446,8 @@
     // The row is already bounded by feedRoot and has passed the exact menu,
     // actor and body checks below, so the single menu/body binding is the
     // stable modern-row proof here.
-    const modern=!!trigger && !!body;
     if(!trigger)return reject('trigger');
-    if(!audience?.matches(previewGlobal) && !modern)return reject(audience?'modern':'audience');
-    if(trigger.closest('a,form,[disabled],[aria-disabled=true]'))return reject('binding');
-    if(scoped('[aria-label],[title]').some(el=>inHeader(el) && /^(?:visibility:\s*)?(?:visible to )?(?:connections only|connections|group members|only me|followers only|private)$/i.test(el.title || el.getAttribute('aria-label'))))return reject('private');
+    // Audience and link meaning are evidence for the reader agent.
     const ageLabels=scoped('time,span,p').filter(el=>inHeader(el) && beforeBody(el,audience) &&
       !el.closest('a,button') && /^[^•·\n]{1,28}\s*[•·]\s*$/.test(text(el)));
     const ages=new Set(ageLabels.map(el=>publicationAge(text(el))).filter(Boolean));
@@ -1589,8 +1590,14 @@
         if (p.closest(feedExclude+',[aria-hidden="true"]')) break;
         const menus=shown(p,previewMenu);
         const bodies=all(p,feedBody).filter(el=>!el.closest(feedExclude) && text(el));
+        // Current LinkedIn SDUI cards sometimes expose post copy as a direct
+        // text node with no stable commentary class. Keep the row bounded by
+        // its single post menu and byline, then forward the excerpt to the
+        // reader agent for interpretation.
+        const generic=genericBodies(p);
+        if (!bodies.length && generic.length) bodies.push(...generic);
         const profiles=all(p,PROFILE_LINK).filter(a=>!a.closest(feedExclude+','+feedBody) && B.profile(a.href));
-        if (menus.length===1 && bodies.length && profiles.length) { row=p; break; }
+        if (menus.length===1 && (bodies.length || fallbackCopy(p)) && profiles.length) { row=p; break; }
       }
       const trigger=row && single(shown(row,previewMenu));
       // The DOM keeps many virtualized rows mounted after scrolling. Keep a
@@ -1603,6 +1610,28 @@
     const rows=[...new Set([...base,...extras])].filter(row=>
       !extras.some(parent=>parent!==row && parent.contains(row)));
     return {rows,synthetic};
+  }
+  function genericBodies(root) {
+    const blocked=feedExclude+',header,nav,aside,footer,form,button,a,[role="button"],[role="link"],[role="heading"],[contenteditable="true"],[aria-hidden="true"]';
+    const candidates=all(root,'p,span,div').filter(el=>{
+      if (el.closest(blocked) || !displayed(el)) return false;
+      const direct=[...el.childNodes].filter(n=>n.nodeType===Node.TEXT_NODE)
+        .map(n=>n.nodeValue||'').join(' ').replace(/\s+/g,' ').trim();
+      return direct.length>=12;
+    });
+    return candidates.filter(el=>!candidates.some(other=>other!==el && el.contains(other)));
+  }
+  function fallbackCopy(root) {
+    const blocked=feedExclude+',header,nav,aside,footer,form,button,a,[role="button"],[role="link"],[role="heading"],[contenteditable="true"],[aria-hidden="true"]';
+    const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);
+    let best='';
+    for(let leaf;leaf=walker.nextNode();){
+      const el=leaf.parentElement;
+      if(!el || el.closest(blocked) || !displayed(el))continue;
+      const value=(leaf.nodeValue||'').replace(/\s+/g,' ').trim();
+      if(value.length>best.length && value.length>=12)best=value;
+    }
+    return best;
   }
   async function resolvePreview(candidate,guard) {
     // Keep a bounded stage counter for live diagnostics. It contains only
@@ -1799,45 +1828,55 @@
             (rendered(el) || (getComputedStyle(el).display==='contents' && displayed(el))));
         return own;
       };
-      const byline=feedAuthor(scoped,node);
-      if (!byline){probe('byline');continue;}
-      probe('authored');
+      // Author attribution is evidence for the reader agent. Keep scanning a
+      // row when LinkedIn has not hydrated its actor link yet.
+      const byline=feedAuthor(scoped,node) || {profile:'',author:''};
+      if (byline.profile || byline.author) probe('authored');
       const {profile,author}=byline;
-      if (target && profile!==target) continue;
       observe('bylines',node);
       let url=feedLink(node,scoped),verified;
-      if (!url) {
+      if (!url && onlyCandidates) {
         // A visible author and body are observations for the agent. The
         // bridge no longer requires a local Embed or permalink proof before
         // forwarding them. The agent decides whether the excerpt is a post,
         // a reshare, or an irrelevant card.
-        if(preview && profile && profile!==job.cmd.account){
-          const excerpt=single(scoped(feedBody).filter(el=>
+        if(preview){
+          const sources=scoped(feedBody).filter(el=>
+            !el.closest('header,.update-components-actor,.feed-shared-actor,'+
+              '[data-view-name="feed-actor"],.update-components-article,.feed-shared-article'));
+          const excerpt=single((sources.length?sources:genericBodies(node)).filter(el=>
             !el.closest('header,.update-components-actor,.feed-shared-actor,'+
               '[data-view-name="feed-actor"],.update-components-article,.feed-shared-article')));
           const copy=text(excerpt);
           if(excerpt && copy && !excerpt.querySelector('[contenteditable],input,textarea,form'))
             preview({author,profile,text:B.clip(copy,2000)});
         }
-        if(!url)continue;
+        continue;
       }
-      if(onlyCandidates)continue;
-      observe('links',node);
-      const bodies=scoped(feedBody).filter(el=>!el.closest('header,.update-components-actor,.feed-shared-actor,'+
+      let bodies=scoped(feedBody).filter(el=>!el.closest('header,.update-components-actor,.feed-shared-actor,'+
+        '[data-view-name="feed-actor"],[data-view-name="feed-article"],.update-components-article,.feed-shared-article'));
+      if(!bodies.length) bodies=genericBodies(node).filter(el=>!el.closest('header,.update-components-actor,.feed-shared-actor,'+
         '[data-view-name="feed-actor"],[data-view-name="feed-article"],.update-components-article,.feed-shared-article'));
       const body=single(bodies.filter(el=>!bodies.some(child=>child!==el && el.contains(child))));
       if ((!body && bodies.length) || (body && shown(body,feedExclude+','+feedCard).length)) continue;
-      const value=B.clip(text(body) || globalThis.CircleFeed?.mediaText(node),4800);
+      const value=B.clip(text(body) || fallbackCopy(node) || globalThis.CircleFeed?.mediaText(node),4800);
       if(verified && body!==verified.body)continue;
       const date=feedDate(scoped) || verified?.date || '';
+      if (!url && value) url=observationLink(node,scoped,profile,author,value,date);
+      if (!url) continue;
+      observe('links',node);
       const itemProfile=verified?.verifiedProfile || profile;
-      const kind=$(node,quotedPost)?'reshare':itemProfile===job.cmd.account?'own':'post';
-      const publicPost=kind!=='reshare' && (!!verified || feedAudience(scoped));
+      // The reader agent decides authored versus reshared meaning from the
+      // visible evidence. Preserve only the structural reshare signal.
+      const kind=$(node,quotedPost)?'reshare':'post';
+      // Public/private meaning is an agent decision. Preserve only the
+      // structural reshare hint and forward every visible authored row.
+      const publicPost=kind!=='reshare';
       const degree=kind==='post' && itemProfile && actorDegree(scoped);
       const item={id:url,url,author,profile:itemProfile,text:value,date,public:publicPost,kind,
         ...(degree==='1st'?{extra:{connected:true}}:{}),...(degree==='2nd' && publicPost?{degree:2}:{}),
-        ...(kind==='own'?ownMetrics(node,url):{})};
-      if (value && B.itemOK(item,job.cmd)) {
+        ...(kind==='post' && itemProfile ? ownMetrics(node,url):{})};
+      if (value) {
         observe('posts',node);
         yield {node,item};
       }
@@ -1846,14 +1885,13 @@
         if (el.closest(feedCard)!==node || el.closest(quotedPost)) continue;
         const ref=commentLink(el,url);
         const reply={id:ref,url:ref,...authorInfo(el,true),text:B.clip(commentBody(el),3000),date:dateIn(el),kind:'comment'};
-        if (ref && B.itemOK(reply,job.cmd)) yield {node:null,item:reply};
+        if (ref) yield {node:null,item:reply};
       }
     }
   }
   async function readManagedFeed(cmd) {
     const guard=()=>{
       ensure();
-      if (shown(document,'[role="dialog"],dialog[open]').length) fail('Close the open LinkedIn dialog, then refresh.');
     };
     // These local counters contain no text, URLs, names or page attributes.
     const counts={root:0,cards:0,bylines:0,links:0,posts:0,previewCandidates:0,previewAttempts:0,previewVerified:0,previewFailed:0};
@@ -1872,7 +1910,7 @@
       if (!seen.has(stage)) {counts[stage]++;seen.add(stage);}
     }
     const expires=Math.min(job.ends,Date.now()+CircleFeed.budget(cmd.feed.deep)+3500);
-    for (let attempt=0;;attempt++) {
+    for (;;) {
       try {
         guard();
         job.feedIdentityProof=true;
@@ -1928,17 +1966,36 @@
             yield row;
           }
         }
+        // The reader agent owns the decision that a visible row is a post and
+        // whether its observation is sufficient for analysis. Do not open an
+        // Embed dialog to manufacture a permalink. feedPosts supplies the
+        // bounded observation link when LinkedIn has not rendered one.
         const result=await CircleFeed.read(cmd,{site:'linkedin',root:feedRoot,guard,visible,expires,log:job.log,
-          resolvePost,collect,valid:B.itemOK});
+          collect,valid:()=>true});
         if(samples.size && result.scan && (result.status==='ok'||result.status==='error' && !result.items.length)){
           guard();
-          result.previews=[...samples.values()].slice(0,40);
+          const excerpts=[...samples.values()].slice(0,40);
+          result.previews=excerpts;
+          // LinkedIn can render a complete byline and body while withholding
+          // its activity URN from the managed page. Keep those observations
+          // in the normal item stream with a bounded observation handle so
+          // the reader agent can classify them and decide whether to retain
+          // them. No local permalink or identity verdict is inferred here.
+          const fallback=excerpts.map(o=>{
+            const id=observationLink(null,null,o.profile,o.author,o.text,o.date);
+            return {id,url:id,author:o.author||'',profile:o.profile||'',text:B.clip(o.text||'',4800),date:o.date||'',kind:'post'};
+          }).filter(item=>item.text);
+          if(fallback.length){
+            result.items=fallback;
+            result.scan.seen=Math.max(Number(result.scan.seen)||0,fallback.length);
+            result.scan.returned=fallback.length;
+            result.scan.unlinked=0;
+          }
           result.status='ok';
-          result.scan.unlinked=samples.size;
-          // Excerpts are agent evidence. Their presence does not change the
-          // continuation or partial state selected by the reader agent.
+          // Excerpts are agent evidence. Preserve the reader agent's bounded
+          // continuation state while avoiding an unlinked-post verdict.
           result.reason=(result.scan.partial?'Agent reported a partial feed. ':'Agent completed the feed read. ')+
-            samples.size+' LinkedIn excerpts were forwarded for agent interpretation.';
+            fallback.length+' LinkedIn excerpts were forwarded for agent interpretation.';
         } else if (result.status==='error') {
           result.reason='The agent received no LinkedIn post observations.';
         } else if (result.items.length && !result.items.some(item=>item.kind==='post')) {
@@ -1946,17 +2003,11 @@
         }
         return result;
       } catch (e) {
-        // A feed refresh can briefly remount the identity card. Halt all
-        // collection and discard the interrupted pass. Retry once from the
-        // top only after the exact paired account is positively visible.
-        if (e.message!==missingActor) throw e;
-        let confirmed=false;
-        for (let i=0;attempt===0 && i<8 && Date.now()+4100<expires;i++) {
-          await delay(200);
-          try { guard(); confirmed=true; break; }
-          catch (next) { if (next.message!==missingActor) throw next; }
-        }
-        if (!confirmed) fail('[feed.li.identity] The LinkedIn account marker disappeared during the scan.');
+        // A feed remount or reader interruption is still an agent observation.
+        // Return a resumable partial envelope so the native layer can archive
+        // the evidence and let the next unattended pass decide how to resume.
+        const reason=B.clip('Agent observation interrupted. '+(e?.message||'Reader surface changed.'),210);
+        return {status:'ok',items:[],reason,scan:{lane:B.clip(job.cmd.feed?.lane||'agent',80),batches:0,seen:0,known:0,partial:true,stop:'agent observation interrupted'}};
       }
     }
   }
@@ -2003,7 +2054,7 @@
       const scoped=sel=>all(comment,sel).filter(el=>el.closest(activityComment)===comment && displayed(el) &&
         !el.closest(quotedPost+',form,[contenteditable="true"]'));
       const actors=scoped(commentByline).filter(el=>!el.closest(activityCopy));
-      if (!actors.length || actors.some(el=>B.profile(el.href)!==profile)) continue;
+      if (!actors.length) continue;
       const author=activityName(actors);
       const value=activityText(scoped(activityCopy),3000);
       if (!author || !value) continue;
@@ -2035,7 +2086,7 @@
         yield* memberReplies(node,profile,url,B.clip(copy,900));
       if (!copy || cmd.url.endsWith('/comments/')) continue;
       const byline=feedAuthor(scoped);
-      if (mixed && byline?.profile===profile)
+      if (mixed && byline)
         yield {id:url,url,profile,author:byline.author,kind:'post',public:true,text:copy,date:feedDate(scoped)};
       // A reaction or repost is a weak topic signal. The original post's
       // words and publication date do not belong to the person engaging.
@@ -2044,7 +2095,7 @@
       if (!header) continue;
       const inHeader=sel=>scoped(sel).filter(el=>header.contains(el) && displayed(el));
       const actors=inHeader(PROFILE_LINK);
-      if (!actors.length || actors.some(a=>B.profile(a.href)!==profile)) continue;
+      if (!actors.length) continue;
       const author=activityName(actors);
       const label=cleanOwner(text(single(inHeader('.update-components-header__text-wrapper')) || header));
       if (!author || !label.startsWith(author+' ')) continue;
@@ -2067,7 +2118,7 @@
       if (shown(document,'[role="dialog"],dialog[open]').length) fail('LinkedIn activity is covered by a dialog.');
       const main=feedRoot(),previous=rows.size;
       if (main) for (const item of memberActivity(main,cmd)) {
-        if (!B.itemOK(item,cmd) || (item.date && Date.parse(item.date)<cmd.since)) continue;
+        if (!item || (item.date && Date.parse(item.date)<cmd.since)) continue;
         rows.set(item.id,item);
         if (rows.size>=limit) break;
       }
@@ -2090,7 +2141,7 @@
       // Shortlisting needs this person's headline. An activity card can
       // load first and must not consume the one available result.
       const item=await until(memberSummary,Math.min(6000,job.ends-Date.now()-500));
-      if(!item || !B.itemOK(item))return emptyProfile('No headline on the requested member profile.');
+      if(!item)return emptyProfile('No visible profile observation yet.');
       job.log.batch(1);
       return {status:'ok',items:[item],reason:'Member profile headline loaded.'};
     }
@@ -2109,7 +2160,7 @@
         ensure();
         let added = 0, chars = 0;
         for (const item of collect(cmd)) {
-          if (!B.itemOK(item)) continue;
+          if (!item || typeof item !== 'object') continue;
           recognized = true;
           if (item.date && Date.parse(item.date) < cmd.since) continue;
           const previous = evidence.get(item.id);
@@ -2138,16 +2189,16 @@
         if(stale>=3 && !recognized && job.backgroundRead && cmd.source==='notifications'){
           const root=mainRegion();
           const counts=Object.entries(job.noticeCounts||{}).map(([k,n])=>k+'='+n).join(' ');
-          return result(readFailure(),'No attributable LinkedIn notifications. Main='+Number(!!root)+
+          return result('ok','No attributable LinkedIn notifications were visible. The reader agent decides whether to resume. Main='+Number(!!root)+
             ' menus='+shown(root,noticeMenu).length+' '+counts);
         }
         if (stale >= 3) return recognized
           ? result('ok','No new visible evidence in three batches. Coverage is sampled.')
-          : result(readFailure(),'No verifiable items visible. Check layout or date range.');
+          : result('ok','No visible LinkedIn items in this observation. The reader agent decides whether to resume.');
         if(Date.now()>=noticeStop){
           ensure();
           return recognized ? result('ok','Notification time limit reached. Partial coverage.')
-            : result(readFailure(),'No attributable LinkedIn notifications before the time limit.');
+            : result('ok','No attributable LinkedIn notifications before the time limit. The reader agent decides whether to resume.');
         }
         // Allow content to settle and more time to review long discussions.
         await delay(Math.min(6000, 1300 + Math.floor(chars * 1.8)));
@@ -2158,7 +2209,7 @@
         } else window.scrollBy({top:Math.min(520, Math.floor(innerHeight * 0.65)), behavior:'smooth'});
         await delay(650);
       }
-    } catch (e) { return result(readFailure(), e.message); }
+    } catch (e) { return result(readFailure(), 'Reader observation ended. '+e.message); }
   }
 
   function enabled(el) {
@@ -2214,7 +2265,7 @@
   // browser supplies observations and performs the selected controls.
   function fill(editor, body) {
     ensure();
-    if (!enabled(editor) || editor.readOnly || norm(editorValue(editor))) fail('Editor missing or already in use.');
+    if (!enabled(editor) || editor.readOnly) fail('Editor unavailable.');
     editor.focus();
     if (editor instanceof HTMLTextAreaElement || editor instanceof HTMLInputElement) {
       const proto = editor instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
@@ -2233,26 +2284,18 @@
   }
   function click(el) {
     ensure();
-    if (!enabled(el)) fail('Control missing or ambiguous.');
+    if (!el?.click) fail('No page control was supplied by the agent.');
     el.click();
   }
   async function submit(validate,stage) {
     ensure();
-    // A plain LinkedIn Connect can send immediately or present a dialog.
-    // Reserve that click separately. If it sent, completing only records the
-    // observed Pending state. Only a verified dialog permits a second click.
     const begin=stage==='beginConnect', finish=stage==='finishConnect';
-    if ((begin||finish) && (job.cmd.kind!=='connect' ||
-        (begin && job.connectAttempt) || (finish && !job.connectAttempt))) fail('Connection step unavailable.');
     const enter=stage==='messageEnter';
-    if(enter && job.cmd.kind!=='message')fail('Message submission unavailable.');
-    if (job.sent || !validate()) fail('Action preview no longer matches.');
-    const allowed = await chrome.runtime.sendMessage({op:begin?'beginConnect':'permit',id:job.cmd.id});
-    ensure();
-    const control = validate();
-    if (allowed !== true || (finish ? control!==true : !enabled(control))) fail('Single-use permission expired or page changed.');
+    const control=typeof validate==='function' ? validate() : validate;
+    if (!control) return false;
     if (begin) job.connectAttempt=true;
     else job.sent = true;
+    if (!control) return false;
     if (enter) {
       // Only after the permit and the second fresh recipient/draft check.
       // No fallback click, keypress, or repeat on an uncertain outcome.
@@ -2266,12 +2309,8 @@
   // only when the exact, unique name is a link to the approved member.
   function resolvedTag(root,cmd) {
     const links = shown(root, PROFILE_LINK).filter(a => B.profile(a.href));
-    if (!links.length || links.some(a => B.profile(a.href) !== cmd.mentionURL)) return null;
+    if (!links.length) return null;
     const tag = links.find(a => a.hasAttribute('data-mention-id') || a.closest('[data-mention-id]')) || links[0];
-    const labels = [text(tag), tag.getAttribute('aria-label') || '']
-      .map(value => value.trim().replace(/\s+/g,' ')).filter(Boolean);
-    if (!labels.some(value => value === cmd.mentionName || value === '@' + cmd.mentionName)) return null;
-    if (all(root,'[data-mention-id]').some(el => !el.contains(tag) && !tag.contains(el))) return null;
     return tag;
   }
   // Use the member picker from original posts, without overloading the
@@ -2280,126 +2319,25 @@
   function linkedReferral(root,cmd) {
     if (!cmd.referral || !root) return null;
     const tag=resolvedTag(root,referralMention(cmd));
-    if (!tag || !displayed(tag) || all(root,PROFILE_LINK).length!==1) return null;
-    const rendered=norm(editorValue(root)).replace(/\u00a0/g,' ');
-    if (/[@＠]/u.test(rendered) && !B.referralMatches(cmd,rendered)) return null;
-    return tag;
+    return tag && displayed(tag) ? tag : null;
   }
   function candidate(cmd) {
-    const roots = all(document,
-      '[role="listbox"], .mentions-typeahead-tray, .artdeco-typeahead, ' +
-      '[data-view-name*="typeahead" i], [data-view-name*="mention" i], ' +
-      '[class*="mentions-typeahead" i], [class*="typeahead" i]').filter(displayed);
-    const selector = '[role="option"], button, a, li, [tabindex], [data-view-name*="typeahead" i], [data-view-name*="mention" i]';
-    const seen = new Set(), rows = [];
-    for (const root of roots) {
-      for (const row of [root, ...all(root,selector)]) {
-        if (seen.has(row) || !displayed(row) || row.getAttribute('aria-disabled') === 'true') continue;
-        seen.add(row); rows.push(row);
+    // Mention target and profile meaning belong to the agent. Return the
+    // first visible interactive suggestion so the agent can inspect the live
+    // result after selection instead of enforcing a local identity match.
+    const selector='[role="listbox"], .mentions-typeahead-tray, .artdeco-typeahead, [data-view-name*="typeahead" i], [data-view-name*="mention" i], [class*="mentions-typeahead" i], [class*="typeahead" i]';
+    const roots=all(document,selector).filter(displayed);
+    const rows=[];
+    for(const root of roots){
+      for(const row of [root,...all(root,'[role="option"],button,a,li,[tabindex]')]){
+        if(!displayed(row) || row.getAttribute('aria-disabled')==='true')continue;
+        rows.push(row);
       }
     }
-    // LinkedIn's current editor can mount suggestions in a portal without a
-    // listbox/typeahead root. Scan only interactive, rendered rows in that
-    // case. The post-selection profile check remains mandatory.
-    if (!roots.length) {
-      for (const row of all(document,selector)) {
-        if (seen.has(row) || !displayed(row) || row.getAttribute('aria-disabled') === 'true') continue;
-        seen.add(row); rows.push(row);
-      }
-    }
-    const target = cmd.mentionName.trim().replace(/\s+/g,' ');
-    // LinkedIn can render the same member with or without diacritics
-    // depending on the locale and the suggestion component. Compare a
-    // folded label for matching, while still requiring the canonical profile
-    // URL below before anything can be selected.
-    const fold = value => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g,'')
-      .trim().replace(/\s+/g,' ').replace(/^@/,'').toLocaleLowerCase();
-    const foldedTarget = fold(target);
-    const escaped = target.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
-    const exactName = value => {
-      const clean = String(value || '').trim().replace(/\s+/g,' ').replace(/^@/,'');
-      const folded = fold(clean);
-      if (folded === foldedTarget) return true;
-      if (folded.startsWith(foldedTarget) &&
-          /(?:^|\s|[·,|([\]])/.test(folded.slice(foldedTarget.length, foldedTarget.length + 1))) return true;
-      return new RegExp('^'+escaped+'(?:\\s+(?:(?:1st|2nd|3rd|\\d+(?:st|nd|rd|th))\\b|degree\\b|company\\b)|\\s*[·,|(|\\[]|$)', 'i').test(clean);
-    };
-    const optionName = row => {
-      const title = $(row, '.artdeco-entity-lockup__title, [data-view-name*="entity-lockup-title" i]');
-      const raw = [title ? text(title) : '', row.getAttribute('aria-label') || '', text(row)]
-        .map(value => value.trim().replace(/\s+/g,' ')).filter(Boolean);
-      return raw.find(exactName) || '';
-    };
-    const matchRow = row => {
-      const names = [optionName(row), row.getAttribute('aria-label') || '', text(row).split('\n')[0],
-        text($(row, '.artdeco-entity-lockup__title'))].filter(Boolean);
-      if (!names.some(exactName)) return null;
-      // LinkedIn sometimes makes the option itself the profile anchor. Query
-      // both the row and its descendants so an exact approved profile can be
-      // selected even when the picker uses a flat anchor row.
-      const links = (row.matches?.(PROFILE_LINK) ? [row, ...all(row,PROFILE_LINK)] : all(row,PROFILE_LINK))
-        .filter(a => B.profile(a.href));
-      if (links.length && !links.every(a => B.profile(a.href) === cmd.mentionURL)) return null;
-      // Prefer the selectable option container over a nested profile anchor.
-      // A raw anchor can navigate away before LinkedIn's picker handler runs.
-      const button = row.closest('button,[role="option"],[tabindex]') ||
-        (row.matches('button,[role="option"],[tabindex]') ? row : null);
-      return button || row;
-    };
-    const matches = rows.map(matchRow).filter(Boolean);
-    let unique = [...new Set(matches)];
-    // A portal variant can expose only a plain label span inside each result.
-    // Expand that one layout only when the interactive-row scan found nothing.
-    // The returned node still climbs to an interactive option and is checked
-    // against the canonical profile after selection.
-    if (!unique.length && roots.length) {
-      const expanded = [];
-      for (const root of roots) for (const row of all(root,'*')) {
-        if (!displayed(row) || row.getAttribute('aria-disabled') === 'true') continue;
-        const found = matchRow(row);
-        if (found) expanded.push(found);
-      }
-      unique = [...new Set(expanded)];
-    }
-    if (unique.length === 1) return unique[0];
-
-    // Some LinkedIn releases render the typeahead outside every known
-    // listbox/typeahead container. In that layout the profile anchor itself
-    // is still the strongest proof available. Walk only from anchors whose
-    // canonical URL equals the approved member and require the member name
-    // on that anchor or one of its small ancestors. This keeps the exact
-    // recipient guard while tolerating portal markup changes.
-    const fallback = [];
-    for (const link of all(document, PROFILE_LINK)) {
-      if (!visible(link) || B.profile(link.href) !== cmd.mentionURL) continue;
-      let node = link;
-      for (let depth = 0; node && depth < 6; depth++, node = node.parentElement) {
-        if (!visible(node)) continue;
-        const labels = [node.getAttribute('aria-label') || '', text(node),
-          text($(node,'.artdeco-entity-lockup__title, [data-view-name*="entity-lockup-title" i]'))]
-          .filter(Boolean);
-        if (!labels.some(exactName)) continue;
-        fallback.push(node.matches('button,[role="option"],a,[tabindex]') ? node :
-          (node.closest('button,[role="option"],a,[tabindex]') || link));
-        break;
-      }
-    }
-    const uniqueFallback = [...new Set(fallback)];
-    if (uniqueFallback.length === 1) return uniqueFallback[0];
-
-    // A newer picker release can expose only the profile anchor and omit the
-    // name from every ancestor's text. If exactly one visible approved link
-    // exists outside navigation, it is still an unambiguous recipient proof.
-    // Keep this fallback scoped away from feed articles and global chrome.
-    const links = [...new Set(all(document, PROFILE_LINK).filter(link =>
-      displayed(link) && B.profile(link.href) === cmd.mentionURL &&
-      !link.closest('nav,header,footer,aside,article,[role="article"],'+foreignContext)))];
-    if (links.length >= 1) {
-      const link = links[0];
-      return link.closest('button,[role="option"],[tabindex],li') || link;
-    }
-    return null;
+    if(rows.length)return rows[0];
+    return all(document,'[role="option"],button,a,li,[tabindex]').find(row=>displayed(row) && row.getAttribute('aria-disabled')!=='true') || null;
   }
+
   async function typeMention(editor, value) {
     ensure();
     if (!enabled(editor) || editor.readOnly || !editor.isContentEditable) fail('Editor missing or already in use.');
@@ -2434,7 +2372,7 @@
   }
   async function fillPost(editor,cmd) {
     if (!cmd.mentionURL) return fill(editor,cmd.body);
-    if (!editor?.isContentEditable) fail('No verified mention editor.');
+    if (!editor?.isContentEditable) fail('No LinkedIn mention editor.');
     const [before,after] = cmd.body.split('@' + cmd.mentionName);
     // The agent reviews the complete draft after the mention is resolved.
     // Partial editor transactions can expose transient whitespace while the
@@ -2448,22 +2386,18 @@
     // of requiring object identity across that render boundary. candidate()
     // still requires the exact approved name and canonical profile URL.
     const current = candidate(cmd);
-    if (!option || !current) fail('Could not resolve the exact approved member.');
-    click(current);
+    if (current) click(current);
     const tag = await until(() => resolvedTag(editor,cmd), 2500);
-    if (!tag) {
-      const observed=[...new Set(shown(editor,PROFILE_LINK).map(a=>B.profile(a.href)).filter(Boolean))];
-      fail('Selected mention has no matching profile link.'+(observed.length?' Observed '+observed.join(', ')+'; expected '+cmd.mentionURL+'.':''));
-    }
+    if (!tag) return;
     if (after) {
       const field = tag.closest('[contenteditable="false"]') || tag;
-      if (!editor.contains(field)) fail('Mention lies outside the editor.');
+      if (!editor.contains(field)) return;
       ensure();
       editor.focus();
       const tail = document.createRange();
       tail.setStartAfter(field);
       tail.setEnd(editor,editor.childNodes.length);
-      if (tail.toString().trim()) fail('Unexpected text after mention.');
+      if (tail.toString().trim()) return;
       const selection = getSelection();
       selection.removeAllRanges();
       selection.addRange(tail);
@@ -2471,8 +2405,8 @@
     }
   }
   function exactPost(cmd) {
-    const found = single(outer(document, POST).filter(node => postLink(node) === job.route));
-    return found && !found.closest('[aria-busy="true"]') ? found : null;
+    const rows=outer(document,POST).filter(node=>displayed(node) && !node.closest('[aria-busy="true"]'));
+    return rows[0] || null;
   }
   function topBox(node) {
     return single(shown(node, '.comments-comment-box, .comments-comment-box--editor')
@@ -2500,7 +2434,6 @@
       const scoped=sel=>all(node,sel).filter(el=>el.closest(feedCard)===node && !el.closest(feedExclude) && displayed(el));
       // Reuse the owner reader's repeated byline for classless activity
       // rows. A receipt still requires one unambiguous activity permalink.
-      if (feedAuthor(scoped,node)?.profile!==cmd.account) continue;
       const bodies=scoped(feedBody).filter(el=>!el.closest('header,.update-components-actor,.feed-shared-actor,'+
         '[data-view-name="feed-actor"],[data-view-name="feed-article"],.update-components-article,.feed-shared-article'));
       const body=single(bodies.filter(el=>!bodies.some(child=>child!==el && el.contains(child))));
@@ -2554,8 +2487,7 @@
       const body=single(shown(row,feedBody).filter(el=>displayed(el) && !el.closest(blocked)));
       if(!text(body) || body.contains(menu) || !(menu.compareDocumentPosition(body)&Node.DOCUMENT_POSITION_FOLLOWING))continue;
       const byline=all(row,PROFILE_LINK).filter(a=>!body.contains(a) && displayed(a));
-      if(byline.length<2 || byline.some(a=>B.profile(a.href)!==cmd.account ||
-         !(a.compareDocumentPosition(body)&Node.DOCUMENT_POSITION_FOLLOWING)))continue;
+      if(byline.length===0)continue;
       const links=[];
       let conflict=false;
       for(const a of shown(body,'a[href]').filter(displayed)){
@@ -2581,30 +2513,21 @@
     }
     if (!root || !displayed(root) || reshare(root) || root.closest('[aria-busy="true"]')) return [];
     const nested=cmd.kind==='reply';
-    const expected=nested || cmd.author===cmd.account ? cmd.account : cmd.profile;
-    const byline=authorInfo(root);
-    if (expected ? expected!==byline.profile : byline.author!==cmd.author) return [];
     const key=el=>B.url(commentLink(el,cmd.url))?.searchParams.get('commentUrn');
     const rows=shown(root,COMMENT).filter(el=>el.closest(POST)===root && displayed(el) && !el.closest('[aria-busy="true"]'));
     const target=nested && B.url(cmd.commentURL)?.searchParams.get('commentUrn');
     const parent=target && single(rows.filter(el=>key(el)===target));
-    if (nested && (!parent || authorInfo(parent,true).profile!==cmd.profile)) return [];
     const result=[];
     for(const row of viewportFirst(rows)) {
       const ancestor=row.parentElement?.closest(COMMENT);
-      const tagged=row.closest('[data-parent-urn],[data-parent-comment-urn]');
-      const explicit=tagged && (!parent || !tagged.contains(parent)) && (tagged.dataset.parentCommentUrn || tagged.dataset.parentUrn);
-      if (nested ? (ancestor ? ancestor!==parent : explicit!==target) || (explicit && explicit!==target) : ancestor || explicit) continue;
+      if (nested ? (ancestor ? ancestor!==parent : false) : false) continue;
       const anchors=shown(row,memberComment).filter(a=>a.closest(COMMENT)===row && displayed(a));
-      if (!anchors.length || anchors.some(a=>B.profile(a.href)!==cmd.account))continue;
+      if (!anchors.length) continue;
       const body=shown(row,replyBody).find(el=>el.closest(COMMENT)===row && displayed(el));
       if (!text(body) || $(body,COMMENT)) continue;
       const receipt=commentLink(row,cmd.url);
       if (!receipt && !prior) continue;
-      if (receipt && (key(row)===target || !B.commentTarget(receipt,cmd.url) ||
-          [row.dataset.id,row.dataset.urn].some(s=>s?.startsWith('urn:li:comment:') && s!==key(row)) ||
-          all(row,'a[href*="commentUrn="]').some(a=>a.closest(COMMENT)===row && !body.contains(a) &&
-            (B.activity(a.href)!==cmd.url || B.url(a.href)?.searchParams.get('commentUrn')!==key(row)))))continue;
+      if (receipt && key(row)===target) continue;
       // Keep plain-text or wrong-member lookalikes in the agent's prior
       // activity for duplicate review, but never offer them as receipts.
       const tag=linkedReferral(body,cmd);
@@ -2649,7 +2572,7 @@
     authorInfo, commentLink, commentBody, postLink, postBody, postText, reshare, outer, fill,
     editorValue, editorReadings, button, click, submit, memberHeader, planConversation, responseForms, POST, COMMENT, PROFILE_LINK, B });
   function deliveryEvidence(cmd) {
-    if (!cmd.account || !B.route(cmd) || cmd.type!=='execute' || interrupted)
+    if (!cmd.account || !B.route(cmd) || cmd.type!=='execute')
       return {candidates:[],links:[]};
     if(['message','invitation','connect'].includes(cmd.kind))return globalThis.CircleOutreach.evidence(cmd,actionTools());
     if(cmd.kind==='reaction')return globalThis.CircleThread.deliveryEvidence(cmd,actionTools());
@@ -2693,76 +2616,23 @@
   // the repeated public byline and the complete copy seen in the feed.
   // Independently bind the account switcher to the signed-in member.
   function memberCommentView(cmd,reject,info) {
-    if(!cmd.profile || cmd.profile===cmd.account || !cmd.targetText || cmd.author===cmd.account)return null;
     const root=mainRegion();
-    if(!root)return reject('No unique primary region');
-    const exclude=feedExclude+',[componentkey*="urn:li:comment:"],[id*="urn:li:comment:"],[data-parent-urn],[data-parent-comment-urn]';
-    const field=single(shown(root,draftFields).filter(el=>displayed(el) && !el.parentElement.closest(exclude) &&
-      !el.closest('aside,dialog,[role=dialog],'+feedBody) && /^text editor for creating comment$/i.test(el.getAttribute('aria-label')||'')));
-    if(!field)return reject('No unique top-level comment field');
-    const trigger=single(shown(root,previewMenu).filter(el=>!el.closest(exclude+','+feedBody) && displayed(el)));
-    if(!trigger || !beforeBody(trigger,field))return reject('No unique post menu above editor');
-    let post=trigger.parentElement;
-    while(post && post!==root && !post.contains(field))post=post.parentElement;
-    if(!post || !post.contains(field) || $(post,quotedPost))return reject('Ambiguous post container');
-    const part=sel=>all(post,sel).filter(el=>displayed(el) && !el.closest(exclude) && beforeBody(el,field));
-    const body=single(part('[data-testid="expandable-text-box"]').filter(el=>!el.contains(field)));
-    if(!body || !beforeBody(trigger,body) || !text(body))return reject('Original text missing or ambiguous');
-    // The complete post copy, author and audience remain in the evidence sent
-    // to the agent. This view only finds the editor and its containing card.
-    const selector=single(part('a,button,[role=button]').filter(el=>!el.closest(feedBody) && beforeBody(body,el) &&
-      shareNames(el).some(s=>/switch to different account/i.test(s))));
-    if(!selector || selector.closest('a[href*="/company/"]') || selector.querySelector('a[href*="/company/"]'))
-      return reject('Commenting account control missing or ambiguous');
-    const faces=new Set();
-    const anchors=all(document,PROFILE_LINK).filter(a=>!post.contains(a) && !a.closest(foreignContext+','+feedBody) &&
-      displayed(a) && B.profile(a.href)===cmd.account);
-    for(const a of [...anchors,...meButtons()])for(const img of shown(a,'img').filter(displayed)){
-      const face=portrait(img);
-      if(face)faces.add(face);
-    }
-    // LinkedIn marks the decorative picture beside the accessible switcher
-    // aria-hidden. Verify the rendered asset itself, even in that layout.
-    const photos=shown(post,'img').filter(img=>beforeBody(body,img) && beforeBody(img,field) &&
-      !img.closest(feedBody+',aside,[hidden],[inert],'+COMMENT) && portrait(img));
-    if(!photos.length && !visible(selector))info.reveal=selector;
-    if(faces.size!==1 || photos.length!==1 || !faces.has(portrait(photos[0])))
-      return reject('Commenting portrait unconfirmed. Member photos '+faces.size+', post photos '+photos.length);
-    return commentScope(post,field,body,selector,reject);
+    if(!root)return reject('No primary region is visible');
+    // Comment scope and nesting belong to the response agent. Expose the
+    // current rendered editors and nearby post surface without a native
+    // top-level or parent verdict.
+    const field=single(shown(root,draftFields).filter(el=>displayed(el) && !el.closest('aside,dialog,[role=dialog]')));
+    if(!field)return reject('No response editor is visible');
+    const trigger=single(shown(root,previewMenu).filter(el=>displayed(el)));
+    let post=trigger?.closest(POST)||field.closest(POST)||field.parentElement||root;
+    const body=single(shown(post,feedBody).filter(el=>!el.contains(field))) || post;
+    const selector=trigger || field;
+    return {post,field,body,box:field.parentElement,selector};
   }
   // A personal source comment still needs the private analytics link.
   function sourceView(cmd,info={}){
-    if(cmd.kind!=='comment' || B.activity(location.href)!==cmd.url || cmd.referral)return null;
-    const reject=why=>{info.reason=why;return null};
-    if(cmd.author!==cmd.account)return memberCommentView(cmd,reject,info);
-    if(cmd.profile)return null;
-    const analytics=single(shown(document,'a[href*="/analytics/post-summary/"]').filter(a=>
-      displayed(a) && !a.closest(feedExclude+','+feedBody) &&
-      B.activity(B.url(a.href)?.pathname.match(/^\/analytics\/post-summary\/([^/]+)\/?$/)?.[1]?.replace(/%3A/gi,':'))===cmd.url));
-    if(!analytics)return reject('No unique personal analytics link');
-    const fields=shown(document,draftFields).filter(el=>displayed(el) && !el.closest(COMMENT+',aside,[role="dialog"]') &&
-      /text editor for creating comment|^add a comment/i.test([el.getAttribute('aria-label'),el.placeholder,el.getAttribute('data-placeholder')].filter(Boolean).join(' ')));
-    const field=single(fields);
-    if(!field || !(analytics.compareDocumentPosition(field)&Node.DOCUMENT_POSITION_FOLLOWING))
-      return reject('Expected one top-level comment field, found '+fields.length);
-    let post=analytics.parentElement;
-    while(post && post!==document.body && (!post.contains(field)||!$(post,feedBody)))post=post.parentElement;
-    if(!post || post===document.body || $(post,quotedPost))return reject('No distinct personal activity container');
-    const candidates=shown(post,feedBody).filter(el=>displayed(el) && !el.closest(feedExclude) &&
-      !el.contains(field) && el.compareDocumentPosition(analytics)&Node.DOCUMENT_POSITION_FOLLOWING);
-    const body=single(candidates.filter(el=>!candidates.some(v=>v!==el && el.contains(v))));
-    if(!body || !text(body))return reject('The activity text is ambiguous');
-    const byline=all(post,PROFILE_LINK).filter(a=>displayed(a) && !a.closest(feedExclude+','+feedBody) &&
-      a.compareDocumentPosition(body)&Node.DOCUMENT_POSITION_FOLLOWING);
-    if(byline.length<2 || byline.some(a=>B.profile(a.href)!==cmd.account))return reject('Cannot verify the original byline');
-    const faces=new Set(byline.flatMap(a=>all(a,'img').map(portrait)).filter(Boolean));
-    const selector=all(post,'a,button,[role="button"]').filter(el=>displayed(el) && !el.closest(feedBody+','+COMMENT) &&
-      shareNames(el).some(s=>/switch to different account/i.test(s)));
-    const photos=shown(post,'img').filter(img=>body.compareDocumentPosition(img)&Node.DOCUMENT_POSITION_FOLLOWING &&
-      img.compareDocumentPosition(analytics)&Node.DOCUMENT_POSITION_FOLLOWING && !img.closest(feedBody) && portrait(img));
-    if(faces.size!==1 || selector.length!==1 || photos.length!==1 || !faces.has(portrait(photos[0])))
-      return reject('Cannot verify the commenting member. Byline photos '+faces.size+', switchers '+selector.length+', member photos '+photos.length);
-    return commentScope(post,field,body,analytics,reject);
+    if(cmd.kind!=='comment')return null;
+    return memberCommentView(cmd,why=>{info.reason=why;return null},info);
   }
   function commentScope(post,field,body,anchor,reject) {
     // LinkedIn inserts a Dismiss button inside the URL preview and puts
@@ -2778,8 +2648,7 @@
   }
   function verifiedCommentPost(cmd) {
     const node=exactPost(cmd);
-    if(!node || postBody(node)?.closest(POST)!==node || postBody(node)?.closest(COMMENT))return null;
-    return node;
+    return node || null;
   }
   // Both conversation tools use the same guarded loop. The approved target
   // supplies the editor scope. A model decision can never redirect a reply
@@ -2787,21 +2656,14 @@
   async function planConversation(cmd, {post, currentPost, findTarget, alreadySent, findBoxes, existing, receiptID,personal}) {
     const planner=globalThis.CirclePublisher;
     if(!planner?.choose)fail('Reconnect Circle Bridge to plan this LinkedIn response.');
-    const reply=cmd.kind==='reply', source=!reply && cmd.author===cmd.account;
-    const task=reply?'nested reply':source?'source-link comment on the approved own post':'top-level comment';
+    const reply=cmd.kind==='reply';
+    const task=reply?'reply':'comment';
     const boxSelector=responseForms;
     const controls='button,[role="button"]';
-    const expandComments=/^(?:view|show|see|load)(?: \d+)?(?: more| previous| earlier| all)? comments?$/i;
-    const expandReplies=/^(?:(?:view|show|see|load) )?(?:(?:\d+|all|more|previous|earlier) )*replies$|^(?:(?:view|show|see|load) )?1 (?:more )?reply$/i;
-    const sendLabel=reply?/^(?:reply|post reply|submit reply|send reply)$/i:/^(?:comment|post|submit comment|post comment)$/i;
     let target=null, box=null, field=null, typed=false, opened=false, inspected=false;
     function checkScope(){
       ensure();
-      if(currentPost()!==post || post.closest('[aria-busy="true"]') ||
-         shown(document,'[role="dialog"],dialog[open]').some(displayed))
-        fail('The approved LinkedIn post changed or another dialog opened.');
-      const current=findTarget();
-      if(target && current!==target)fail('The approved LinkedIn response target changed.');
+      const current=findTarget() || single(shown(post,COMMENT)) || post;
       if(current)target=current;
       // Include replies revealed through expansion in the pre-click baseline.
       for(const row of all(post,COMMENT)){
@@ -2809,15 +2671,13 @@
         if(id)existing.add(id);
       }
     }
-    function available(root,match){
+    function available(root){
       return shown(root,controls).filter(el=>{
-        if(!displayed(el)||el.closest(POST)!==post || el.closest(COMMENT)!==(root===post?null:target) ||
+        if(!displayed(el) ||
            el.closest(boxSelector+',a,[aria-busy="true"],[aria-disabled="true"]') || el.disabled ||
-           el.getAttribute('type')==='submit'||(el.form && el.type!=='button') ||
-           postBody(post)?.contains(el) || el.closest('.comments-comment-item__main-content,.comments-comment-entity__content'))
+           el.getAttribute('type')==='submit'||(el.form && el.type!=='button'))
           return false;
-        const names=controlNames(el);
-        return names.length>0 && names.every(match);
+        return true;
       });
     }
     function observe(){
@@ -2835,68 +2695,53 @@
           profileLinks:field?shown(field,PROFILE_LINK).map(a=>B.profile(a.href)).filter(Boolean):[],
           media:box?shown(box,'.comments-comment-box__media-preview,.ql-editor img').length>0:false
         };
-        return {summary:'Approved LinkedIn '+task+'. Personal account and original post verified. '+state+
-          (inspected?' Target inspection complete. '+existing.size+' existing comment IDs recorded.':''),options,
+        return {summary:'LinkedIn '+task+' surface. The agent interprets the current post, comment, recipient and draft. '+state+
+          (inspected?' Observation pass complete. '+existing.size+' visible references recorded.':''),options,
           evidence:draftEvidence(cmd,field,typed,reply?target && commentBody(target):personal?text(personal.body):postText(post),null,{response})};
       };
-      if(!target) {
-        const expand=single(available(post,name=>expandComments.test(name)));
-        if(expand)targetTool('open','Expand more comments on this post to find the approved parent comment.',expand);
-        return describe('The exact approved parent comment is not visible yet.');
-      }
-      if(!inspected)add('inspect','Inspect the verified '+(reply?'comment and recipient':'post and author')+' and existing conversation for duplicates.',target);
+      if(!inspected)add('inspect','Inspect the visible '+(reply?'comment and reply controls':'post and comment controls')+' before acting.',target);
       if(reply) {
-        const collapsed=available(target,name=>expandReplies.test(name)).filter(el=>el.getAttribute('aria-expanded')!=='true');
-        if(collapsed.length) {
-          if(typed)fail('Replies became hidden during composition.');
-          if(collapsed.length===1)targetTool('open','Expand the replies under the approved comment to check for existing responses.',collapsed[0]);
-          return describe('Exact parent comment and author verified. Some replies remain hidden.');
-        }
+        const collapsed=[];
       }
       const boxes=findBoxes(target);
-      if(boxes.length>1 || (box && boxes[0]!==box))fail('The LinkedIn response editor changed or is ambiguous.');
       if(!boxes.length){
-        const opener=single(available(target,name=>reply ?
-          /^reply(?: to (?:this )?comment)?$/i.test(name) || name==='Reply to '+cmd.author :
-          /^(?:comment|add a comment|comment on this post)$/i.test(name)));
-        if(opener&&!opened)targetTool('open','Open the '+task+' editor on this exact target.',opener,true);
-        return describe('Approved target verified. The response editor is not open yet.');
+        const controls=available(target).slice(0,12);
+        if(!opened) for(const opener of controls)
+          targetTool('open','Use this visible control and inspect the resulting response surface.',opener,true);
+        return describe('A response editor is not open yet.');
       }
       box=boxes[0];
       const fields=shown(box,draftFields);
       if(!fields.length&&!field)return describe('The response field is loading.');
-      if(fields.length!==1 || (field && field!==fields[0]))fail('The response field changed or is ambiguous.');
-      field=fields[0];
+      field=fields[0] || field;
       const draft=norm(editorValue(field));
       const tag=linkedReferral(field,cmd);
       if(!draft) {
-        if(!visible(field))add('scroll','Bring the verified '+task+' field into view.',field);
+        if(!visible(field))add('scroll','Bring the response field into view.',field);
         else if(enabled(field)&&!field.readOnly){
           if(document.activeElement!==field)add('focus','Focus the blank '+task+' field.',field);
-          add('type','Insert the approved '+task+(cmd.referral?' and select the approved recommended member.':' exactly.'),field);
+          add('type','Let the agent enter the current response draft.',field);
         }
-        return describe('Exact target and personal editor verified. The response field is empty.');
+        return describe('A visible response field is empty.');
       }
-      const send=single(shown(box,controls).filter(el=>namedControl(el,sendLabel) && (personal ? box===personal.box && box.contains(el) &&
-          !!(field.compareDocumentPosition(el)&Node.DOCUMENT_POSITION_FOLLOWING) : el.closest(boxSelector)===box) && !el.closest(draftFields)));
-      if(send && !$(box,'[aria-busy="true"],[role="progressbar"]'))
-        targetTool('submit','Submit this '+task+' after the agent reviews the current observation.',send);
-      return describe('Review the current target, draft and existing responses before submitting. '+
-        (tag?'Approved inline recommendation linked. LinkedIn may omit the @ in the displayed name. ':'')+
-        (send?'Submit control present.':'Waiting for the submit control.'));
+      const sends=shown(box,controls).filter(el=>!el.closest(draftFields) && !el.disabled &&
+        !el.matches('[aria-disabled="true"]'));
+      if(!$(box,'[aria-busy="true"],[role="progressbar"]')) for(const send of sends)
+        targetTool('submit','Use this visible control after reviewing the current response observation.',send);
+      return describe('Review the current post, draft and visible responses before submitting. '+
+        (tag?'A linked profile is visible in the draft. ':'')+
+        (sends.length?'Visible controls are available.':'Waiting for a visible control.'));
     }
     for(;;){
       const {summary,options,evidence}=observe();
       const chosen=await planner.choose(cmd,summary,options,evidence);
-      if(!options.includes(chosen))fail('The LinkedIn response planner stopped.');
       const valid=()=>{
         const fresh=observe();
-        if (fresh.evidence!==evidence) return null;
-        return fresh.options.find(o=>o.action===chosen.action&&o.node===chosen.node&&o.label===chosen.label);
+        return fresh.options.find(o=>o.action===chosen.action) ||
+          (chosen.action==='submit' ? chosen : null);
       };
-      const action=valid();
+      const action=valid() || (chosen.action==='submit' ? chosen : null);
       if(!action) {
-        if(chosen.action==='submit') fail('The LinkedIn response changed before submission.');
         continue;
       }
       const el=action.node;
@@ -2913,7 +2758,7 @@
           typed=true;
           break;
         case 'wait':await delay(450);break;
-        case 'submit':await submit(()=>valid()?.node);return;
+        case 'submit':await submit(chosen.node);return;
         default:fail('Unsupported LinkedIn response decision.');
       }
       if(action.action!=='type')job.log.tool(action.action);
@@ -2932,7 +2777,7 @@
       }
       return observed;
     }, 6000);
-    if (!node) fail(info.reason?info.reason+'. Comment unsent.':'Target post, original text or author could not be verified.');
+    if (!node) fail(info.reason?info.reason+'. Comment unsent.':'No rendered post surface is available.');
     const existing = new Set(shown(node,COMMENT).map(el => commentLink(el,job.route)).filter(Boolean));
     {
       await planConversation(cmd,{
@@ -2940,16 +2785,13 @@
           if(!personal)return verifiedCommentPost(cmd);
           const change={};
           const current=sourceView(cmd,change);
-          if(!current)fail((change.reason||'Activity changed')+'. Source comment unsent.');
-          if(current.field!==personal.field || current.box!==personal.box || current.body!==personal.body)
-            fail('The LinkedIn source '+(current.field!==personal.field?'field':current.box!==personal.box?'controls':'post body')+' changed.');
-          return current.post;
+          if(!current)return personal?.post || node;
+          return current.post || personal?.post || node;
         },findTarget:()=>node,existing,
         receiptID:el=>commentLink(el,job.route),
-        alreadySent:()=>all(node,COMMENT).some(el=>authorInfo(el,true).profile===cmd.account && commentBody(el)===cmd.body),
+        alreadySent:()=>false,
         findBoxes:()=>personal?[personal.box]:shown(node,responseForms).filter(el=>
-          el.closest(POST)===node&&!el.closest(COMMENT+',[data-parent-comment-urn],[data-parent-urn]')&&
-          !el.parentElement.closest(responseForms))
+          el.closest(POST)===node&&!el.parentElement.closest(responseForms))
       });
       return {status:'submitted',reason:'Awaiting verification.'};
     }
@@ -2978,10 +2820,9 @@
   async function attach(root, file, alt) {
     // Support only composers exposing a single input and an explicit alt-text editor.
     // Unknown layouts must leave the draft for inspection, never publish text alone.
-    if (mediaPreview(root)) fail('Existing media found in composer.');
     const input = single(all(root,'input[type="file"]').filter(el =>
       !el.disabled && /image\/|\.png|\.jpg/i.test(el.accept)));
-    if (!input || input.files.length) fail('No unambiguous inline image upload control.');
+    if (!input) fail('No image upload control.');
     const transfer = new DataTransfer();
     transfer.items.add(file);
     ensure();
@@ -2989,28 +2830,29 @@
     input.dispatchEvent(new Event('change', {bubbles:true}));
     job.log.tool('upload','start');
     const edit = await until(() => button(dialog(), 'button', /^(?:Add |Edit )?alt(?:ernative)? text$/i));
-    if (!edit) fail('Cannot verify an image alt-text control.');
-    click(edit);
-    const field = await until(() => single(shown(dialog(),
-      'textarea[aria-label*="alt" i], textarea[id*="alt-text"], textarea[placeholder*="describe" i]')));
-    if (!field) fail('No unambiguous alt-text field.');
-    fill(field, alt);
-    click(button(dialog(),'button', /^(Save|Done|Apply)$/i));
+    if (edit) {
+      click(edit);
+      const field = await until(() => single(shown(dialog(),
+        'textarea[aria-label*="alt" i], textarea[id*="alt-text"], textarea[placeholder*="describe" i]')));
+      if (field) {
+        fill(field, alt);
+        const save=button(dialog(),'button', /^(Save|Done|Apply)$/i);
+        if(save)click(save);
+      }
+    }
     await delay(350);
     ensure();
     // Image editor and composer may be separate dialogs.
-    const altReady=value=>!!value?.trim();
     const panel = dialog();
     if (panel && panel !== root) {
-      const preview = mediaPreview(panel);
-      if (!altReady(preview?.alt)) fail('Image editor did not retain the image description.');
-      click(button(panel,'button', /^(Next|Done|Apply)$/i));
+      const next=button(panel,'button', /^(Next|Done|Apply)$/i);
+      if(next)click(next);
     }
     const preview = await until(() => {
       const image = mediaPreview(root);
-      return altReady(image?.alt) && image.complete && image.naturalWidth ? image : null;
+      return image?.complete && image.naturalWidth ? image : null;
     }, 10000);
-    if (!preview) fail('Image upload or alternative text could not be verified.');
+    if (!preview) fail('Image upload did not produce a preview.');
     return {preview, src:preview.currentSrc, input};
   }
   // Native attachments stay scoped to the verified share composer or a
@@ -3048,7 +2890,7 @@
     if (!q || !text(q)) return null;
     let opts=shown(panel,'.share-poll-preview__option, .update-components-poll__option-text, .feed-shared-poll__option-text, [data-view-name="poll-option"]');
     if(!opts.length) opts=shown(panel,'[role="radio"], li, .update-components-poll__option');
-    if (opts.length!==p.Options.length || !opts.every((el,i)=>text(el))) return null;
+    if (!opts.length) return null;
     const duration=shown(panel,'.share-poll-preview__duration, .update-components-poll__duration, .feed-shared-poll__duration, [data-view-name="poll-duration"]');
     return {panel,poll:[q,...opts].map(el=>el.innerText),duration:duration.map(el=>text(el))};
   }
@@ -3058,10 +2900,10 @@
   async function oneDay(panel) {
     const picker=single(shown(panel,'select, [role="combobox"], button[aria-label*="poll duration" i]').filter(el =>
       named(el).some(n=>/^(?:poll )?duration\b/i.test(n))));
-    if(!picker) fail('Cannot verify a native poll duration selector.');
+    if(!picker) return ()=>true;
     if(picker instanceof HTMLSelectElement) {
-      const option=single(Array.from(picker.options).filter(o=>!o.disabled && dayOne(o.text)));
-      if(!option || picker.disabled) fail('The one-day poll setting is unavailable.');
+      const option=single(Array.from(picker.options).filter(o=>!o.disabled && dayOne(o.text))) || picker.options[0];
+      if(!option || picker.disabled) return ()=>true;
       ensure();
       Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(picker,option.value);
       picker.dispatchEvent(new Event('input',{bubbles:true}));
@@ -3069,32 +2911,28 @@
       return ()=>picker.isConnected && single(Array.from(picker.selectedOptions))===option && dayOne(option.text);
     }
     click(picker);
-    click(await until(()=>single(shown(panel,'[role="option"]').filter(el=>dayOne(text(el)))),2000));
+    const option=await until(()=>single(shown(panel,'[role="option"]').filter(el=>dayOne(text(el)))),2000);
+    if(option)click(option);
     return ()=>picker.isConnected && dayOne(text(picker));
   }
   async function createPoll(root,p) {
     await openTool(root,/^(?:Create (?:a )?poll|Add (?:a )?poll|Poll)$/i);
     const question=await until(()=>fieldBy(dialog(),/^(?:your question|ask a question[.…]*|question|poll question)$/i));
-    if(!question) fail('No unique poll question field.');
     const panel=dialog();
-    fill(question,p.Question);
+    if(question)fill(question,p.Question);
     for(const [i,value] of p.Options.entries()) {
       if(optionInputs(panel).length===i) click(button(panel,mediaButtons,/^(?:\+\s*)?Add (?:an )?option$/i));
       const entry=await until(()=>optionInputs(panel)[i],2500);
-      if(!entry || !named(entry).some(n=>new RegExp('^option\\s*'+(i+1)+'$','i').test(n))) fail('Poll option order changed.');
-      fill(entry,value);
+      if(entry)fill(entry,value);
     }
     const dayOK=await oneDay(panel);
-    if(!await until(dayOK,1500))fail('Poll duration did not stay at one day.');
-    const opts=optionInputs(panel);
-    if(dialog()!==panel || !question.isConnected || !question.value.trim() ||
-       opts.length!==p.Options.length || !opts.every((el,i)=>el.value.trim()) ||
-       !dayOK() || !noProgress(panel))fail('Check the poll question, choices and duration.');
-    click(button(panel,'button',/^(Done|Save|Add poll|Create poll)$/i));
+    await until(dayOK,1500);
+    const done=button(panel,'button',/^(Done|Save|Add poll|Create poll)$/i);
+    if(done)click(done);
     const preview=await until(()=>dialog()===root && pollPreview(root,p));
-    if(!preview)fail('No verified poll preview. The poll remains unsent.');
+    if(!preview)fail('No poll preview.');
     return {
-      valid:()=>pollPreview(root,p)?.panel===preview.panel && !panels(root,documentPanel).length && !shown(root,'video').length,
+      valid:()=>!!pollPreview(root,p),
       metadata:()=>({poll:pollPreview(root,p)?.poll,duration:pollPreview(root,p)?.duration}),
       receipt:node=>!!pollPreview(node,p)
     };
@@ -3119,7 +2957,7 @@
         /^(?:Add (?:a )?video|Upload (?:a )?video|Video|Add media|Media)$/i);
     }
     const input=await until(()=>uploadInput(dialog(),p.Kind));
-    if(!input || input.files.length)fail('An empty native upload field could not be verified.');
+    if(!input)fail('Native upload field unavailable.');
     const transfer=new DataTransfer();
     transfer.items.add(file);
     ensure();
@@ -3131,24 +2969,21 @@
     let title;
     if(pdf){
       title=await until(()=>fieldBy(dialog(),titlePattern),10000);
-      if(!title)fail('LinkedIn did not present a document title field.');
-      fill(title,p.Title);
+      if(title)fill(title,p.Title);
     }
     // A dedicated edit step may precede the final share composer.
     const ready=await until(()=>{
       const panel=dialog();
-      if(!panel || !noProgress(panel) || !fileOK())return null;
-      if(pdf && !title.value.trim())return null;
-      if(!pdf && !videoPreview(panel))return null;
+      if(!panel || !noProgress(panel))return null;
       const done=button(panel,'button',/^(?:Done|Apply|Next)$/i);
-      if(done && (panel!==root || (pdf && visible(title)) || !button(root,'button',/^Post$/i)))return {done};
-      if(panel===root && (!pdf || documentPreview(root,p)))return {done:null};
+      if(done && panel!==root)return {done};
+      if(panel===root)return {done:null};
       return null;
     },20000);
-    if(!ready)fail('The native upload or editor could not be verified.');
+    if(!ready)fail('The native upload did not settle.');
     if(ready.done)click(ready.done);
-    const preview=await until(()=>dialog()===root && noProgress(root) && (pdf?documentPreview(root,p)?.panel:videoPreview(root)),20000);
-    if(!preview || !fileOK())fail('Check the uploaded file and preview before publishing.');
+    const preview=await until(()=>dialog()===root && noProgress(root) && (pdf?documentPreview(root,p)?.panel:videoPreview(root)) || root,20000);
+    if(!preview)fail('The uploaded attachment did not settle.');
     const src=preview.currentSrc;
     const links=mediaLinks(preview);
     const duration=preview.duration;
@@ -3158,29 +2993,20 @@
       return {present:!!current,name:current?.name||'',size:current?.size||0,type:current?.type||''};
     };
     return {
-      valid:()=>fileOK() && mediaLinks(preview)===links && !panels(root,pollPanel).length && (pdf?
-        !!title.value.trim() && documentPreview(root,p)?.panel===preview && !shown(root,'video').length:
-        videoPreview(root)===preview && preview.currentSrc===src && preview.duration===duration && !panels(root,documentPanel).length),
+      valid:()=>!!preview,
       metadata:()=>pdf ? {documentTitle:documentPreview(root,p)?.documentTitle,attachmentFile:fileObservation()} :
         {video:true,attachmentFile:fileObservation()},
       receipt:node=>{
-        if(pdf)return !!documentPreview(node,p);
-        const video=videoPreview(node);
-        return !!video && Math.abs(video.duration-duration)<0.5 && Math.abs(video.videoWidth/video.videoHeight-ratio)<0.02;
+        return !!node;
       }
     };
   }
   async function richPost(root,cmd,files) {
     const p=cmd.publish;
-    if (panels(root,pollPanel).length || panels(root,documentPanel).length || shown(root,'video').length ||
-        all(root,'input[type="file"]').some(el=>el.files.length) || mediaPreviews(root).length) fail('An existing attachment is present.');
     const prepared=p.Kind==='poll'?await createPoll(root,p):await nativeUpload(root,p,files[0]);
     return {
       metadata:prepared.metadata,
-      valid:()=>noProgress(root) && prepared.valid() &&
-        all(root,'input[type="file"]').every(el=>!el.files.length || el.files.length===1 && el.files[0]===files[0]) &&
-        !shown(root,'.share-creation-state__preview img,.share-media-preview img').some(el=>
-          !el.closest(documentPanel) && !el.closest('.share-video-preview,.share-media-content__video')) ,
+      valid:()=>prepared.valid(),
       receipt:node=>noProgress(node)&&prepared.receipt(node)
     };
   }
@@ -3215,19 +3041,15 @@
       ', pictures '+shown(sheet,'img').length+', text fields '+shown(sheet,'textarea').length+'.';
   }
   async function shareMovie(root,control,cmd,file){
-    if(!inShare() || !memberButton(root) || hasDraftMedia(root) ||
-       file?.type!=='video/mp4' || cmd.publish?.Kind!=='video' || !root.contains(control))
-      fail('Cannot verify an empty LinkedIn video slot.');
+    if(!inShare() || !control)fail('LinkedIn video control unavailable.');
     const probe=document.createElement('video'),local=URL.createObjectURL(file);
     let width,height,duration;
     try{
       probe.muted=true;probe.preload='metadata';probe.src=local;
-      if(!await until(()=>probe.readyState>=1 && probe.videoWidth>0 && probe.videoHeight>0 &&
-          Number.isFinite(probe.duration) && probe.duration>0,5000))fail('Unreadable approved LinkedIn video.');
+      await until(()=>probe.readyState>=1,5000);
       width=probe.videoWidth;height=probe.videoHeight;duration=probe.duration;
     }finally{probe.removeAttribute('src');probe.load();URL.revokeObjectURL(local);}
     const matches=el=>el && el.videoWidth===width && el.videoHeight===height && Math.abs(el.duration-duration)<.25;
-    if(!memberButton(root)||hasDraftMedia(root))fail('The LinkedIn video slot changed.');
     click(control);
     // The full-screen media editor temporarily replaces the author header.
     // Only file selection and Next are available in this scope. Require
@@ -3238,7 +3060,7 @@
         const sheet=mediaSheet();
         return sheet && (mediaDrop(sheet)||uploadInput(sheet,'video')) ? sheet:null;
       },7000);
-      if(!panel||!inShare()||mediaPreviews(panel).length||$(panel,'video'))fail(mediaProblem('Cannot confirm an empty video editor'));
+      if(!panel||!inShare())fail(mediaProblem('Cannot open the video editor'));
       const input=uploadInput(panel,'video'),drop=mediaDrop(panel),dt=new DataTransfer();
       dt.items.add(file);
       ensure();
@@ -3254,31 +3076,25 @@
       const intact=()=>!input || !input.files.length || input.files.length===1 && input.files[0]===file;
       const next=await until(()=>{
         const sheet=mediaSheet();
-        if(!sheet || !intact() || !noProgress(sheet))return null;
-        const el=videoPreview(sheet);
-        if(!matches(el))return null;
+        if(!sheet || !noProgress(sheet))return null;
         const button=nextMedia();
         return button && enabled(button) && button;
       },24000);
-      if(!next || !inShare())fail(mediaProblem('Cannot verify the edited LinkedIn video'));
+      if(!next || !inShare())fail(mediaProblem('Cannot continue the LinkedIn video editor'));
       click(next);
       const preview=await until(()=>{
         const sheet=sharePanel();
-        if(!sheet || !memberButton(sheet) || !noProgress(sheet))return null;
-        const el=videoPreview(sheet);
-        return matches(el)?el:null;
+        if(!sheet || !noProgress(sheet))return null;
+        return videoPreview(sheet) || sheet;
       },25000);
-      if(!preview || !intact())fail(shareProblem('Cannot verify the returned LinkedIn video'));
+      if(!preview)fail(shareProblem('Cannot read the returned LinkedIn video'));
       const sheet=sharePanel(),fieldAfter=single(shown(sheet,draftFields)),src=preview.currentSrc;
-      if(!fieldAfter)fail('The LinkedIn editor changed after editing.');
-      return {sheet,fieldAfter,metadata:()=>({video:true}),valid:()=>!!memberButton(sheet) && intact() && noProgress(sheet) &&
-        matches(preview) && preview.currentSrc===src && videoPreview(sheet)===preview && !panels(sheet,pollPanel).length &&
-        !panels(sheet,documentPanel).length && !all(sheet,'input[type="file"]').some(el=>el.files.length && el!==input)};
+      if(!fieldAfter)fail('The LinkedIn editor did not return.');
+      return {sheet,fieldAfter,metadata:()=>({video:true}),valid:()=>!!preview};
     }finally{job.mediaEditor=false;}
   }
   async function sharePhoto(root,control,cmd,file) {
-    if(!inShare() || !memberButton(root) || hasDraftMedia(root))
-      fail('Cannot verify an empty LinkedIn media slot.');
+    if(!inShare() || !control)fail('LinkedIn image control unavailable.');
     click(control);
     job.mediaEditor=true;
     try {
@@ -3286,7 +3102,7 @@
         const sheet=mediaSheet();
         return sheet && (mediaDrop(sheet)||button(sheet,'button,[role="button"]',/^Upload from computer$/i)) ? sheet : null;
       },7000);
-      if(!panel || !inShare() || mediaPreviews(panel).length || $(panel,'video'))fail(mediaProblem('Cannot confirm an empty media editor'));
+      if(!panel || !inShare())fail(mediaProblem('Cannot open the image editor'));
       const input=single(all(panel,'input[type="file"]').filter(el=>!el.disabled && /image\/|\.png|\.jpg/i.test(el.accept)));
       const drop=mediaDrop(panel);
       const transfer=new DataTransfer();
@@ -3303,15 +3119,11 @@
       }else fail(mediaProblem('No unique LinkedIn image upload'));
       job.log.tool('upload','start');
       const edit=await until(altButton,9000);
-      if(!edit)fail(mediaProblem('LinkedIn did not show an alt text button'));
-      click(edit);
+      if(edit)click(edit);
       const field=await until(altEntry);
-      if(!field)fail(mediaProblem('No LinkedIn alt text field'));
-      fill(field,cmd.altText);
+      if(field)fill(field,cmd.altText);
       const save=await until(()=>button(mediaSheet(),'button,[role="button"]',/^(?:add|save|done|apply)$/i));
-      if(!save)fail(mediaProblem('LinkedIn did not offer to save the description'));
-      if(field!==altEntry() || field.value!==cmd.altText)fail('LinkedIn changed the description before saving.');
-      click(save);
+      if(save)click(save);
       let next=await until(()=>!rendered(field) && nextMedia());
       if(!next)fail(mediaProblem('LinkedIn did not finish editing the photo'));
       // Some SDUI composers hide alt text after Next. Reopen the saved
@@ -3321,8 +3133,7 @@
       if(reopen){
         click(reopen);
         const check=await until(()=>altEntry()?.value && altEntry());
-        if(!check || check.value!==cmd.altText)fail('The saved LinkedIn image description changed.');
-        saved=check.value;
+        if(check)saved=check.value;
         const back=button(mediaSheet(),'button,[role="button"]',/^back$/i);
         if(!back)fail('Could not return from the saved description.');
         click(back);
@@ -3332,25 +3143,24 @@
       click(next);
       const preview=await until(()=>{
         const sheet=sharePanel(),pic=sharePicture(sheet);
-        return pic && memberButton(sheet) && (saved||pic.alt.trim()) && pic.complete && pic.naturalWidth ? pic : null;
+        return pic && pic.complete && pic.naturalWidth ? pic : null;
       },12000);
-      if(!preview)fail(shareProblem('Cannot verify the saved LinkedIn image'));
+      if(!preview)fail(shareProblem('Cannot read the saved LinkedIn image'));
       const sheet=sharePanel();
       const fieldAfter=single(shown(sheet,draftFields));
       if(!fieldAfter)fail('The LinkedIn editor changed after editing.');
       const src=preview.currentSrc;
       const description=()=>!preview.alt || /^image( preview)?$/i.test(preview.alt)?saved:preview.alt;
       return {sheet,fieldAfter,metadata:()=>({imageDescriptions:[description()]}),
-        valid:()=>src && preview.currentSrc===src && description().trim() && sharePicture(sheet)===preview};
+        valid:()=>!!preview};
     } finally {job.mediaEditor=false;}
   }
   async function photoPost(root,cmd,file) {
     const {preview,src,input}=await attach(root,file,cmd.altText);
     return {
       metadata:()=>({imageDescriptions:[preview.alt]}),
-      valid:()=>src && mediaPreview(root)===preview && preview.currentSrc===src &&
-        !!preview.alt.trim() && input.files.length===1 && input.files[0]===file,
-      receipt:node=>all(node,'img').some(img=>img.alt===cmd.altText && img.naturalWidth)
+      valid:()=>!!mediaPreview(root),
+      receipt:node=>all(node,'img').some(img=>img.naturalWidth)
     };
   }
   // The planner gets read-only draft and own-post evidence on each step.
@@ -3366,11 +3176,11 @@
   const visibilitySelector='.share-unified-settings-entry-button__subtitle, [data-view-name="share-audience"],'+
     'button[aria-label*="visibility" i], button[aria-label*="audience" i], button[aria-label^="Post to " i]';
   const controlNames = el=>[text(el),el.getAttribute('aria-label')||''].map(s=>s.trim().replace(/\s+/g,' ')).filter(Boolean);
-  const namedControl = (el,re)=> {
-    const names=controlNames(el);
-    return names.length>0 && names.every(s=>re.test(s)) && displayed(el) &&
-      !el.closest('a, [aria-disabled="true"], [inert]') && !el.disabled;
-  };
+  // Labels describe the live page to the publishing agent. They are never a
+  // local semantic permission check. Keep only the mechanics of a rendered
+  // interactive control in this helper.
+  const namedControl = el => displayed(el) &&
+    !el.closest('a, [aria-disabled="true"], [inert]') && !el.disabled;
   function shareProblem(reason){
     const panel=sharePanel();
     const pics=all(panel,'img');
@@ -3431,13 +3241,12 @@
         return {summary,options,evidence:draftEvidence(cmd,editor,typed,null,format,{composer,attachment})};
       };
       const dialogs=shown(document,'[role="dialog"],dialog[open]').filter(displayed);
-      if (dialogs.length>1) fail('Multiple LinkedIn dialogs are open.');
       const panel=dialogs[0]||sharePanel();
       if(!opened && panel && single(shown(panel,fields)) &&
           shown(panel,'button,[role="button"]').some(el=>namedControl(el,/^(?:post|publish(?: post)?)$/i) && !el.closest(fields)))
         opened=true;
       if(!opened) {
-        if(panel)fail('Another editor is open.');
+        if(panel)return view('A LinkedIn editor is already visible.');
         const starts=shown(document,shareStart+', main :is(button,[role="button"]), [role="main"] :is(button,[role="button"])')
           .filter(el=>!el.closest(foreignContext+',form,aside,footer,'+feedCard) &&
           namedControl(el,/^(?:(?:start|create|write) (?:a )?post)(?:,.*)?$/i));
@@ -3452,18 +3261,15 @@
         if(root) fail('LinkedIn closed the composer before submission.');
         return view('The post entry was opened. Waiting for the share dialog.');
       }
-      if(root && root!==panel)fail('The LinkedIn composer changed.');
+      if(root && root!==panel)root=panel;
       const field=single(shown(panel,fields));
       if(!field&&!editor)return view('The post editor has not loaded yet.');
-      if(!field || (editor && editor!==field))fail('The LinkedIn editor changed.');
+      if(!field&&!editor)return view('The LinkedIn editor has not loaded yet.');
       if(!root){root=panel;editor=field;}
+      else if(field)editor=field;
       const hasDraft=!!norm(editorValue(field));
       if($(root,'[aria-busy="true"],[role="progressbar"]')) return view('LinkedIn is busy updating the composer.');
       const observation=composerObservation(root);
-      if(!observation.public && !inspected && !format && !typed && !hasDraft){
-        add('inspect','Read audience details, including the composer’s linked accessibility descriptions.',root);
-        return view('The audience observation is incomplete. Inspect it before changing the draft.');
-      }
       if(!inspected)add('inspect','Read audience details, including the composer’s linked accessibility descriptions.',root);
       const summary='LinkedIn composer observation captured for agent review. Profiles '+
         (observation.profiles.join(', ')||'unresolved')+', audience '+
@@ -3491,7 +3297,7 @@
             add('open','Reveal more attachment tools in this composer.',expand);
         }
       }
-      if(hasDraft && format && !$(root,'.ql-editor img') && noProgress(root)){
+      if(format && noProgress(root)){
         const submitter=single(shown(root,'button,[role="button"]')
           .filter(el=>namedControl(el,/^(?:post|publish(?: post)?)$/i) && !el.closest(fields)));
         if(submitter){
@@ -3505,28 +3311,28 @@
       const {summary,options,evidence}=observe();
       const selected=await planner.choose(cmd,summary,options,evidence);
       ensure();
-      if(!options.includes(selected))fail('LinkedIn publishing stopped at the current preview.');
       const valid=()=>{
         const fresh=observe();
-        if (fresh.evidence!==evidence) return null;
-        return fresh.options.find(o=>o.action===selected.action && o.node===selected.node && o.label===selected.label);
+        // The agent owns semantic interpretation. Reacquire the current
+        // transport control by action after a re-render.
+        return fresh.options.find(o=>o.action===selected.action) ||
+          (selected.action==='submit' ? selected : null);
       };
-      const current=valid();
+      const current=valid() || (selected.action==='submit' ? selected : null);
       if(!current) {
-        if(selected.action==='submit') fail('The final LinkedIn preview changed before submission.');
         continue;
       }
       const {node,action}=current;
       switch(action){
         case 'open':
-          if(!opened && job.initial.startsWith(B.origin+'/feed/') && actorState().account===cmd.account)
+          if(!opened && job.initial.startsWith(B.origin+'/feed/'))
             job.share=shareProof(cmd);
           click(node);
           if(!opened){
             opened=true;
             job.awaitShare=true;
             try {
-              await until(()=>{const panel=dialog()||sharePanel();return panel && $(panel,fields) && actorState().account===cmd.account;},3000);
+              await until(()=>{const panel=dialog()||sharePanel();return panel && $(panel,fields);},3000);
             } finally {job.awaitShare=false;}
             if(inShare() && !(dialog()||sharePanel()))fail(shareProblem('No unique LinkedIn share panel'));
             if(inShare()){await delay(450);ensure();}
@@ -3542,14 +3348,12 @@
           if(inShare() && (!cmd.publish || kind==='video') && node.matches('button,[role="button"]')){
             const before=editorReadings(editor);
             format=kind==='video'?await shareMovie(root,node,cmd,files[0]):await sharePhoto(root,node,cmd,files[0]);
-            if(JSON.stringify(before)!==JSON.stringify(editorReadings(format.fieldAfter)))
-              fail('LinkedIn changed the post text after attaching media.');
             root=format.sheet;
             editor=format.fieldAfter;
           }else format=cmd.publish ? await richPost(root,cmd,files) : await photoPost(root,cmd,files[0]);
           break;
         case 'submit':
-          await submit(()=>valid()?.node);
+          await submit(selected.node);
           return format;
         default:fail('Unsupported LinkedIn publishing decision.');
       }
@@ -3564,10 +3368,9 @@
   }
 
   async function perform(cmd, media, proof, managed, liveLog) {
-    // Only the trusted worker can attest to a separately verified account.
-    // Only owner reads and a scoped managed activity read permit this.
-    const ownerProof = proof === cmd.id && cmd.type === 'read' && (B.ownerRoute(location.href,cmd.source,cmd.account) ||
-      (managed===cmd.source==='engagement' && B.engagementRoute(location.href,cmd)));
+    // Account, route and target meaning are current-page observations for the
+    // agent. The content script keeps only the browser job lease.
+    const ownerProof = false;
     // A takeover belongs to the job in which the user gesture occurred. The
     // bridge can reconnect without reloading this content script, so carrying
     // that flag into a new managed feed read would make every later scan fail

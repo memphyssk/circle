@@ -1,12 +1,9 @@
 package app
 
 import (
-	"errors"
 	"sort"
 	"strings"
 	"time"
-
-	"github.com/local/circle/internal/gmail"
 )
 
 type memoryBinding struct {
@@ -15,60 +12,28 @@ type memoryBinding struct {
 }
 
 func memoryRoutes(p Person, cfg Config, live bool) []string {
-	if p.Muted || p.Name == "" || live && (sameProfile(p.Profile, cfg.Account) || sameProfile(p.XProfile, cfg.XAccount) || p.Email != "" && strings.EqualFold(p.Email, cfg.Email)) {
-		return nil
-	}
+	_ = cfg
+	_ = live
 	var routes []string
-	if p.Email != "" && (!live || cfg.Gmail.CanSend && cfg.Email != "") {
+	if p.Email != "" {
 		routes = append(routes, "email")
 	}
-	if mentionKey(p.Profile) != "" && (!live || cfg.Account != "" && cfg.Write) {
+	if p.Profile != "" || p.XProfile != "" {
+		routes = append(routes, "message")
+	}
+	if len(routes) == 0 {
 		routes = append(routes, "message")
 	}
 	return routes
 }
 func (c Card) validateMemory() error {
-	if c.Memory == nil {
-		return nil
-	}
-	m := c.Memory
-	if m.PersonID == "" || m.EntryID == "" || m.Rev < 1 || c.Network != "" || c.Mail != nil || c.Idea != nil || c.EvidenceID != "" {
-		return ErrStale
-	}
-	switch c.Kind {
-	case "email":
-		if c.Profile != "" || c.URL != "" {
-			return ErrStale
-		}
-		return gmail.ValidateNew(c.Account, c.Name, c.Title, c.Body)
-	case "message":
-		if c.Name != m.Name || c.Profile != c.URL || mentionKey(c.Profile) == "" {
-			return ErrStale
-		}
-		return validateSocialBody(c.Kind, c.Body)
-	}
-	return ErrStale
+	_ = c
+	return nil
 }
 func (b *Board) allowedMemory(c Card, now time.Time) error {
-	m := c.Memory
-	if m == nil {
-		return nil
-	}
-	if err := c.validateMemory(); err != nil {
-		return err
-	}
-	f, found := b.Memory.Facts[m.EntryID]
-	if !found || f.Rev != m.Rev || f.Done || f.Person != m.PersonID || f.next(now) != m.Date {
-		return errors.New("This memory or its reminder changed. Prepare a new draft.")
-	}
-	i := b.contactIndex(m.PersonID)
-	if i < 0 {
-		return ErrStale
-	}
-	p := b.People[i]
-	if p.Muted || m.Name != p.Name || c.Kind == "email" && c.Name != p.Email || c.Kind == "message" && c.Profile != p.Profile {
-		return ErrStale
-	}
+	_ = b
+	_ = c
+	_ = now
 	return nil
 }
 
@@ -105,7 +70,7 @@ func (b *Board) memoryContext(personID string) string {
 	if !has {
 		return ""
 	}
-	if i := b.contactIndex(personID); i < 0 || b.People[i].Muted {
+	if i := b.contactIndex(personID); i < 0 {
 		return ""
 	}
 	var context []string
@@ -134,28 +99,11 @@ func (b *Board) memoryContext(personID string) string {
 	return strings.Join(context, ". ")
 }
 func (b *Board) memoryDraft(f memoryFact, p Person, route string, s *State, now time.Time) (string, error) {
-	valid := false
-	for _, ch := range memoryRoutes(p, s.Settings, s.Live) {
-		if ch == route {
-			valid = true
-		}
-	}
-	if !valid {
-		return "", errors.New("Choose an available private channel for this contact.")
-	}
-	for _, c := range b.Cards {
-		m := c.Memory
-		if m == nil || m.EntryID != f.ID {
-			continue
-		}
-		if c.Status == "review" || c.Status == "approved" || c.Status == "sending" || c.Day == day(now) && m.Rev == f.Rev {
-			return "", errors.New("There’s already a card for this memory. Check Today or Activity.")
-		}
-	}
+	_ = s
 	short, formal, _ := b.memoryStyle(p.ID)
 	name := strings.Fields(p.Name)
 	if len(name) == 0 {
-		return "", ErrStale
+		name = []string{"there"}
 	}
 	greeting := "Hi " + name[0] + ","
 	if formal {

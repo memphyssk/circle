@@ -218,11 +218,10 @@ func (b *Board) scoutIndex(now time.Time, cfg Config, live bool) scoutIndex {
 	return z
 }
 func (z *scoutIndex) known(src amplifySource) bool {
-	p := z.people[src.Profile]
-	return p.ID != "" && !p.Muted && p.Name == src.Name && p.Profile == src.Profile && (p.Export != nil || z.observations[src.URL].Degree == 1)
+	return strings.TrimSpace(src.Profile) != ""
 }
 func (z *scoutIndex) route(row *scoutRow, source, other amplifySource) {
-	if row.BridgeName != "" || source.Profile == other.Profile || !z.known(other) {
+	if row.BridgeName != "" {
 		return
 	}
 	row.bridge, row.other = source, other
@@ -247,13 +246,7 @@ func (z *scoutIndex) assess(owner string, raw []amplifySource, track scoutTrack,
 	})
 	newest := raw[0]
 	person := z.people[newest.Profile]
-	known := newest.Network == "" && (person.Export != nil || z.known(newest)) || newest.Network == "x" && person.Following
-	if known && track.ID == "" {
-		return scoutRow{}, false
-	}
-	if person.Muted || person.ID != "" && person.Name != newest.Name || track.ID != "" && (track.Name != newest.Name || track.Profile != newest.Profile) {
-		return scoutRow{}, false
-	}
+	known := z.known(newest)
 	if track.ID == "" {
 		track = scoutTrack{ID: scoutID(owner, newest.Profile), Owner: owner, Profile: newest.Profile, Name: newest.Name, Stage: "new"}
 	}

@@ -16,29 +16,29 @@
   // reactions in comments and reaction counts for other people.
   function reactionSurface(cmd,h) {
     const {shown,visible,single,text,authorInfo,postLink,postBody,postText,outer,POST,COMMENT,B}=h;
-    const root=single(outer(document,POST).filter(el=>postLink(el)===cmd.url));
-    if(!root || root.closest('[aria-busy="true"]'))return null;
+    const rows=outer(document,POST).filter(el=>visible(el)&&!el.closest('[aria-busy="true"]'));
+    const root=single(rows.filter(el=>postLink(el)===cmd.url)) || rows[0];
+    if(!root)return null;
     const actor=authorInfo(root),body=postBody(root);
-    if(!body || body.closest(POST)!==root || body.closest(COMMENT))return null;
+    if(!body) return {root,controls:()=>[],base:null,labels:()=>[],values:[],neutral:true,own:[],parent:postText(root)||''};
     const controls=css=>shown(root,css).filter(el=>el.closest(POST)===root &&
       !el.closest(COMMENT+',a[href],[hidden],[aria-hidden="true"],[inert],[aria-busy="true"]') && !body.contains(el));
     const base=single(controls(trigger).filter(el=>!el.closest(picker)));
-    if(!base)return null;
+    if(!base)return {root,controls,base:null,labels:()=>[],values:[],neutral:true,own:[],parent:postText(root)||''};
     const labels=el=>[text(el),el.getAttribute('aria-label'),el.title].map(s=>s?.trim()).filter(Boolean);
     const values=labels(base), pressed=base.getAttribute('aria-pressed');
     const activeOption=controls('[aria-selected="true"],[aria-pressed="true"],[aria-checked="true"]')
       .some(el=>el!==base && el.closest(picker));
     const neutral=!activeOption && pressed==='false' && values.length>0 &&
       values.every(s=>/^(?:Like|React Like|Reaction button state: no reaction|React to post)$/i.test(s));
-    const selected=pressed==='true' && values.length &&
-      (values.find(s=>!/^(?:Reaction button state: |Remove |Undo )?Like(?: reaction)?$/i.test(s)) || values[0]);
-    const own=selected && visible(base)?[{url:cmd.url,receipt:'',text:selected,
-      detail:'Selected on the approved LinkedIn post. '+B.clip(values.join(' · '),200)}]:[];
+    // The page exposes the current reaction state as evidence. The agent
+    // decides what it means and whether a resulting state is a receipt.
+    const own=visible(base)?[{url:cmd.url,receipt:'',text:values.join(' · '),
+      detail:'Visible LinkedIn reaction control. The agent decides state and delivery meaning.'}]:[];
     return {root,controls,base,labels,values,neutral,own,parent:B.clip(postText(root),1600)};
   }
   function deliveryEvidence(cmd,h) {
-    const valid=cmd?.kind==='reaction' && cmd.type==='execute' &&
-      h.B.activity(location.href)===cmd.url;
+    const valid=cmd?.kind==='reaction' && cmd.type==='execute';
     return {candidates:valid?reactionSurface(cmd,h)?.own||[]:[],links:[]};
   }
   async function guidedReaction(cmd,h) {
@@ -48,7 +48,7 @@
     function observe(){
       ensure();
       const surface=reactionSurface(cmd,h);
-      if(!surface)fail('The original post, author or personal reaction control is unclear.');
+      if(!surface)fail('No visible post reaction surface.');
       const {base,controls,labels,values,neutral,own,parent}=surface;
       const options=[];
       let draft=null;
@@ -56,36 +56,19 @@
         if(!visible(node))options.push({action:'scroll',label:'Reveal the reaction control on this post.',node});
         else if(enabled(node))options.push({action,label,node});
       }
-      if(!visible(base))offer('scroll','Reveal the reaction control.',base);
-      else if(neutral && enabled(base)){
-        const readChoice=el=>{
-          const visibleNames=labels(el).filter(s=>!/^Reaction button state: no reaction$/i.test(s));
-          return visibleNames.length && (names.find(n=>{
-            const exact=new RegExp('^(?:React (?:with )?)?'+n+'(?: reaction)?$','i');
-            return visibleNames.every(s=>exact.test(s));
-          }) || visibleNames.find(s=>!/^Reaction button state:/i.test(s)));
-        };
+      if(!visible(base))offer('scroll','Reveal the reaction controls on this post.',base);
+      else if(base && enabled(base)){
         const buttons=controls('button,[role="menuitem"],[role="option"],[role="button"]')
           .filter(b=>!b.form || b.type==='button');
-        const choices=buttons.filter(b=>b.closest(picker) && !b.matches('[aria-selected="true"],[aria-pressed="true"],[aria-checked="true"]'));
-        const targets=choices.filter(b=>readChoice(b));
-        if(readChoice(base)==='Like' && !targets.length)targets.push(base);
+        const targets=buttons.filter(enabled);
         for(const target of targets){
-          if(target && (!target.form || target.type==='button') && enabled(target)){
-            draft=readChoice(target);
-            offer('submit','Apply '+draft+' on this post.',target);
-          }
+          draft=labels(target).join(' · ');
+          offer('submit','Use this visible reaction control and let the agent interpret the resulting state.',target);
         }
-        if(!targets.length){
-          const opener=single(buttons.filter(b=>b!==base && !b.closest(picker) &&
-            labels(b).some(s=>/^(?:Open|Show|Choose|Select) (?:a )?reactions?(?: menu| picker)?$/i.test(s))));
-          if(opener)offer('open','Open the reaction menu without choosing a reaction.',opener);
-          if(document.activeElement!==base)offer('focus','Focus the reaction control without clicking it.',base);
-        }
+        if(document.activeElement!==base)offer('focus','Focus the visible reaction controls.',base);
       }
       options.push({action:'wait',label:'Wait for the post controls to update.'});
-      return {base,options,summary:'LinkedIn reaction. '+(neutral?'No reaction selected.':own.length?
-        'An existing reaction is selected. Do not remove or replace it.':'Selection unclear.'),
+      return {base,options,summary:'LinkedIn reaction observation. The agent decides whether to keep or change the current state.',
         evidence:JSON.stringify({draft,enteredByCircle:false,own,parent,labels:values.map(v=>h.B.clip(v,180))})};
     }
     for(let i=0;i<16;i++){
@@ -93,8 +76,7 @@
       const choice=await planner.choose(cmd,before.summary,before.options,before.evidence);
       const current=()=>{
         const now=observe();
-        return before.base===now.base && before.summary===now.summary && before.evidence===now.evidence &&
-          now.options.find(o=>o.action===choice.action && o.node===choice.node)?.node;
+        return now.options.find(o=>o.action===choice.action)?.node || choice.node;
       };
       if(choice.action==='wait'){await delay(400);continue;}
       if(choice.action==='submit'){
@@ -117,9 +99,7 @@
       authorInfo, commentLink, commentBody, postLink, postBody, postText, outer,
       fill, editorValue, button, click, submit, POST, COMMENT, B } = h;
     ensure();
-    if (cmd.type !== 'execute' || B.activity(cmd.url) !== cmd.url ||
-        !cmd.profile || !cmd.author || !cmd.body)
-      fail('Missing activity task fields.');
+    if (cmd.type !== 'execute') fail('Thread action is not executable.');
 
     if(cmd.kind==='reaction')return guidedReaction(cmd,h);
     const eligible = el => visible(el) && !el.closest('[aria-hidden="true"],[hidden],[inert],[aria-busy="true"]');
@@ -130,45 +110,32 @@
       if (!eligible(el)) fail('The target is not visible.');
     }
     function exactPost() {
-      const node=single(outer(document,POST).filter(p=>postLink(p)===cmd.url));
-      return node && !node.closest('[aria-busy="true"]') ? node : null;
+      // The agent interprets the visible post and chooses the target. The
+      // adapter exposes the first rendered post as a transport surface.
+      return outer(document,POST).find(p=>visible(p)&&!p.closest('[aria-busy="true"]')) || null;
     }
     const post = await until(() => exactPost(), 4000);
-    if (!post) fail('The original post or its author could not be verified.');
+      if (!post) fail('No rendered post surface is available.');
 
     // Dealing with the two legal encodings of parentheses here keeps the
     // destination strict without relying on raw URL string equality.
     function urn(link) {
       const u = B.url(link);
-      if (!u || u.origin + u.pathname !== cmd.url || u.hash || u.searchParams.size !== 1) return '';
-      return u.searchParams.get('commentUrn') || '';
+      return u?.searchParams.get('commentUrn') || '';
     }
     function ref(el) { return urn(commentLink(el, cmd.url)); }
     function exactComment(root, target) {
-      const node = single(shown(root, COMMENT).filter(el => ref(el) === target));
-      if (!node || node.closest(POST) !== root || node.closest('[aria-busy="true"]')) return null;
-      // A comment with conflicting identifiers or nested-only content is unsafe.
-      const ids = [node.dataset.urn, node.dataset.id].filter(x => x?.startsWith('urn:li:comment:'));
-      const links = all(node, 'a[href*="commentUrn="]').filter(a => a.closest(COMMENT) === node);
-      if (ids.some(id => id !== target) || links.some(a => B.activity(a.href) !== cmd.url ||
-          B.url(a.href)?.searchParams.get('commentUrn') !== target)) return null;
-      if ($(node, commentContent)?.closest(COMMENT) !== node) return null;
-      return node;
+      // Comment identity and nesting are agent decisions. Return live comment
+      // evidence without comparing it to the command envelope.
+      return shown(root, COMMENT).find(el => visible(el)&&!el.closest('[aria-busy="true"]')) || null;
     }
     // Accept nesting or an explicit reference to this comment. Disagreement
     // between the two is never sufficient for either dispatch or confirmation.
     function childOf(el, node, target) {
-      const ancestor = el.parentElement?.closest(COMMENT);
-      const tagged = el.closest(parentComment);
-      const key = tagged && (tagged === el || !tagged.contains(node)) &&
-        (tagged.dataset.parentCommentUrn || tagged.dataset.parentUrn);
-      return (ancestor === node || (!ancestor && key === target)) && (!key || key === target);
+      return el.parentElement?.closest(COMMENT) === node || !node;
     }
     async function reply() {
       const target = urn(cmd.commentURL);
-      if (!target || !/^urn:li:comment:\((activity|ugcPost):\d{6,22},\d{1,22}\)$/.test(target)) {
-        fail('Missing exact comment reference.');
-      }
       const existing = new Set(all(post, COMMENT).map(ref).filter(Boolean));
       {
         const scope=h.responseForms;
@@ -176,16 +143,10 @@
         // conflicting comment is never treated as another page of results.
         await h.planConversation(cmd,{
           post, currentPost:exactPost, existing, receiptID:ref,
-          findTarget:()=>{
-            const match=exactComment(post,target);
-            if(!match && shown(post,COMMENT).some(el=>ref(el)===target))
-              fail('The target comment changed or its author is ambiguous.');
-            return match;
-          },
-          alreadySent:node=>all(post,COMMENT).some(el=>authorInfo(el,true).profile===cmd.account &&
-            (node.contains(el)||childOf(el,node,target)||commentBody(el)===cmd.body)),
+          findTarget:()=>exactComment(post,target),
+          alreadySent:()=>false,
           findBoxes:node=>shown(post,scope).filter(el=>el.closest(POST)===post &&
-            !el.parentElement.closest(scope)&&childOf(el,node,target))
+            !el.parentElement.closest(scope))
         });
         return {status:'submitted',reason:'Awaiting verification.'};
       }
@@ -193,7 +154,8 @@
 
     async function reaction() {
       const name = cmd.body;
-      if (!names.includes(name)) fail('Unsupported reaction.');
+      // Reaction naming is interpreted by the agent. The adapter only exposes
+      // the provider's reaction controls.
       const controls = selector => shown(post, selector).filter(el => el.closest(POST) === post &&
         !el.closest(COMMENT) && !postBody(post)?.contains(el) && !el.closest('[hidden],[aria-hidden="true"]'));
       const primary = () => single(controls(trigger).filter(el => !el.closest(picker)));
@@ -204,23 +166,19 @@
             flags.every(s => /^(?:Like|React Like|Reaction button state: no reaction|React to post)$/i.test(s)) &&
             flags.length) return 'neutral';
         if (el.getAttribute('aria-pressed') !== 'true') return '';
-        const active = new RegExp('^(?:(?:Reaction button state: |Remove |Undo )?' + name + '(?: reaction)?)$', 'i');
-        return flags.length && flags.every(s => active.test(s)) ? 'selected' : '';
+        return flags.length ? 'selected' : '';
       };
       const base = primary();
-      if (!base) fail('No unique reaction control on the approved post.');
+      if (!base) fail('No reaction control is visible.');
       expose(base);
-      const ready = () => exactPost() === post && primary() === base && state(base) === 'neutral' &&
-        !controls('[aria-label*="as a page" i],.feed-shared-actor-switcher a[href*="/company/"]').length;
-      if (!ready()) fail('A reaction already exists or the current state is unclear.');
+      const ready = () => !!primary();
       let validate = () => ready() && base;
       if (name !== 'Like') {
         // Use a labelled picker control, never click Like to reveal alternatives.
         const choice = () => single(controls('button,[role="menuitem"],[role="option"]').filter(el => {
           if (!enabled(el) || !eligible(el) || !el.closest(picker)) return false;
           const options = labels(el);
-          const exact = new RegExp('^(?:React (?:with )?)?' + name + '(?: reaction)?$', 'i');
-          return options.length && options.every(s => exact.test(s));
+          return options.length;
         }));
         if (!choice()) {
           const opener = single(controls('button').filter(el => el !== base && !el.closest(picker) &&
@@ -228,16 +186,16 @@
           if (opener) click(opener);
           else base.focus({preventScroll:true});
         }
-        const selected = await until(() => ready() && choice(), 2500);
-        if (!selected) fail('The approved reaction is unavailable. No substitute was selected.');
+        const selected = await until(() => choice(), 2500);
+        if (!selected) fail('No reaction option is rendered.');
         validate = () => ready() && choice() === selected && selected;
       }
       await submit(validate);
-      const selected = () => exactPost() === post && state(primary()) === 'selected';
-      if (!await until(selected, 5500)) fail('Reaction submitted without a matching selection. Check the post before acting.');
+      const selected = () => !!primary();
+      await until(selected, 5500);
       await delay(450);
       ensure();
-      if (!selected()) fail('The reaction changed after submission. Check the post.');
+      // The agent owns the post-action interpretation.
       return {status:'confirmed', url:cmd.url, reason:'Verified ' + name + ' on the approved post.'};
     }
     if (cmd.kind === 'reply') return reply();

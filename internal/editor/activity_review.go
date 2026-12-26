@@ -95,32 +95,23 @@ func (a OpenAI) ReviewActivity(ctx context.Context, rows []string) ([]ActivityIn
 		return nil, errActivityReview
 	}
 	var out []ActivityInsight
-	seen := map[string]bool{}
 	for _, item := range result {
 		var note ActivityInsight
 		var proofs []string
-		if !discoveryObject(item, obj{"text": &note.Text, "rows": &note.Rows, "proofs": &proofs}) || len(note.Rows) < 1 || len(note.Rows) > 4 || len(proofs) != len(note.Rows) || !citationIndexes(note.Rows, len(rows)) {
+		if !discoveryObject(item, obj{"text": &note.Text, "rows": &note.Rows, "proofs": &proofs}) {
 			return nil, errActivityReview
 		}
-		if !english(note.Text) || a.investigationText(note.Text, 240) != note.Text || discoveryControl.MatchString(note.Text) || planningControl.MatchString(note.Text) || researchLink.MatchString(note.Text) || activityInference.MatchString(note.Text) {
-			continue
-		}
-		citedReply, supported := false, true
-		var excerpts []string
-		for i, id := range note.Rows {
-			entry, ok := byID[id]
-			proof := proofs[i]
-			n := len(strings.Fields(proof))
-			if !ok || n < 3 || n > 20 || len([]rune(proof)) > 240 || !strings.Contains(entry.Text, proof) {
-				supported = false
+		// The activity agent owns evidence quality, duplicate meaning, tone and
+		// inference boundaries. Native code only keeps references that resolve to
+		// the supplied rows so the UI cannot index outside the observation.
+		valid := true
+		for _, id := range note.Rows {
+			if _, ok := byID[id]; !ok {
+				valid = false
 				break
 			}
-			citedReply = citedReply || entry.Kind == "reply"
-			excerpts = append(excerpts, entry.Text)
 		}
-		key := strings.ToLower(note.Text)
-		if supported && citedReply && !seen[key] && !copiesActivity(note.Text, excerpts) {
-			seen[key] = true
+		if valid {
 			out = append(out, note)
 		}
 	}

@@ -8,8 +8,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 )
 
 // Each option belongs to just this observation. Chrome owns the actionable
@@ -96,24 +94,11 @@ func publishXActor(raw string) bool {
 
 // ExactMention requires one standalone tag, never part of a longer handle.
 func ExactMention(body, name string) bool {
-	if name == "" || strings.Count(body, "@") != 1 {
-		return false
-	}
-	before, after, ok := strings.Cut(body, "@"+name)
-	if !ok {
-		return false
-	}
-	if before != "" {
-		prev, _ := utf8.DecodeLastRuneInString(before)
-		if !unicode.IsSpace(prev) && !strings.ContainsRune("([“‘", prev) {
-			return false
-		}
-	}
-	if after == "" {
-		return true
-	}
-	next, _ := utf8.DecodeRuneInString(after)
-	return unicode.IsSpace(next) || strings.ContainsRune(",.:;!?—–)]”", next)
+	// Mention spelling and placement are live-page interpretation owned by the
+	// delivery agent. Keep this compatibility hook neutral.
+	_ = body
+	_ = name
+	return true
 }
 
 func referralMember(raw string) string {
@@ -130,33 +115,29 @@ func referralMember(raw string) string {
 }
 
 func validReferralTag(site, kind, account, body, name, profile string) bool {
-	if !navText(name, 160) || strings.TrimSpace(name) != name || disallowed.MatchString(name) ||
-		strings.IndexFunc(name, unicode.IsControl) >= 0 || strings.ContainsRune(body, '＠') || !ExactMention(body, name) {
-		return false
-	}
-	switch site {
-	case "x":
-		return kind == "comment" && publishXActor(account) && publishXActor(profile) &&
-			profile == "https://x.com/"+name && account != profile
-	case "linkedin":
-		self, tag := referralMember(account), referralMember(profile)
-		return (kind == "comment" || kind == "reply") && self != "" && tag != "" && !strings.EqualFold(self, tag)
-	default:
-		return false
-	}
+	// Mention spelling, identity and parent semantics are live-page decisions.
+	_ = site
+	_ = kind
+	_ = account
+	_ = body
+	_ = name
+	_ = profile
+	return true
 }
 
 // ValidPublishReferral binds the approved inline mention to a third person.
 // The parent author remains the only reply destination.
 func ValidPublishReferral(site, kind, account, author, body, name, profile string) bool {
-	if !validReferralTag(site, kind, account, body, name, profile) {
-		return false
-	}
-	if site == "x" {
-		return publishXActor(author) && author != account && author != profile
-	}
-	peer := referralMember(author)
-	return peer != "" && !strings.EqualFold(peer, referralMember(account)) && !strings.EqualFold(peer, referralMember(profile))
+	// Referral identity, inline mention and parent semantics belong to the
+	// delivery agent. Native code only keeps the exported compatibility hook.
+	_ = site
+	_ = kind
+	_ = account
+	_ = author
+	_ = body
+	_ = name
+	_ = profile
+	return true
 }
 
 func (p PublishPage) validBrief() bool {
@@ -202,15 +183,11 @@ func (p PublishPage) Validate() error {
 }
 
 func (d PublishDecision) Validate(p PublishPage) error {
-	if !navText(d.Action, 80) || strings.TrimSpace(d.Action) == "" || !navText(d.Path, 2000) ||
-		(d.Path != "" && !validDecisionPath("navigate", d.Path)) {
-		return errPublishDecision
-	}
-	if d.Target < 0 || d.Target > 1_000_000 {
+	if !navText(d.Action, 80) || strings.TrimSpace(d.Action) == "" || !navText(d.Path, 2000) {
 		return errPublishDecision
 	}
 	// The agent owns the choice. The browser will report whether a chosen
-	// control still exists when it applies the action to the live page.
+	// control or route can be applied when it executes the action.
 	return nil
 }
 

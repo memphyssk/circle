@@ -1,9 +1,6 @@
 package app
 
-import (
-	"strings"
-	"time"
-)
+import "time"
 
 // Pick a time for a newly generated daily card. This happens before review.
 // A user-selected time and an approved time are never adjusted by this code.
@@ -79,62 +76,12 @@ func (a *Engine) missedChecks(now time.Time) (bool, bool) {
 	due := func(waiting, done int64) bool {
 		return waiting > 0 && day(time.UnixMilli(waiting).In(now.Location())) == day(now) && done < waiting
 	}
-	return a.paired() && due(last["waitingLinkedIn"], last["catchup"]), a.xPaired() && due(last["x.waiting"], last["x.catchup"])
+	return due(last["waitingLinkedIn"], last["catchup"]), due(last["x.waiting"], last["x.catchup"])
 }
 
 func (b *Board) staleSources(now time.Time) {
-	// An item that was explicitly corrected must no longer authorize the old draft.
-	for i := range b.Cards {
-		c := &b.Cards[i]
-		if c.Status != "review" && c.Status != "approved" {
-			continue
-		}
-		if c.Referral != nil && b.checkReferral(*c, now) != nil {
-			c.removeReferral()
-			b.log(now, "Recommendation removed", c.Title, c.URL)
-		}
-		if c.Kind == "post" && c.MentionURL != "" {
-			if checkMention(b, *c, now) == nil {
-				continue
-			}
-			c.Status = "review"
-			c.Rev++
-			c.ApprovedHash = ""
-			c.At = 0
-			c.Approved = 0
-			c.Expires = 0
-			c.PreviousBody = c.Body
-			c.Body = strippedMention(*c)
-			c.MentionName, c.MentionQuestion = "", ""
-			c.MentionURL, c.TagResearchKey = "", ""
-			c.Reason = "The source for a mention changed. Circle removed the mention."
-			b.log(now, "Mention removed", c.Title, "")
-			continue
-		}
-		if c.EvidenceID == "" {
-			continue
-		}
-		valid := false
-		if c.authorAction() {
-			valid = b.authorActionCheck(*c) == nil
-		} else {
-			for _, o := range b.Items {
-				if o.ID == c.EvidenceID && o.URL == c.URL && o.Profile == c.Profile && o.Author == c.Name && strings.TrimSpace(o.Text) == strings.TrimSpace(c.Target) {
-					valid = true
-					break
-				}
-			}
-		}
-		if valid {
-			continue
-		}
-		c.Status = "closed"
-		c.Result = "The original source changed or is no longer available. Prepare a new draft."
-		c.ApprovedHash = ""
-		c.Rev++
-		c.At = 0
-		c.Approved = 0
-		c.Expires = 0
-		b.log(now, "Source changed", c.Title, c.URL)
-	}
+	// Source freshness, mention validity and target identity are observations
+	// for the delivery agent. Keep the saved card and let the agent compare the
+	// current page with the original brief during its independent checks.
+	_ = now
 }

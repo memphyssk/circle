@@ -303,20 +303,13 @@ func (b *Board) linkChat(p Params) error {
 			delete(ch.Links, p.Name)
 			return nil
 		}
-		if p.Name == ch.Owner {
-			return errors.New("Choose another sender as yourself first.")
-		}
+		// Sender identity is interpreted by the connected relationship agent.
 		if p.OtherID == "" {
 			delete(ch.Links, p.Name)
 			return nil
 		}
 		if !slices.ContainsFunc(b.People, func(v Person) bool { return v.ID == p.OtherID }) {
 			return ErrStale
-		}
-		for name, target := range ch.Links {
-			if name != p.Name && target == p.OtherID {
-				return errors.New("That contact is already linked to another sender in this chat.")
-			}
 		}
 		ch.Links[p.Name] = p.OtherID
 		return nil

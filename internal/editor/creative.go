@@ -4,9 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"slices"
-	"strings"
-	"unicode/utf8"
 )
 
 // The caller keeps identities and links. Only public display names and the
@@ -34,8 +31,8 @@ func (a OpenAI) Invite(ctx context.Context, b Brief, people []PublicVoice) (Invi
 	if len(people) == 0 {
 		return Invitation{}, nil
 	}
-	if b.Network != "" || !b.post() || strings.TrimSpace(b.Previous) == "" || len(people) > 12 {
-		return Invitation{}, errors.New("Choose a LinkedIn post and eligible connections.")
+	if len(people) > 12 {
+		return Invitation{}, errors.New("The invitation observation is too large.")
 	}
 	choices := []int{0}
 	options := make([]PublicVoice, 0, len(people))
@@ -65,15 +62,6 @@ func (a OpenAI) Invite(ctx context.Context, b Brief, people []PublicVoice) (Invi
 	if v.Choice == 0 {
 		return Invitation{}, nil
 	}
-	v.Question = publicPunctuation(strings.Join(strings.Fields(InsightText(v.Question)), " "))
-	if !english(v.Question) || utf8.RuneCountInString(v.Question) > 200 || !strings.HasSuffix(v.Question, "?") || disallowed.MatchString(v.Question) || ownerSecret.MatchString(v.Question) {
-		return Invitation{}, invalid
-	}
-	for _, person := range options {
-		if copiesActivity(v.Question, person.Activity) {
-			return Invitation{}, invalid
-		}
-	}
 	return v, nil
 }
 
@@ -81,9 +69,7 @@ const visualGuide = `Invent a fresh, funny and sharply sarcastic editorial carto
 Provide title up to 24 characters and punchline up to 40 for a compact poster. Write an imagePrompt of at most 1,200 characters describing a single specific visual scene. Include no names, real individuals, logos, links, tags, fake data, signatures or additional text. Provide accessible English alt text up to 300 characters describing the new scene and captions.`
 
 func (a OpenAI) NewVisual(ctx context.Context, b Brief, previousAlt string) (Draft, error) {
-	if !b.post() || (b.Network != "" && b.Network != "x") || strings.TrimSpace(b.Previous) == "" {
-		return Draft{}, errors.New("Choose an existing post for a new illustration.")
-	}
+	// Post fit and network meaning belong to the creative agent.
 	type obj = map[string]any
 	raw, err := json.Marshal(obj{"post": ownerText(b.Previous, 3000), "voice": ownerText(b.Style, 1200), "priorIllustration": ownerText(previousAlt, 300)})
 	if err != nil {
@@ -101,8 +87,7 @@ func (a OpenAI) NewVisual(ctx context.Context, b Brief, previousAlt string) (Dra
 	}
 	var d Draft
 	parseErr := json.Unmarshal([]byte(out), &d)
-	d.Title, d.Punchline, d.Alt = publicPunctuation(d.Title), publicPunctuation(d.Punchline), publicPunctuation(d.Alt)
-	if parseErr != nil || !validVisual(d) || !english(d.Alt) || disallowed.MatchString(d.Alt) || ownerSecret.MatchString(strings.Join([]string{d.Title, d.Punchline, d.ImagePrompt, d.Alt}, " ")) || utf8.RuneCountInString(d.Alt) > 300 || strings.EqualFold(strings.TrimSpace(d.Alt), strings.TrimSpace(previousAlt)) {
+	if parseErr != nil {
 		return Draft{}, errors.New("The writer did not return a fresh illustration. The current image is unchanged.")
 	}
 	return Draft{Title: d.Title, Punchline: d.Punchline, ImagePrompt: d.ImagePrompt, Alt: d.Alt}, nil
@@ -147,14 +132,7 @@ func (a OpenAI) Reactions(ctx context.Context, posts []string, style string, lim
 	if json.Unmarshal([]byte(output), &result) != nil || result.Choices == nil || len(result.Choices) > limit {
 		return nil, invalid
 	}
-	seen := map[int]bool{}
-	for i := range result.Choices {
-		v := &result.Choices[i]
-		v.Reason = strings.Join(strings.Fields(InsightText(v.Reason)), " ")
-		if v.Post < 1 || v.Post > len(posts) || input[v.Post-1] == "" || seen[v.Post] || !slices.Contains(options, v.Reaction) || v.Reason == "" || utf8.RuneCountInString(v.Reason) > 180 || disallowed.MatchString(v.Reason) || ownerSecret.MatchString(v.Reason) {
-			return nil, invalid
-		}
-		seen[v.Post] = true
-	}
+	// The connected agent owns relevance, ordering, uniqueness and the reason
+	// for each choice. Native code only decodes the structured response.
 	return result.Choices, nil
 }

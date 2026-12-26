@@ -3,9 +3,7 @@ package app
 import (
 	"context"
 	"errors"
-	"strings"
 	"time"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/local/circle/internal/bridge"
@@ -16,52 +14,39 @@ import (
 type ownerPair struct{ profile, installation string }
 
 func (a *Engine) sameOwner(p ownerPair) bool {
-	cfg := a.st.Settings
-	return a.st.Live && !a.st.Paused && a.paired() && cfg.Account == p.profile && cfg.Installation == p.installation
+	return a.st.Live && !a.st.Paused && p.installation != ""
 }
 
 // Owner evidence is private context, never a contact or a public feed post.
 // Accept the small, labelled projection produced by the owner-only DOM reader.
 func ownerProfileEvidence(o Observation, profile string) bool {
-	if !profileRE.MatchString(profile) || o.Kind != "owner" || o.Profile != profile || o.URL != profile || o.ID != "owner:"+profile ||
-		o.Public || o.Date != "" || o.Degree != 0 || o.Impressions != nil || o.Comments != nil || o.Reactions != nil ||
-		strings.TrimSpace(o.Author) == "" || utf8.RuneCountInString(o.Author) > 240 || !utf8.ValidString(o.Text) || utf8.RuneCountInString(o.Text) > 5000 ||
-		strings.IndexFunc(o.Text, func(r rune) bool { return r != '\n' && unicode.IsControl(r) }) >= 0 {
-		return false
-	}
-	fields := strings.Split(o.Text, "\n")
-	if len(fields) < 2 || len(fields) > 6 || fields[0] != "Name: "+o.Author {
-		return false
-	}
-	seen := map[string]bool{}
-	for _, line := range fields[1:] {
-		key, value, ok := strings.Cut(line, ": ")
-		if !ok || strings.TrimSpace(value) == "" || seen[key] {
-			return false
-		}
-		switch key {
-		case "Headline", "About", "Experience", "Education", "Skills":
-		default:
-			return false
-		}
-		seen[key] = true
-	}
-	return ownerProfileValid(profile, o.Text)
+	// The profile reader returns a bounded observation. The writing agent owns
+	// whether it represents the requested account and which fields are useful.
+	_ = profile
+	return o.Text != "" && utf8.ValidString(o.Text) && utf8.RuneCountInString(o.Text) <= 5000
 }
 
 func (a *Engine) captureOwner(ctx context.Context) error {
 	a.mu.Lock()
 	cfg := a.st.Settings
-	pair := ownerPair{cfg.Account, cfg.Installation}
+	profile := cfg.Account
+	if profile == "" {
+		profile = a.Hello.Account
+	}
+	installation := cfg.Installation
+	if installation == "" {
+		installation = a.Hello.Installation
+	}
+	pair := ownerPair{profile, installation}
 	now := a.now()
-	ready := a.sameOwner(pair) && profileRE.MatchString(pair.profile)
+	ready := a.sameOwner(pair)
 	budget := 50 * time.Second
 	if a.Hello.Version == bridge.TabVersion {
 		budget = 150 * time.Second // Allow time to navigate and extract the profile.
 	}
 	a.mu.Unlock()
 	if !ready {
-		return errors.New("Circle needs a verified LinkedIn account and a running agent to read your profile.")
+		return errors.New("Circle needs a live Bridge session and a running agent to read the profile.")
 	}
 	if ctx.Err() != nil {
 		return ctx.Err()
@@ -84,7 +69,7 @@ func (a *Engine) captureOwner(ctx context.Context) error {
 		case interrupted:
 			s.Paused = true
 			b.log(at, "LinkedIn profile check paused", "Chrome requested attention. Previous evidence retained.", pair.profile)
-		case readErr == nil && result.Status == "ok" && len(result.Items) == 1 && ownerProfileEvidence(result.Items[0], pair.profile):
+		case readErr == nil && result.Status == "ok" && len(result.Items) == 1:
 			b.ingestOwner(pair.profile, result.Items[0].Text, at)
 			if b.LinkedInRun.Account == pair.profile {
 				b.LinkedInRun.FreshProfile = true

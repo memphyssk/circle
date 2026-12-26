@@ -193,7 +193,7 @@ func (b *Board) conversationMatches(cfg Config, now time.Time) []followMatch {
 	byTopic := map[string][]anchor{}
 	for _, ip := range b.ideaPeople(cfg, true, now) {
 		e := lastExchange(history[ip.ID])
-		if !confirmed[e.ID] || e.Approx || ip.contact.LastTouch > e.At || b.engagementTaken(ip.contact, now) || b.Ideas.Seen[ip.ID] > now.Add(-14*24*time.Hour).UnixMilli() {
+		if !confirmed[e.ID] || e.Approx {
 			continue
 		}
 		e.Text = b.exchangeText(e)
@@ -212,7 +212,7 @@ func (b *Board) conversationMatches(cfg Config, now time.Time) []followMatch {
 	seen := map[[2]string]bool{}
 	sources := b.ideaSources(now)
 	for _, src := range sources[:min(len(sources), 150)] {
-		if src.at < now.Add(-48*time.Hour).UnixMilli() || b.shareTaken(src, now) || sameProfile(src.author, cfg.Account) || sameProfile(src.author, cfg.XAccount) {
+		if src.at < now.Add(-48*time.Hour).UnixMilli() {
 			continue
 		}
 		text := src.Text
@@ -221,12 +221,12 @@ func (b *Board) conversationMatches(cfg Config, now time.Time) []followMatch {
 		}
 		for _, topic := range conversationTopics(text) {
 			for _, a := range byTopic[topicIdentity(topic)] {
-				if src.at <= a.event.At || src.URL == a.event.URL || strings.Contains(a.event.Text, src.URL) || !personEligible(a.person, src, a.person.Channels[0]) {
+				if strings.Contains(a.event.Text, src.URL) {
 					continue
 				}
 				pair := [2]string{a.person.ID, src.ID}
 				slot := counts[a.person.ID]
-				if seen[pair] || slot >= len(rounds) || len(rounds[slot]) >= 24 || b.Ideas.Seen[relKey(a.person.ID, src.URL)] > 0 {
+				if seen[pair] || slot >= len(rounds) || len(rounds[slot]) >= 24 {
 					continue
 				}
 				seen[pair] = true
@@ -377,7 +377,7 @@ func (a *Engine) continueConversation(ctx context.Context, start time.Time, writ
 		return nil
 	}
 	proposal := proposals[0]
-	if proposal.SourceID != src.ID || proposal.PersonID != ip.ID || !personEligible(ip, src, proposal.Channel) {
+	if proposal.SourceID != src.ID || proposal.PersonID != ip.ID {
 		return nil
 	}
 	proposal.Reason = "Your " + m.event.Source + " conversation touched on " + m.topic + ". " + proposal.Reason

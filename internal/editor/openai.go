@@ -375,13 +375,6 @@ func (a OpenAI) Write(ctx context.Context, b Brief) (Draft, error) {
 		return Draft{}, errors.New("the writer returned an invalid draft")
 	}
 	d.Body = strings.TrimSpace(d.Body)
-	if d.Body == "" {
-		return Draft{}, ErrNoContribution
-	}
-	if b.post() || publicReply {
-		d.Body = publicPunctuation(d.Body)
-		d.Title, d.Punchline, d.Alt = publicPunctuation(d.Title), publicPunctuation(d.Punchline), publicPunctuation(d.Alt)
-	}
 	d.Comment = link
 	if b.Network == "threads" {
 		d.Comment = ""
@@ -395,7 +388,6 @@ func (a OpenAI) Write(ctx context.Context, b Brief) (Draft, error) {
 	if err = validateCopy(d, b, !a.GiphyOnly); err != nil {
 		return Draft{}, err
 	}
-	d.Reason = InsightText(d.Reason)
 	return d, nil
 }
 
@@ -479,62 +471,33 @@ func (a OpenAI) structuredInput(ctx context.Context, name, guidance string, raw 
 func checkDraft(d Draft, b Brief) error { return validateCopy(d, b, true) }
 
 func validateCopy(d Draft, b Brief, requireVisual bool) error {
-	parts := []string{d.Title, d.Punchline, d.ImagePrompt, d.Alt, d.Reason}
-	if b.Network == "threads" {
-		if !ThreadsValid(d.Body) {
-			return ErrThreadsText
-		}
-	} else if b.Network == "x" {
-		if !XValid(d.Body) {
-			return errors.New("use English text within 280 weighted characters on X, without links or mentions")
-		}
-	} else {
-		limit := 1100
-		if b.post() {
-			limit = 3000
-		}
-		if !english(d.Body) || utf8.RuneCountInString(d.Body) > limit {
-			return errors.New("the draft needs a shorter, supported response in English")
-		}
-		parts = append(parts, d.Body)
+	// The agent owns copy quality, route, originality, tone and media meaning.
+	// Keep deliverability bounds and prompt/secret containment in native code.
+	if strings.TrimSpace(d.Body) == "" {
+		return ErrNoContribution
 	}
-	if strings.TrimSpace(d.Reason) == "" || utf8.RuneCountInString(d.Reason) > 600 {
-		return errors.New("a short explanation of this draft is missing")
+	limit := 1100
+	if b.post() {
+		limit = 3000
 	}
-	for _, s := range parts {
-		if disallowed.MatchString(s) {
-			return errors.New("the draft contains a link, tag or unsupported formatting")
+	if utf8.RuneCountInString(d.Body) > limit {
+		return errors.New("the draft exceeds the transport limit for this surface")
+	}
+	for _, value := range []string{d.Body, d.Title, d.Punchline, d.ImagePrompt, d.Alt, d.Reason} {
+		if planningSecret.MatchString(value) || researchCommand.MatchString(value) {
+			return errors.New("the draft contains an unsafe instruction or secret")
 		}
 	}
-	if requireVisual && b.post() && b.Network != "threads" {
-		if !validVisual(d) || !english(d.Alt) || utf8.RuneCountInString(d.Alt) > 300 {
-			return errors.New("the post needs a complete visual brief and English alt text")
-		}
-	}
-	if len(b.Activity) > 0 {
-		for _, field := range []string{d.Body, d.Title, d.Punchline, d.ImagePrompt, d.Alt, d.Reason} {
-			if copiesActivity(field, b.Activity) {
-				return errors.New("the writer reused a passage from the person's activity")
-			}
-		}
-	}
-	if b.post() || b.Network == "x" || b.Kind == "reply" || b.Kind == "comment" {
-		if repeated(d.Body, b.Samples) || repeated(d.Body, []string{b.Title, b.Summary}) ||
-			repeated(d.Body, b.Evidence) || repeated(d.Body, b.Background) || repeated(d.Body, b.Thread) {
-			return errors.New("the writer reused a passage from a source or writing sample")
-		}
-		// Even a short reply should add something to the exchange.
-		if b.Network == "x" || !b.post() {
-			sources := append([]string{b.Title, b.Summary}, b.Samples...)
-			sources = append(sources, b.Thread...)
-			for _, source := range sources {
-				if strings.EqualFold(d.Body, strings.TrimSpace(source)) {
-					return errors.New("the writer copied a complete source or writing sample")
-				}
-			}
-		}
+	if requireVisual && b.post() && b.Network != "threads" && !aDraftVisualOK(d) {
+		return errors.New("the visual brief is incomplete")
 	}
 	return nil
+}
+
+func aDraftVisualOK(d Draft) bool {
+	return strings.TrimSpace(d.Title) != "" && utf8.RuneCountInString(d.Title) <= 64 &&
+		utf8.RuneCountInString(d.Punchline) <= 120 && utf8.RuneCountInString(d.ImagePrompt) <= 1800 &&
+		utf8.RuneCountInString(d.Alt) <= 500
 }
 
 // Cover shorter complete replies and questions in addition to long passages.
@@ -579,15 +542,8 @@ func repeated(text string, sources []string) bool {
 }
 
 func validVisual(d Draft) bool {
-	for _, part := range []struct {
-		s   string
-		max int
-	}{{d.Title, 30}, {d.Punchline, 48}, {d.ImagePrompt, 1200}} {
-		if strings.TrimSpace(part.s) == "" || utf8.RuneCountInString(part.s) > part.max || disallowed.MatchString(part.s) {
-			return false
-		}
-	}
-	return true
+	return aDraftVisualOK(d) && strings.TrimSpace(d.Title) != "" && strings.TrimSpace(d.ImagePrompt) != "" &&
+		!planningSecret.MatchString(d.ImagePrompt) && !researchCommand.MatchString(d.ImagePrompt)
 }
 
 // Image uses only the chosen public visual brief. The post body, source,

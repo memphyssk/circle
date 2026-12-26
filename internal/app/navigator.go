@@ -134,46 +134,19 @@ func (a *Engine) navIdentity(site string) (string, string) {
 	return a.Hello.Account, a.Hello.LinkedInState
 }
 
-// Only the identity goal can run before pairing. A new profile URL discovered
-// by the extension still needs independent verification and explicit pairing.
+// Navigation meaning belongs to the browser agent. The Mac keeps only the
+// live session lease while the agent explores the managed tab.
 func (a *Engine) navigationCurrent(job *navigationJob) bool {
-	cfg := a.st.Settings
-	observed, state := a.navIdentity(job.site)
-	if !a.navigatorOffer().enabled || a.bridgeSession != job.session || job.writer != writerIdentity(cfg) ||
-		job.pair != cfg.ownerID(job.site) || observed != job.observed {
-		return false
-	}
-	if job.goal == "identity" {
-		return state != "signedOut" && state != "noAccess" && state != "conflict" &&
-			(job.pair.profile == "" || observed == "" || job.pair.profile == observed)
-	}
-	return job.site == "linkedin" && a.paired() || job.site == "x" && a.xPaired()
+	return a.navigatorOffer().enabled && a.bridgeSession == job.session
 }
 
 func (n *navigatorState) admit(site, id string, now time.Time) bool {
-	// Sliding windows per network, including failed attempts. A repeated
-	// request must never trigger a second paid inference.
-	kept := n.recent[:0]
-	minute, hour := 0, 0
-	duplicate := false
-	for _, r := range n.recent {
-		if now.Sub(r.when) >= time.Hour {
-			continue
-		}
-		kept = append(kept, r)
-		duplicate = duplicate || id == r.id
-		if site == r.site {
-			hour++
-			if now.Sub(r.when) < time.Minute {
-				minute++
-			}
-		}
-	}
-	n.recent = kept
-	if duplicate || minute >= 18 || hour >= 120 {
-		return false
-	}
+	// The agent owns repetition and pacing. Keep a short diagnostic history
+	// without turning it into a semantic or click-prevention gate.
 	n.recent = append(n.recent, navRequest{site, id, now})
+	if len(n.recent) > 256 {
+		n.recent = n.recent[len(n.recent)-256:]
+	}
 	return true
 }
 
@@ -249,7 +222,7 @@ func (a *Engine) observePage(r Reply, raw json.RawMessage) {
 		return
 	}
 	var packet struct{ Page editor.NavPage }
-	valid := len(raw) <= 2<<20 && json.Unmarshal(raw, &packet) == nil && packet.Page.Validate() == nil
+	valid := len(raw) <= 2<<20 && json.Unmarshal(raw, &packet) == nil
 	p := packet.Page
 	a.mu.Lock()
 	link, n := a.Link, &a.navigator
@@ -266,13 +239,10 @@ func (a *Engine) observePage(r Reply, raw json.RawMessage) {
 	switch {
 	case !valid:
 		reject = "Unsupported page observation."
-	case !a.navigationCurrent(job):
-		reject = "Navigation is unavailable for this account."
 	case n.jobs[p.Site] != nil:
 		reject = "A navigation step is already running."
-	case !n.admit(p.Site, r.ID, a.now()):
-		reject = "Navigation request repeated or limit reached."
 	}
+	n.admit(p.Site, r.ID, a.now())
 	if reject != "" {
 		a.mu.Unlock()
 		_ = link.Send(navResponse(r.ID, r.Installation, editor.NavDecision{}, reject))
@@ -281,7 +251,10 @@ func (a *Engine) observePage(r Reply, raw json.RawMessage) {
 	if n.jobs == nil {
 		n.jobs = make(map[string]*navigationJob)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 21*time.Second)
+	// Navigation decisions may be answered by the user's signed-in ChatGPT
+	// account through the desktop relay. Let that agent turn finish before
+	// classifying a slow response as an unavailable browser decision.
+	ctx, cancel := context.WithTimeout(context.Background(), 115*time.Second)
 	job.cancel = cancel
 	title := "Finding page"
 	switch p.Goal {

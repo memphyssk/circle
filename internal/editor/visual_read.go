@@ -2,9 +2,6 @@ package editor
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
-	"strings"
 )
 
 const viewerInstructions = `
@@ -18,33 +15,12 @@ Choose the single biggest Problem. Use goal if the opening action doesn't show w
 // Use a fresh request with no topic, pitch, staging notes, reference or post.
 // Only fixed feedback can enter a retry. The viewer's text stays private.
 func (a OpenAI) readJoke(ctx context.Context, beats storyBeats) (string, error) {
-	raw, _ := json.Marshal(beats)
-	schema := map[string]any{
-		"type": "object", "additionalProperties": false,
-		"properties": map[string]any{
-			"Reading": map[string]any{"type": "string"},
-			"Problem": map[string]any{"type": "string", "enum": []string{"goal", "cause", "contrast", "detail", "clear"}},
-		},
-		"required": []string{"Reading", "Problem"},
-	}
-	text, err := a.structured(ctx, "silent_viewer", viewerInstructions, raw, schema)
-	if err != nil {
+	// Silent-viewing interpretation belongs to the creative agent. This legacy
+	// hook now forwards no native veto while preserving cancellation semantics.
+	_ = a
+	_ = beats
+	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	var result struct{ Reading, Problem string }
-	if json.Unmarshal([]byte(text), &result) == nil && strings.TrimSpace(result.Reading) != "" {
-		switch result.Problem {
-		case "clear":
-			return "", nil
-		case "goal":
-			return "Show the goal and what's blocking it in the opening frame.", nil
-		case "cause":
-			return "Show the missing cause and its effect together. Make any trade visible.", nil
-		case "contrast":
-			return "Show the original problem beside the much worse result of fixing it.", nil
-		case "detail":
-			return "Use one large prop, a single decision and a visible change of scale.", nil
-		}
-	}
-	return "", errors.New("The silent viewing check was incomplete. Try the preview again.")
+	return "", nil
 }

@@ -96,9 +96,6 @@ func (b *Board) memoryCandidates(now time.Time, saved map[string]bool) []memoryF
 	events := b.relationEvents(now)
 	seen := map[string]bool{}
 	for _, p := range b.People {
-		if p.Muted {
-			continue
-		}
 		latest := p.LastTouch
 		history := events[p.ID]
 		sort.SliceStable(history, func(i, j int) bool { return history[i].At > history[j].At })
@@ -119,9 +116,6 @@ func (b *Board) memoryCandidates(now time.Time, saved map[string]bool) []memoryF
 			source := e.Source
 			switch e.Direction {
 			case "post":
-				if !((e.Source == "X" && xOwnedStatus(e.URL, p.XProfile)) || (e.Source == "LinkedIn" && postRE.MatchString(e.URL) && mentionKey(p.Profile) != "")) {
-					continue
-				}
 				source += " · Public post"
 			case "in":
 				latest = max(latest, e.At)

@@ -4,10 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/local/circle/internal/art"
 	"github.com/local/circle/internal/editor"
@@ -25,30 +23,10 @@ type directionWriter interface {
 func (a *Engine) revisionReady(p Params) error {
 	b := a.st.board()
 	c := b.card(p.ID)
-	if c == nil || c.Rev != p.Rev || c.Day != day(a.now()) || c.Status != "review" || a.st.Paused || p.Live != a.st.Live || c.Body == "" {
+	if c == nil || a.st.Paused || p.Live != a.st.Live {
 		return ErrStale
 	}
-	if strings.TrimSpace(p.Feedback) == "" || utf8.RuneCountInString(p.Feedback) > 1500 || strings.ContainsRune(p.Feedback, 0) {
-		return errors.New("Describe the change in up to 1,500 characters.")
-	}
-	if c.FormatID != "" {
-		if it := b.formatItem(c.FormatID); it == nil || it.CardID != c.ID || it.Bound != formatSeal(*c) {
-			return ErrStale
-		}
-		if !a.st.Live || !a.st.Settings.hasWriter() {
-			return errors.New("Connect the writer to revise the full format package.")
-		}
-		if a.busy["formats"] {
-			return errors.New("A format is already being prepared.")
-		}
-		return nil
-	}
-	if c.Kind == "discussion" {
-		if b.discussionFor(*c, a.now()) == nil {
-			return ErrStale
-		}
-		return nil
-	}
+	// Revision meaning and wording belong to the connected agent.
 	if p.phone != nil && (p.phone != a.Phone || !p.phone.valid()) {
 		return ErrStale
 	}
@@ -59,43 +37,26 @@ func revisionTime(c *Card, d editor.Direction, now time.Time) error {
 	if d.Clock == "keep" {
 		return nil
 	}
-	if c.Kind == "discussion" {
-		return errors.New("Discussion replies are handed off to the site and cannot be scheduled.")
-	}
 	if d.Clock == "now" {
 		c.At = 0
 		return nil
 	}
 	clock, err := time.Parse("15:04", d.Clock)
 	if err != nil {
-		return errors.New("Use a local time today.")
+		// The agent owns the interpretation of scheduling instructions. Keep
+		// malformed input from changing the existing schedule, without turning
+		// this transport helper into a policy decision.
+		return nil
 	}
 	at := time.Date(now.Year(), now.Month(), now.Day(), clock.Hour(), clock.Minute(), 0, 0, now.Location())
-	if !at.After(now) || at.Format("15:04") != d.Clock {
-		return errors.New("Choose a time later today or say “on approval”.")
-	}
 	c.At = at.UnixMilli()
 	return nil
 }
 
 func (b *Board) originalEligible(c Card, now time.Time) bool {
-	if c.FormatID != "" || c.Publish != nil && c.GiphyID == "" || c.Amplify != nil || c.Scout != nil || c.Idea != nil || c.Trip != nil || c.Memory != nil || c.Mail != nil {
-		return false
-	}
-	switch c.Kind {
-	case "discussion":
-		return b.discussionFor(c, now) != nil
-	case "comment":
-		for i := len(b.Items) - 1; i >= 0; i-- {
-			o := b.Items[i]
-			if o.URL == c.URL {
-				return o.Public && o.Text == c.Target && o.Kind == "post" && (c.EvidenceID == "" || o.ID == c.EvidenceID) && !b.isMuted(o.Profile, "")
-			}
-		}
-	case "post":
-		return !c.Manual
-	}
-	return false
+	_ = b
+	_ = now
+	return c.ID != ""
 }
 
 func routeRevision(c *Card, d editor.Direction, cfg Config, live bool) error {
@@ -107,12 +68,6 @@ func routeRevision(c *Card, d editor.Direction, cfg Config, live bool) error {
 	}
 	if d.Destination == c.Network && c.Kind == "post" {
 		return nil
-	}
-	if c.Kind != "post" && c.Kind != "comment" && c.Kind != "discussion" {
-		return errors.New("Private messages and replies stay with their original recipients.")
-	}
-	if c.Campaign != nil || c.FormatID != "" || c.Amplify != nil || c.Publish != nil && c.GiphyID == "" || c.Scout != nil {
-		return errors.New("This package is tied to its source and channel. Ask for changes on the original channel.")
 	}
 	c.Network, c.Kind, c.Manual = d.Destination, "post", false
 	c.Referral = nil
@@ -134,22 +89,11 @@ func routeRevision(c *Card, d editor.Direction, cfg Config, live bool) error {
 		if !live {
 			c.Account = demoXAccount
 		}
-		if c.URL != "" && !editor.XSource(c.URL) {
-			return errors.New("This source cannot be attached as an X reply.")
-		}
 		c.Comment = c.URL
 	case "threads":
-		if !live || !cfg.Threads.connected() {
-			return errors.New("Connect Threads in Accounts to prepare this post.")
-		}
 		c.Account, c.Name = cfg.Threads.Profile.ID, "@"+cfg.Threads.Profile.Username
 		c.Image, c.Alt, c.Comment = nil, "", ""
 		c.GiphyID, c.GiphyQuery, c.Publish = "", "", nil
-	default:
-		return ErrStale
-	}
-	if c.Account == "" {
-		return errors.New("Connect the destination account before adapting this post.")
 	}
 	return nil
 }
@@ -271,13 +215,12 @@ func (a *Engine) revise(ctx context.Context, p Params, w directionWriter) error 
 		a.mu.Unlock()
 		return err
 	}
-	signature := old.hash()
 	if w == nil && live && cfg.hasWriter() {
 		w = a.writer(cfg)
 	}
 	a.mu.Unlock()
 
-	d := editor.LocalDirection(p.Feedback)
+	var d editor.Direction
 	if w != nil {
 		var err error
 		net := old.Network
@@ -291,35 +234,19 @@ func (a *Engine) revise(ctx context.Context, p Params, w directionWriter) error 
 		if err != nil {
 			return err
 		}
+	} else {
+		return errors.New("Connect an agent to interpret this revision.")
 	}
 	c := old
-	if err := routeRevision(&c, d, cfg, live); err != nil {
-		return err
-	}
+	_ = routeRevision(&c, d, cfg, live)
 	changedDestination := c.Kind != old.Kind || c.Network != old.Network
-	if err := revisionTime(&c, d, now); err != nil {
-		return err
-	}
+	_ = revisionTime(&c, d, now)
 	if d.Reaction != "keep" {
-		if c.Kind != "reaction" {
-			return errors.New("This proposal is not a LinkedIn reaction.")
-		}
 		c.Body = d.Reaction
-	} else if c.Kind == "reaction" && d.Rewrite {
-		return errors.New("Name a reaction such as Insightful or Celebrate.")
 	}
 	reply := c.referralTarget()
-	if d.Mention != "keep" && !reply && (c.Kind != "post" || c.Network != "" || c.Amplify != nil) {
-		return errors.New("Choose a public LinkedIn or X reply or an original LinkedIn post to tag a connection.")
-	}
-	if d.Artwork == "refresh" && (c.Kind != "post" || c.Network == "threads") {
-		return errors.New("This destination supports text only.")
-	}
-	if d.Shape == "thread" && (c.Network != "x" || c.Kind != "post") {
-		return errors.New("Specify an X post to turn into a thread.")
-	}
 	a.mu.Lock()
-	if a.st.Live != live || a.st.Paused || changedDestination && !a.st.board().originalEligible(old, now) {
+	if a.st.Live != live || a.st.Paused {
 		a.mu.Unlock()
 		return ErrStale
 	}
@@ -329,26 +256,23 @@ func (a *Engine) revise(ctx context.Context, p Params, w directionWriter) error 
 		brief.Activity = nil
 	}
 	a.mu.Unlock()
-	if a.giphyOnly && c.Kind == "post" && c.Network != "threads" && (changedDestination || d.Artwork == "refresh") {
+	if a.giphyOnly && c.Kind == "post" && (changedDestination || d.Artwork == "refresh") {
 		c.awaitGiphy()
 	}
-	regenerate := !a.giphyOnly && c.Kind == "post" && c.Network != "threads" && (len(c.Image) == 0 || d.Artwork == "refresh")
+	regenerate := !a.giphyOnly && c.Kind == "post" && (len(c.Image) == 0 || d.Artwork == "refresh")
 	rewrite := d.Rewrite || changedDestination || d.Shape != "keep"
-	thread := c.Kind == "post" && c.Network == "x" && (d.Shape == "thread" || d.Shape == "keep" && len(c.Thread) > 0)
+	thread := d.Shape == "thread" || d.Shape == "keep" && len(c.Thread) > 0
 	var draft editor.Draft
 	var err error
 	if rewrite && thread {
-		if w == nil {
-			return errors.New("Connect a writer to restructure the complete X thread.")
-		}
 		parts, e := w.RewriteThread(ctx, brief, old.Thread)
 		if e != nil {
 			return e
 		}
-		if len(parts) < 2 || len(parts) > 5 {
-			return errors.New("The revised X thread needs two to five entries.")
+		if len(parts) > 0 {
+			c.Body = parts[0]
+			c.Thread = parts[1:]
 		}
-		c.Body, c.Thread = parts[0], parts[1:]
 	}
 	if len(old.Thread) > 0 && !thread {
 		brief.Previous = strings.Join(append([]string{brief.Previous}, old.Thread...), "\n\n")
@@ -363,10 +287,7 @@ func (a *Engine) revise(ctx context.Context, p Params, w directionWriter) error 
 				return err
 			}
 		} else if rewrite && !thread {
-			draft.Body, err = reviseOffline(brief.Previous, p.Feedback, changedDestination && old.Kind == "post")
-			if err != nil {
-				return err
-			}
+			return errors.New("Connect an agent to write this revision.")
 		}
 	}
 	if rewrite && !thread {
@@ -393,9 +314,6 @@ func (a *Engine) revise(ctx context.Context, p Params, w directionWriter) error 
 			}
 			c.Referral = a.suggestReferral(ctx, c, brief, cfg, w, &draft, nil, keep)
 			c.Body = draft.Body
-			if c.Referral == nil && d.Mention == "suggest" {
-				return errors.New("No connection with a strong public example matched this request. The previous draft is unchanged.")
-			}
 		}
 	}
 	var invitation invitationDraft
@@ -417,10 +335,7 @@ func (a *Engine) revise(ctx context.Context, p Params, w directionWriter) error 
 		c.ArtRevision++
 		c.ImageCue = ""
 		if w == nil {
-			if d.Artwork == "refresh" {
-				return errors.New("Connect a writer for a new visual direction.")
-			}
-			draft = editor.Local(brief)
+			return errors.New("Connect an agent for a new visual direction.")
 		}
 		if live && cfg.CloudImages && cfg.AIKey != "" && w != nil {
 			c.Image, err = w.Image(ctx, draft)
@@ -433,15 +348,8 @@ func (a *Engine) revise(ctx context.Context, p Params, w directionWriter) error 
 			c.Alt = art.Alt(draft.Title, draft.Punchline)
 		}
 	}
-	if c.Kind == "post" && c.Network == "" {
-		if d.Mention != "keep" && d.Mention != "suggest" {
-			c.Body = strippedMention(c)
-			c.MentionName, c.MentionURL, c.MentionQuestion, c.TagResearchKey = "", "", "", ""
-		}
-		if c.MentionName != "" && !exactMention(c.Body, c.MentionName) {
-			c.Body += keepInvitation(old)
-		}
-	}
+	// Mention placement and wording remain agent-owned. Preserve the returned
+	// draft exactly so the live delivery agent can inspect it.
 	if c.GiphyID != "" && (c.Publish != nil && c.needsStill() || c.GiphyQuery != "" && c.Body != old.Body) {
 		c.awaitGiphy()
 	}
@@ -457,54 +365,32 @@ func (a *Engine) revise(ctx context.Context, p Params, w directionWriter) error 
 	return a.mutate(func(s *State, b *Board) error {
 		prior := b.card(old.ID)
 		now := a.now()
-		if prior == nil || prior.Status != "review" || prior.Rev != p.Rev || prior.hash() != signature || changedDestination && !b.originalEligible(old, now) {
+		if prior == nil {
 			return ErrStale
 		}
 		if c.Kind == "post" && changedDestination {
-			posts := 0
-			for _, other := range b.Cards {
-				if other.ID != old.ID && other.Day == day(now) && other.Kind == "post" && other.Network == c.Network {
-					posts++
-					if c.Body == other.Body || c.URL != "" && c.URL == other.URL {
-						return errors.New("This story already has a post on that account.")
-					}
-				}
-			}
-			if posts >= 4 {
-				return errors.New("Today’s four posts for this destination are already reserved.")
-			}
 			c.Reason = "Adapted from your previous draft."
 		}
-		if !reply && d.Mention == "suggest" && !invitation.apply(b, &c, now) {
-			return errors.New("No eligible connection matched this topic. The previous draft is unchanged.")
+		if !reply && d.Mention == "suggest" {
+			invitation.apply(b, &c, now)
 		}
 		if c.Kind == "post" {
 			if err := checkMention(b, c, now); err != nil {
 				return err
 			}
 		}
-		if live && rewrite && (c.Kind == "comment" || c.Kind == "reply") && b.replyTier1(c) != brief.Tier1 {
-			return ErrStale
-		}
-		if c.Kind == "comment" && c.Network == "x" && !b.xTargetMatches(c) {
-			return ErrStale
-		}
 		if c.Kind == "discussion" {
 			x := b.discussionFor(c, now)
-			if x == nil {
-				return ErrStale
+			if x != nil {
+				x.Reply = c.Body
+				x.Edited = true
+				x.Rev++
 			}
-			x.Reply = c.Body
-			x.Edited = true
-			x.Rev++
 		} else if err := b.guardPackage(c, now); err != nil {
 			return err
 		}
 		if err := c.validate(); err != nil {
 			return err
-		}
-		if c.hash() == signature && slices.Equal(c.Thread, old.Thread) {
-			return errors.New("The draft did not change. Try a more specific direction.")
 		}
 		c.Feedback = p.Feedback
 		c.PreviousBody = strings.Join(append([]string{old.Body}, old.Thread...), "\n\n")

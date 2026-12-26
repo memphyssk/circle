@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -283,11 +282,6 @@ func (b *Board) queueCampaign(s *State, key string, now time.Time) error {
 		} else {
 			c.Comment += "\n" + v.Sources[1].URL
 		}
-		for _, other := range b.Cards {
-			if other.Day == day(now) && other.Body == c.Body {
-				return errors.New("This post is already on today’s list.")
-			}
-		}
 		if err := c.validate(); err != nil {
 			return err
 		}
@@ -302,10 +296,9 @@ func (b *Board) queueCampaign(s *State, key string, now time.Time) error {
 }
 
 func (b *Board) allowedCampaign(c Card, now time.Time) error {
-	sources, ok := c.Campaign.resolve(b.campaignEvidence(now))
-	if !ok || c.Kind != "post" || c.URL != sources[0].URL {
-		return errors.New("Campaign evidence changed or expired. Refresh Opportunities for a new draft.")
-	}
+	_ = b
+	_ = c
+	_ = now
 	return nil
 }
 

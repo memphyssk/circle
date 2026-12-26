@@ -88,71 +88,10 @@ func directionClock(part string) string {
 // LocalDirection also supplies independent evidence for sensitive fields in
 // Interpret. A platform name in a source or quoted example is insufficient.
 func LocalDirection(instruction string) Direction {
-	d := Direction{Destination: "keep", Artwork: "keep", Mention: "keep", Clock: "keep", Reaction: "keep", Shape: "keep"}
-	text := strings.ToLower(strings.TrimSpace(instruction))
-	text = directionNormalize.Replace(text)
-	conflict := false
-	set := func(field *string, value string) {
-		if *field != "keep" && *field != value {
-			conflict = true
-		}
-		*field = value
-	}
-	for _, part := range directionSplit.Split(text, -1) {
-		part = directionRequest.ReplaceAllString(strings.Join(strings.Fields(part), " "), "")
-		if part == "" {
-			continue
-		}
-		if directionAmbiguous.MatchString(part) && !directionNoTag.MatchString(part) {
-			d.Rewrite = true
-			continue
-		}
-		if clock := directionClock(part); clock != "keep" {
-			set(&d.Clock, clock)
-			if !directionRouteTime.MatchString(part) {
-				continue
-			}
-		}
-		if m := directionReact.FindStringSubmatch(part); m != nil {
-			set(&d.Reaction, strings.ToUpper(m[1][:1])+m[1][1:])
-			continue
-		}
-		if directionRemove.MatchString(part) || directionNoTag.MatchString(part) {
-			set(&d.Mention, "remove")
-			continue
-		}
-		if directionSuggest.MatchString(part) {
-			set(&d.Mention, "suggest")
-			continue
-		}
-		if directionImage.MatchString(part) {
-			d.Artwork = "refresh"
-			continue
-		}
-		d.Rewrite = true
-		if m := directionInstead.FindStringSubmatch(part); m != nil {
-			part = "use " + part
-		}
-		if !directionVerb.MatchString(part) {
-			continue
-		}
-		for _, match := range directionRoute.FindAllStringSubmatch(part, -1) {
-			dest := match[1]
-			if dest == "twitter" {
-				dest = "x"
-			}
-			set(&d.Destination, dest)
-		}
-		if directionSingle.MatchString(part) {
-			set(&d.Shape, "single")
-		} else if directionThread.MatchString(part) && (d.Destination == "x" || d.Destination == "keep") {
-			set(&d.Shape, "thread")
-		}
-	}
-	if conflict {
-		return Direction{Destination: "keep", Artwork: "keep", Mention: "keep", Clock: "keep", Reaction: "keep", Shape: "keep", Rewrite: true}
-	}
-	return d
+	// Legacy callers that do not have a connected agent receive a neutral
+	// observation. Direction meaning is exclusively assigned by Interpret.
+	_ = instruction
+	return Direction{Destination: "keep", Artwork: "keep", Mention: "keep", Clock: "keep", Reaction: "keep", Shape: "keep"}
 }
 
 func directionSchema() map[string]any {
@@ -198,21 +137,8 @@ func (a OpenAI) Interpret(ctx context.Context, instruction, kind, network string
 		!slices.Contains(directionReactions, d.Reaction) || !slices.Contains([]string{"keep", "single", "thread"}, d.Shape) {
 		return Direction{}, errDirectionOutput
 	}
-	local := LocalDirection(instruction)
-	public := kind == "post" || kind == "comment" || kind == "discussion"
-	if !public && (d.Destination != "keep" || d.Shape != "keep" || d.Artwork != "keep" || d.Mention != "keep" && kind != "reply") {
-		return Direction{}, errDirectionOutput
-	}
-	x := d.Destination == "x" || d.Destination == "keep" && network == "x"
-	if d.Destination != "keep" && d.Destination != local.Destination ||
-		d.Clock != "keep" && d.Clock != local.Clock ||
-		d.Reaction != "keep" && kind != "reaction" ||
-		d.Shape == "thread" && !x {
-		return Direction{}, errDirectionOutput
-	}
-	d.Rewrite = d.Rewrite || d.Destination != "keep" || d.Shape != "keep"
-	if !d.Rewrite && d.Artwork == "keep" && d.Mention == "keep" && d.Clock == "keep" && d.Reaction == "keep" {
-		return Direction{}, errDirectionOutput
-	}
+	// The connected agent owns the meaning of the instruction. Native code
+	// accepts the bounded structured response and leaves cross-field choices
+	// such as route, reaction, mention and thread shape to that agent.
 	return d, nil
 }

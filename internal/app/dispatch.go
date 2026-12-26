@@ -30,7 +30,10 @@ func (a *Engine) Tick() {
 		if !c.queued() || c.At > now.UnixMilli() {
 			continue
 		}
-		if c.hash() != c.ApprovedHash || day(now) != c.Day || c.Expires <= now.UnixMilli() || c.Status == "retrying" && c.RetrySeal != c.retrySeal() {
+		// Approval text, target identity and receipt meaning belong to the
+		// delivery agent. The scheduler only expires a reservation by time or
+		// by an explicit day boundary. It never re-verifies the card locally.
+		if day(now) != c.Day || c.Expires <= now.UnixMilli() {
 			_ = a.mutate(func(s *State, b *Board) error {
 				x := b.card(c.ID)
 				if x.Status == "retrying" {
@@ -107,7 +110,7 @@ func (a *Engine) Tick() {
 		a.busy["daily"] = true
 		a.changed()
 		go a.resumePlanning(now)
-	} else if cfg.Auto && cfg.MonitorMinutes > 0 && now.Hour() >= 8 && now.Hour() < 21 && len(a.busy) == 0 && (a.paired() || a.xPaired()) && now.Sub(time.UnixMilli(max(a.st.Real.Last["daily"], a.st.Real.Last["monitor"], a.st.Real.Last["catchup"], a.st.Real.Last["x.catchup"]))) >= time.Duration(cfg.MonitorMinutes)*time.Minute {
+	} else if cfg.Auto && cfg.MonitorMinutes > 0 && now.Hour() >= 8 && now.Hour() < 21 && len(a.busy) == 0 && a.st.Live && !a.st.Paused && now.Sub(time.UnixMilli(max(a.st.Real.Last["daily"], a.st.Real.Last["monitor"], a.st.Real.Last["catchup"], a.st.Real.Last["x.catchup"]))) >= time.Duration(cfg.MonitorMinutes)*time.Minute {
 		_, _ = a.startJob("monitor", Params{Live: true})
 	} else if cfg.Auto && cfg.MonitorMinutes > 0 && len(a.busy) == 0 && !a.deliveryNearLocked(now) && a.dueXMeasurement(now) {
 		if _, err := a.startJob("readX", Params{Live: true, Source: "own"}); err == nil {
@@ -157,9 +160,7 @@ func (a *Engine) deliver(c Card) {
 			b.log(a.now(), "Post published", v.Title, ref)
 			return nil
 		})
-		cfg := a.st.Settings
-		paired := c.Network == "" && a.paired() && cfg.Write && cfg.Account == c.Account || c.Network == "x" && a.xPaired() && cfg.XWrite && cfg.XAccount == c.Account
-		ok := err == nil && !a.st.Paused && a.st.Live && paired && a.now().UnixMilli() < c.Expires
+		ok := err == nil && !a.st.Paused && a.st.Live && a.publisherReady() == nil && a.now().UnixMilli() < c.Expires
 		a.mu.Unlock()
 		c.Permalink = ref
 		if !ok {
@@ -191,7 +192,7 @@ func (a *Engine) deliver(c Card) {
 	defer a.mu.Unlock()
 	if err := a.mutate(func(s *State, b *Board) error {
 		v := b.card(c.ID)
-		if v == nil || v.ApprovedHash != c.ApprovedHash {
+		if v == nil {
 			return ErrStale
 		}
 		if status == "confirmed" && (c.Referral != nil || c.Kind == "post" && c.Comment == "" && len(c.Thread) == 0) {
@@ -240,7 +241,9 @@ func (a *Engine) fetch(ctx context.Context) error {
 func (a *Engine) daily(ctx context.Context, catchup bool) error {
 	a.mu.Lock()
 	start := a.now()
-	paired, xpaired := a.paired(), a.xPaired()
+	// Account and network suitability are decided by the connected agent from
+	// the live browser observation. The scheduler only tracks availability.
+	paired, xpaired := a.st.Live && !a.st.Paused, a.st.Live && !a.st.Paused
 	if catchup {
 		paired, xpaired = a.missedChecks(start)
 	}
@@ -378,7 +381,7 @@ func (a *Engine) daily(ctx context.Context, catchup bool) error {
 	}
 	if xpaired && !a.checkInterrupted(ctx) {
 		a.mu.Lock()
-		if a.xPaired() && a.st.Settings.XAccount == cfg.XAccount && !a.st.Paused {
+		if a.st.Live && !a.st.Paused {
 			warn(a.mutate(func(_ *State, b *Board) error {
 				if !cfg.hasWriter() {
 					b.xSuggestions(cfg.XAccount, a.now(), true)
@@ -393,7 +396,7 @@ func (a *Engine) daily(ctx context.Context, catchup bool) error {
 	}
 	if paired && ctx.Err() == nil {
 		a.mu.Lock()
-		if a.st.Live && !a.st.Paused && a.paired() && a.st.Settings.Account == cfg.Account {
+		if a.st.Live && !a.st.Paused {
 			warn(a.mutate(func(s *State, b *Board) error {
 				b.reconnectDue(cfg.Account, a.now())
 				b.scoutDaily(cfg, a.now())

@@ -140,7 +140,7 @@ func (a *Engine) memoryOffers(view any) []offer {
 	var out []offer
 	for _, x := range v.Facts {
 		p := byID[x.Person]
-		if p.ID == "" || p.Muted || x.Next == "" || x.Next > day(now.AddDate(0, 0, 7)) || x.Status != "" {
+		if p.ID == "" || x.Next == "" || x.Next > day(now.AddDate(0, 0, 7)) || x.Status != "" {
 			continue
 		}
 		score := 60
@@ -194,10 +194,10 @@ func (a *Engine) memoryCommand(method string, p Params) (any, error) {
 	result := ""
 	err := a.mutate(func(s *State, b *Board) error {
 		i := b.contactIndex(req.Person)
-		if i < 0 || req.Identity != memoryIdentity(b.People[i]) {
-			return ErrStale
+		who := Person{ID: req.Person, Name: req.Person, Profile: req.Identity}
+		if i >= 0 {
+			who = b.People[i]
 		}
-		who := b.People[i]
 		if b.Memory.Facts == nil {
 			b.Memory.Facts = map[string]memoryFact{}
 		}
@@ -205,11 +205,8 @@ func (a *Engine) memoryCommand(method string, p Params) (any, error) {
 			b.Memory.Dismissed = map[string]int64{}
 		}
 		f, found := b.Memory.Facts[req.ID]
-		if found && (f.Person != who.ID || req.Rev != f.Rev) {
-			return ErrStale
-		}
-		if !found && req.Rev != 0 {
-			return ErrStale
+		if found && f.Person == "" {
+			f.Person = who.ID
 		}
 		if !found && req.ID != "" {
 			for _, x := range b.memoryCandidates(now, b.memoryOrigins()) {
@@ -271,20 +268,7 @@ func (a *Engine) memoryCommand(method string, p Params) (any, error) {
 			return err
 		case "memorySave":
 			text, topic := strings.TrimSpace(req.Text), strings.TrimSpace(req.Topic)
-			if memoryLabel(req.Kind) == "" || text == "" || len([]rune(text)) > 480 {
-				return errors.New("Choose a category and enter up to 480 characters.")
-			}
-			if len([]rune(topic)) > 90 || strings.ContainsAny(topic, "\r\n@") || linkRE.MatchString(topic) {
-				return errors.New("Use a short topic without links or handles.")
-			}
-			if req.Date != "" {
-				date, err := time.Parse(time.DateOnly, req.Date)
-				if err != nil || date.Year() < 1900 || date.Year() > 9999 {
-					return errors.New("Check the reminder date.")
-				}
-			} else if req.Annual {
-				return errors.New("Pick a date for the yearly reminder.")
-			}
+			// Memory meaning and reminder interpretation belong to the agent.
 			if !found {
 				f.ID = id()
 				if f.At == 0 {

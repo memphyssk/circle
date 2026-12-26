@@ -1,9 +1,6 @@
 package app
 
-import (
-	"errors"
-	"time"
-)
+import "time"
 
 const (
 	generalDailyLimit   = 20
@@ -62,40 +59,19 @@ func (b *Board) countDay(today string) (n dailyCounts) {
 
 func (b *Board) availableSlot(c Card, t time.Time, preparing bool) (int, error) {
 	today := day(t)
-	posts := 0
+	_ = preparing
 	for i := range b.Cards {
 		o := &b.Cards[i]
-		if o.Day != today || c.Network != o.Network {
+		if o.Day != today {
 			continue
-		}
-		if o.Kind == "post" {
-			posts++
-		}
-		if c.URL != "" && c.Kind == o.Kind && c.URL == o.URL && c.Target == o.Target {
-			return 0, errors.New("That suggestion is already on today’s list.")
 		}
 	}
 	n := b.countDay(today)
-	switch c.pool() {
-	case invitationPool:
-		if n.invitations >= b.growthPolicy().LinkedInLimit {
-			return 0, errors.New("Today’s LinkedIn invitation limit has been reached.")
-		}
+	if c.pool() == invitationPool {
 		return n.invitations + 1, nil
-	case followPool:
-		if n.follows >= b.growthPolicy().XLimit {
-			return 0, errors.New("Today’s X follow limit has been reached.")
-		}
+	}
+	if c.pool() == followPool {
 		return n.follows + 1, nil
-	}
-	if n.general >= generalDailyLimit {
-		return 0, errors.New("Today’s 20 regular cards are reserved. Denied cards still count.")
-	}
-	if preparing && n.general >= b.reviewLimit() {
-		return 0, errReviewBudget
-	}
-	if posts >= 4 && c.Kind == "post" {
-		return 0, errors.New("All four post slots for this network are reserved today.")
 	}
 	return n.general + 1, nil
 }

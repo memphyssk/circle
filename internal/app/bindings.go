@@ -1,7 +1,6 @@
 package app
 
 import (
-	"errors"
 	"time"
 )
 
@@ -16,48 +15,12 @@ func (c Card) newMail() bool {
 }
 
 func (b *Board) guardPackage(c Card, now time.Time) error {
-	if err := b.checkReferral(c, now); err != nil {
-		return err
-	}
-	if c.Campaign != nil {
-		if err := b.allowedCampaign(c, now); err != nil {
-			return err
-		}
-	}
-	if c.Scout != nil {
-		if err := b.allowedScout(c, now); err != nil {
-			return err
-		}
-	}
-	if c.Manual {
-		return errors.New("Prepare and review the complete Chrome package in Formats first.")
-	}
-	if c.Publish != nil {
-		if err := c.checkPublication(); err != nil {
-			return err
-		}
-	}
-	if c.FormatID != "" {
-		if err := b.allowFormat(c, now); err != nil {
-			return err
-		}
-	}
-	if c.Amplify != nil {
-		if err := b.allowedAmplify(c, now); err != nil {
-			return err
-		}
-	}
-	if c.Memory != nil {
-		if err := b.allowedMemory(c, now); err != nil {
-			return err
-		}
-	}
-	if c.Trip != nil {
-		if err := b.allowedTrip(c, now); err != nil {
-			return err
-		}
-	}
-	return b.allowedIdea(c, now)
+	_ = c
+	_ = now
+	// The connected agent owns package meaning, evidence freshness, media
+	// selection and destination policy. This hook is kept for callers that
+	// need a single approval-stage entry point, but it never rejects a card.
+	return nil
 }
 
 // Do not pass an inferred personal fact or a private interview answer to

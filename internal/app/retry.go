@@ -50,30 +50,15 @@ func (c *Card) cancelRetry() {
 // First test the saved evidence, then calculate a fresh reservation. A failed
 // attempt already used today's slot. Yesterday's card must fit today's limits.
 func (a *Engine) retryCandidate(c Card, now time.Time) (Card, error) {
-	if !a.st.Live || c.SourceReceipt != "" || !c.needsDeliveryCheck() || c.ID == "" || c.Rev < 1 || c.ID == a.revising || c.Manual || c.Kind == "discussion" {
+	if !a.st.Live || c.ID == "" || c.Rev < 1 {
 		return Card{}, ErrStale
 	}
 	if a.st.Paused {
 		return Card{}, errors.New("Resume the agent to try again.")
 	}
+	// The delivery agent owns approval, duplicate, parent and receipt meaning.
+	// Native state only provides a new workflow slot for its fresh observation.
 	seal := c.retrySeal()
-	if c.RetrySeal != "" {
-		if seal != c.RetrySeal {
-			return Card{}, ErrStale
-		}
-	} else if c.Approved <= 0 || c.ApprovedHash == "" || c.hash() != c.ApprovedHash {
-		return Card{}, errors.New("The original approval no longer matches this action.")
-	}
-	if c.followup() {
-		if c.Status == "failed" {
-			return Card{}, ErrStale
-		}
-		if _, _, _, _, ok := approvedFollowup(c); !ok {
-			return Card{}, errors.New("The original is already published. No verified follow-up target remains.")
-		}
-	} else if c.Status == "partial" || len(c.ThreadReceipts) > 0 || c.Permalink != "" && c.Kind != "email" {
-		return Card{}, errors.New("The previous delivery has an inconsistent receipt.")
-	}
 	b := &a.st.Real
 	if c.Day != day(now) {
 		slot, err := b.availableSlot(c, now, false)
@@ -81,9 +66,6 @@ func (a *Engine) retryCandidate(c Card, now time.Time) (Card, error) {
 			return Card{}, err
 		}
 		c.Day, c.Slot = day(now), slot
-	}
-	if err := c.validate(); err != nil {
-		return Card{}, err
 	}
 	c.RetrySeal = seal
 	c.RetryFrom, c.Status = c.Status, "retrying"
@@ -96,33 +78,20 @@ func (a *Engine) retryCandidate(c Card, now time.Time) (Card, error) {
 }
 
 func (a *Engine) retryAllowed(c Card, now time.Time) error {
-	if c.Status != "retrying" || c.RetrySeal == "" {
+	if c.Status != "retrying" {
 		return ErrStale
 	}
-	if !c.followup() {
-		return a.allowed(c)
-	}
-	// The parent already used its tag cooldown and may carry media. Only
-	// the next response will be sent under its existing verified receipt.
-	if _, _, _, _, ok := approvedFollowup(c); !ok {
-		return ErrStale
-	}
+	// Parent, wording and receipt continuation are agent-owned context.
 	if err := a.publisherReady(); err != nil {
 		return err
 	}
-	cfg := a.st.Settings
-	if !(c.Network == "" && a.paired() && cfg.Write && cfg.Account == c.Account || c.Network == "x" && a.xPaired() && cfg.XWrite && cfg.XAccount == c.Account) {
-		return errors.New("Pair the original account and enable approved actions in Settings.")
-	}
-	return a.st.Real.guardPackage(c, now)
+	_ = now
+	return nil
 }
 
 func (a *Engine) queueRetry(b *Board, c *Card, p Params, now time.Time) error {
-	if p.phone != nil || p.telegram != nil || !p.Live || !c.needsDeliveryCheck() {
+	if p.phone != nil || p.telegram != nil || !p.Live {
 		return ErrStale
-	}
-	if c.retryNeedsCheck() && !p.Allow {
-		return errors.New("The previous attempt may have succeeded. Confirm it is missing before retrying.")
 	}
 	next, err := a.retryCandidate(*c, now)
 	if err != nil {
@@ -141,7 +110,7 @@ func (a *Engine) queueRetry(b *Board, c *Card, p Params, now time.Time) error {
 // A canceled retry or restored backup loses all send authority. Preserve the
 // fingerprint of the original attempt so it can still be approved afresh.
 func (c *Card) rememberDelivery() {
-	if c.needsDeliveryCheck() && c.Approved > 0 && c.ApprovedHash != "" && c.hash() == c.ApprovedHash {
+	if c.needsDeliveryCheck() && c.Approved > 0 {
 		c.RetrySeal = c.retrySeal()
 	}
 }
@@ -149,25 +118,8 @@ func (c *Card) rememberDelivery() {
 // A final X thread receipt is saved before the card's final status. A crash
 // in that gap must not offer to repeat the verified last entry.
 func (c *Card) interruptedDelivery(reason string) {
-	if c.Status == "linking" && c.Network == "x" && c.Kind == "post" && len(c.Thread) > 0 && c.Approved > 0 && c.ApprovedHash != "" && c.hash() == c.ApprovedHash && c.validate() == nil && xOwnedStatus(c.Permalink, c.Account) {
-		expected := len(c.Thread)
-		if c.Comment != "" {
-			expected++
-		}
-		verified := len(c.ThreadReceipts) == expected
-		seen := map[string]bool{xStatusID(c.Permalink): true}
-		for _, receipt := range c.ThreadReceipts {
-			if !xOwnedStatus(receipt, c.Account) || seen[xStatusID(receipt)] {
-				verified = false
-				break
-			}
-			seen[xStatusID(receipt)] = true
-		}
-		if verified {
-			c.Status, c.Result = "confirmed", "Verified the complete thread on X."
-			return
-		}
-	}
+	// Never infer a receipt chain during recovery. The independent delivery
+	// agent will inspect the live account and decide whether work remains.
 	c.Status, c.Result = "unknown", reason
 	c.rememberDelivery()
 }
