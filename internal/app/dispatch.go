@@ -560,9 +560,6 @@ func (a *Engine) prepareNetwork(ctx context.Context, start time.Time, cfg Config
 	themes := b.publicTopics(start)
 	news := orderNews(b.News, themes, start)
 	news = b.missionStories(news, network, start)
-	if story, ok := a.feedStory(start); ok {
-		news = append([]editor.Story{story}, news...)
-	}
 	a.mu.Unlock()
 	for _, topic := range themes {
 		if topic.Now >= 2 {

@@ -217,7 +217,7 @@ func (a *Engine) executiveSnapshot(now time.Time, cfg Config, jobs []dailyDestin
 		plan.sources = append(plan.sources, s)
 		v.Stories = append(v.Stories, editor.EditorialStory{ID: len(plan.sources), Source: s.Source, Title: s.Title, Summary: s.Summary, Published: recency, Platforms: platforms})
 	}
-	if s, ok := a.feedStory(now); ok {
+	for _, s := range a.feedStories(now) {
 		add(s, "Active in the past 24 hours", "")
 	}
 	a.refreshTopics()

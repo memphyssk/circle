@@ -209,67 +209,11 @@ func (b *Board) missionStyle(net string, now time.Time) string {
 }
 
 func (b *Board) missionStories(news []editor.Story, net string, now time.Time) []editor.Story {
-	m := &b.Mission
-	if !m.enabled() || !b.missionReady() || (!m.active("brand") && !m.active("influence") && !m.active("intelligence")) {
-		return news
-	}
-	prefs := m.options()
-	focus := topicFeatures(prefs.Focus + " " + b.ownerContext(true))
-	strong := ""
-	if !m.FixedMix {
-		strong = b.strategyBest(net, now)
-	}
-	// Keep the original slice immutable. Promote a matching headline before
-	// considering a follow-up on a public opinion.
-	ordered := slices.Clone(news)
-	bestAt, score := -1, 0
-	for i, s := range ordered {
-		if !s.Published.IsZero() && (s.Published.After(now) || now.Sub(s.Published) > 48*time.Hour) {
-			continue
-		}
-		n := 0
-		for key := range topicFeatures(s.Title + " " + s.Summary) {
-			if key == strong && strong != "" {
-				n++
-			}
-			if _, ok := focus[key]; ok {
-				n++
-			}
-		}
-		if n > score {
-			score = n
-			bestAt = i
-		}
-	}
-	if bestAt > 0 {
-		v := ordered[bestAt]
-		copy(ordered[1:bestAt+1], ordered[:bestAt])
-		ordered[0] = v
-	}
-	if !m.active("brand") {
-		return ordered
-	}
-	// Follow-ups occupy a normal post slot at most twice a week per channel.
-	// No story can circumvent the review queue or the channel budget.
-	if len(ordered) > 0 && now.Weekday() != time.Tuesday && now.Weekday() != time.Friday {
-		return ordered
-	}
-	rows := b.missionFollowups(net, now)
-	if len(rows) == 0 {
-		return ordered
-	}
-	row := rows[0]
-	if net == "x" && !editor.XSource(row.URL) || net == "" && !validURL(row.URL) {
-		return ordered
-	}
-	title := "Revisiting " + row.Topic
-	if row.Headline != "" {
-		title = clip(title+" · "+row.Headline, 150)
-	}
-	summary := fmt.Sprintf("My earlier public post %q. %s", row.Original.Body, row.Question)
-	if row.Headline != "" {
-		summary += " Related headline · " + row.Headline
-	}
-	next := editor.Story{Title: title, Source: "Earlier public writing", URL: row.URL, Summary: summary}
-	return append([]editor.Story{next}, ordered...)
+	_ = b
+	_ = net
+	_ = now
+	// Mission focus, follow-up timing and story order are planning decisions.
+	// The connected editorial agent receives the original evidence and chooses
+	// whether a mission continuation belongs in the brief.
+	return news
 }

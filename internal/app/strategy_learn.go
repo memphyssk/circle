@@ -2,7 +2,6 @@ package app
 
 import (
 	"fmt"
-	"sort"
 	"strings"
 	"time"
 )
@@ -162,43 +161,15 @@ func (b *Board) strategyMinute(network string, now time.Time) int {
 	return [2]int{570, 990}[v.Next]
 }
 
-// Compare each subject with the other posts on the same channel. Require
-// observations on both sides, with ties broken alphabetically.
+// Keep strategy observations available without selecting a native topic.
 func (b *Board) strategyBest(network string, now time.Time) string {
-	var posts []strategyPost
-	labels := map[string]bool{}
-	for _, p := range b.Strategy.Posts {
-		if p.Network != network || !p.Public || p.Rate == nil || p.Published < now.AddDate(0, 0, -56).UnixMilli() || p.Published > now.UnixMilli() {
-			continue
-		}
-		posts = append(posts, p)
-		for _, t := range p.Topics {
-			if !strings.HasPrefix(t, "#") {
-				labels[t] = true
-			}
-		}
-	}
-	best := ""
-	top := 0.0
-	for label := range labels {
-		var same, other []float64
-		for _, p := range posts {
-			i := sort.SearchStrings(p.Topics, label)
-			if i < len(p.Topics) && p.Topics[i] == label {
-				same = append(same, *p.Rate)
-			} else {
-				other = append(other, *p.Rate)
-			}
-		}
-		if len(same) < 3 || len(other) < 3 {
-			continue
-		}
-		d := *impactMedian(same) - *impactMedian(other)
-		if d >= 1 && (d > top || d == top && label < best) {
-			top, best = d, label
-		}
-	}
-	return best
+	_ = b
+	_ = network
+	_ = now
+	// Topic performance and the next editorial focus belong to the connected
+	// planning agent. Keep the observations available through strategy memory
+	// without converting them into a native recommendation.
+	return ""
 }
 
 // Only explicitly selected profile context, fixed guidance and confirmed

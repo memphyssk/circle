@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"image/jpeg"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -1060,72 +1061,81 @@ func (a *Engine) feedView() Object {
 	return Object{"Previews": a.st.Real.visiblePreviews(cfg.Account, a.now()), "Reporting": a.reportingView(), "Networks": totals, "Diagnostics": diagnostics, "Enabled": !cfg.FeedDisabled, "Alerts": !cfg.FeedQuiet, "External": !cfg.FeedOffline, "Active": a.busy["feedScan"], "Status": status, "LastScan": last, "Total": len(f.posts), "Analyzed": analyzed, "Pending": len(f.posts) - analyzed, "Today": today, "Posts": posts, "Scans": f.scans, "Trends": f.trends, "Discover": f.discover}
 }
 
-// Use at most one recurring public subject, supported by two different
-// authors in active evidence. Never lift a private viewpoint into a draft.
+// Compatibility helper for callers that still request one feed story. New
+// planning paths use feedStories so the connected agent receives candidates.
 func (a *Engine) feedStory(now time.Time) (editor.Story, bool) {
-	if !a.st.Live || a.st.Settings.FeedDisabled || a.feed.blocked {
+	rows := a.feedStories(now)
+	if len(rows) == 0 {
 		return editor.Story{}, false
 	}
-	live := map[string]Observation{}
+	// Retain the old single-row shape for compatibility callers. Live planning
+	// uses feedStories and never consumes this projection as a recommendation.
+	for _, p := range a.feed.posts {
+		if p.URL != rows[0].URL {
+			continue
+		}
+		if topics := feedSearchTopics(p); len(topics) > 0 {
+			rows[0].Title = topics[0]
+		}
+		rows[0].Summary = editor.InsightText(p.Insight.Angle)
+		break
+	}
+	return rows[0], true
+}
+
+// feedStories projects analyzed public posts into the editorial input without
+// choosing a topic, author, relationship or priority. The planning agent sees
+// the bounded candidates and decides which one, if any, should be used.
+func (a *Engine) feedStories(now time.Time) []editor.Story {
+	if !a.st.Live || a.st.Settings.FeedDisabled || a.feed.blocked {
+		return nil
+	}
+	public := map[string]Observation{}
 	for _, o := range a.st.Real.Items {
-		if o.Public && o.Profile != "" && o.URL != "" {
-			live[o.URL] = o
+		if o.Public && o.URL != "" && o.Profile != "" {
+			public[o.URL] = o
 		}
 	}
-	a.refreshTopics()
-	b := &a.st.Real
-	public := make([]Observation, 0, len(live))
-	for _, o := range live {
-		public = append(public, o)
-	}
-	priority := map[string]int{}
-	for i, t := range b.currentTopics(public, now) {
-		priority[topicIdentity(t.Name)] = 30 - i
-	}
-	authors := map[string]map[string]bool{}
-	links := b.feedRelationships()
-	var best *feedPost
-	var title string
 	var candidates []*feedPost
 	for _, p := range a.feed.posts {
 		if p.Analyzed == 0 || !p.Public || p.URL == "" || p.Profile == "" || p.Author == "" {
 			continue
 		}
-		o, ok := live[p.URL]
-		if !ok || !o.Public || o.Profile != p.Profile || o.Author != p.Author {
+		if o, ok := public[p.URL]; !ok || o.Profile != p.Profile || o.Author != p.Author {
 			continue
 		}
 		d, e := time.Parse(time.RFC3339, p.Date)
 		if e != nil || d.After(now) || now.Sub(d) > 24*time.Hour {
 			continue
 		}
-		who := links.person(feedProfileKey(p.Profile))
-		if who.self || who.muted {
-			continue
-		}
-		if who.alias == "" {
-			who.alias = p.Profile
-		}
-		for _, topic := range feedSearchTopics(p) {
-			k := topicIdentity(topic)
-			if authors[k] == nil {
-				authors[k] = map[string]bool{}
-			}
-			authors[k][who.alias] = true
-		}
 		candidates = append(candidates, p)
 	}
-	for _, p := range candidates {
-		for _, topic := range feedSearchTopics(p) {
-			k := topicIdentity(topic)
-			if best == nil || priority[k] > priority[topicIdentity(title)] || p.Insight.Urgency > best.Insight.Urgency || p.Insight.Urgency == best.Insight.Urgency && (p.Date > best.Date || p.Date == best.Date && p.URL > best.URL) {
-				best = p
-				title = topic
+	slices.SortStableFunc(candidates, func(x, y *feedPost) int {
+		if x.Updated != y.Updated {
+			if x.Updated > y.Updated {
+				return -1
 			}
+			return 1
 		}
+		return strings.Compare(x.URL, y.URL)
+	})
+	rows := make([]editor.Story, 0, min(len(candidates), 24))
+	for _, p := range candidates[:min(len(candidates), 24)] {
+		title := strings.TrimSpace(p.Insight.Angle)
+		if title == "" {
+			title = strings.TrimSpace(p.Insight.Summary)
+		}
+		if title == "" {
+			title = strings.TrimSpace(p.Text)
+		}
+		if title == "" {
+			continue
+		}
+		summary := strings.TrimSpace(p.Insight.Summary)
+		if summary == "" {
+			summary = title
+		}
+		rows = append(rows, editor.Story{Title: clip(title, 180), Source: "Public network discussion", URL: p.URL, Summary: clip(editor.InsightText(summary), 800), Published: func() time.Time { d, _ := time.Parse(time.RFC3339, p.Date); return d }()})
 	}
-	if best == nil {
-		return editor.Story{}, false
-	}
-	return editor.Story{Source: "Public network discussion", Title: title, Summary: editor.InsightText(best.Insight.Angle)}, true
+	return rows
 }
