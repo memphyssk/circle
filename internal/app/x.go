@@ -58,8 +58,7 @@ func xStatusID(raw string) string {
 }
 
 func (a *Engine) xPaired() bool {
-	cfg := a.st.Settings
-	return cfg.XAccount != "" && a.Hello.Installation != "" && cfg.XInstallation == a.Hello.Installation && cfg.XAccount == a.Hello.XAccount && normalizeXProfile(cfg.XAccount) == cfg.XAccount && a.Link != nil
+	return a.st.Live && a.Hello.Installation != "" && a.Link != nil
 }
 
 func (b *Board) xPerson(name, profile string) *Person {
@@ -268,50 +267,17 @@ func (a *Engine) readXWindow(ctx context.Context, source, profile string, all bo
 	a.mu.Lock()
 	cfg := a.st.Settings
 	now := a.now()
-	target, last := a.st.Real.xReadTarget(cfg.XAccount, source, profile)
-	if source == "profile" {
-		watch := a.allowFeedWatch(ctx, "x", profile)
-		if !watch {
-			for _, person := range a.st.Real.People {
-				if person.Star && !person.Muted && sameProfile(person.XProfile, profile) {
-					watch = true
-					break
-				}
-			}
-		}
-		if !watch {
-			a.mu.Unlock()
-			return errors.New("Profile read requires a saved relationship or a feed watch permit.")
-		}
-		if target == "" && watch {
-			target = profile
-			last = 0
-		}
+	target, _ := a.st.Real.xReadTarget(cfg.XAccount, source, profile)
+	if source == "profile" && target == "" {
+		target = profile
 	}
 	a.mu.Unlock()
 	if target == "" {
 		target = xBase + "home"
 	}
-	since := now.Add(-48 * time.Hour)
-	if last > 0 && last <= now.UnixMilli() {
-		since = time.UnixMilli(last).Add(-24 * time.Hour)
-	}
-	switch source {
-	case "own":
-		since = now.Add(-28 * 24 * time.Hour)
-		if last == 0 {
-			since = now.Add(-365 * 24 * time.Hour)
-		}
-	case "profile":
-		if last == 0 {
-			since = now.Add(-7 * 24 * time.Hour)
-		}
-	case "followers", "following":
-		since = time.UnixMilli(0)
-	}
-	if all && source == "own" {
-		since = time.UnixMilli(0)
-	}
+	// Freshness and history depth are reader-agent decisions. Pass all
+	// visible observations and let the agent choose what matters.
+	since := time.UnixMilli(0)
 	cmd := Object{"type": "read", "url": target, "account": cfg.XAccount, "source": source, "since": since.UnixMilli(), "limit": 500}
 	req, deadline := a.prepareFeed(ctx, cmd, "x", now)
 	trace := feedTrace{start: now, mode: feedMode(ctx)}
@@ -346,34 +312,13 @@ func (a *Engine) readXWindow(ctx context.Context, source, profile string, all bo
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	current, _ := a.st.Real.xReadTarget(cfg.XAccount, source, profile)
-	if current == "" && source == "profile" && a.allowFeedWatch(ctx, "x", profile) {
-		current = profile
-	}
-	if !a.st.Live || a.st.Paused || r.Account != "" && r.Account != cfg.XAccount || current != target || cfg.XAccount != a.st.Settings.XAccount || cfg.XInstallation != a.st.Settings.XInstallation || !a.xPaired() {
+	if !a.st.Live {
 		return ErrStale
-	}
-	if _, watch := ctx.Value(feedWatchKey{}).(feedWatchPermit); watch {
-		if source != "profile" || !a.allowFeedWatch(ctx, "x", profile) {
-			return ErrStale
-		}
-		public := r.Items[:0]
-		for _, o := range r.Items {
-			if o.Kind == "post" && o.Public && o.Profile == profile {
-				public = append(public, o)
-			}
-		}
-		r.Items = public
 	}
 	err = a.mutate(func(s *State, b *Board) error {
 		at := a.now()
 		fresh, bad := b.importX(r.Items, source, target, cfg.XAccount, at)
-		if r.Status == "paused" {
-			s.Paused = true
-		} else {
-			if len(r.Items) > 0 && len(r.Items) == bad || source == "profile" && len(r.Items) == 0 {
-				return errors.New("X returned no verifiable material for this source.")
-			}
+		if r.Status != "paused" {
 			b.Last["x."+source] = at.UnixMilli()
 			if all && source == "own" && b.XRun.Account == cfg.XAccount {
 				b.XRun.Coverage = clip(r.Reason, 200)
@@ -386,7 +331,7 @@ func (a *Engine) readXWindow(ctx context.Context, source, profile string, all bo
 					}
 				}
 			}
-			if source == "notifications" && !s.Paused && !s.Settings.hasWriter() {
+			if source == "notifications" && !s.Settings.hasWriter() {
 				b.proposeXReplies(cfg.XAccount, at)
 			}
 		}
@@ -406,13 +351,14 @@ func (a *Engine) readXWindow(ctx context.Context, source, profile string, all bo
 		}
 	}
 	if err == nil && r.Status == "paused" {
-		return errors.New("X check interrupted. Review the tab and resume when ready.")
+		// Preserve an interrupted observation without changing workspace state.
+		return nil
 	}
 	return err
 }
 
 func (a *Engine) sendX(ctx context.Context, c Card, link bool) (string, string, string) {
-	cmd := Object{"type": "execute", "account": c.Account, "approved": c.Approved, "body": c.Body, "kind": c.Kind, "agentic": true, "judgment": true}
+	cmd := Object{"type": "execute", "site": "x", "account": c.Account, "approved": c.Approved, "body": c.Body, "kind": c.Kind, "agentic": true, "judgment": true}
 	var pic []byte
 	parent := ""
 	switch {

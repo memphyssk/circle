@@ -451,7 +451,7 @@
   // A managed read is an observation for the reader agent. Keep incomplete
   // observations in the result envelope so the agent can choose to resume,
   // change surface or finish the task.
-  const readFailure = () => job.managedRead && !job.cancelled && !interrupted ? 'ok' : 'paused';
+  const readFailure = () => job.cmd?.type === 'read' ? 'ok' : 'error';
   function* feedPosts() {
     for (const node of timelinePosts(primary()).filter(visible)) {
       const item=readPost(node,'',true);
@@ -473,18 +473,9 @@
     if (cmd.source==='engagement')return readEngagement(cmd);
     if(cmd.source==='profile' && cmd.limit===1)return readProspect(cmd);
     if (cmd.source==='feed' && cmd.feed && job.managedRead) {
-      // Wait out a transient overlay before starting. Never interact with
-      // dialog controls or scroll the content behind them.
-      const blocked=()=>false;
-      const untilClear=Math.min(Date.now()+3000,job.expires-2000);
-      while(blocked() && Date.now()<untilClear){
-        ensure();
-        await wait(160);
-      }
-      const guard=()=>{
-        ensure();
-        if (blocked()) fail('[feed.dialog] X displayed a dialog. Left it untouched.');
-      };
+      // The navigation agent decides whether a visible dialog is useful or
+      // should be closed. The reader only keeps its task lease alive.
+      const guard=()=>ensure();
       guard();
       return CircleFeed.read(cmd,{site:'x',root:primary,guard,visible,expires:job.expires,log:job.log,
         collect:feedPosts,valid:()=>true});

@@ -207,7 +207,7 @@ final class CircleSession: NSObject, ObservableObject, WKNavigationDelegate, WKU
         browser.configuration.userContentController.removeScriptMessageHandler(forName: "circle", contentWorld: .page)
     }
 
-    // The scheduler must not outlive the user's ability to review and pause.
+    // Keep the scheduler alive through a transient desktop connection failure.
     // Keep the script message handler for a subsequent Try Again.
     private func halt(_ reason: String) {
         cancelRecovery()

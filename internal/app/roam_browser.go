@@ -57,7 +57,7 @@ func (c roamBrowser) request(ctx context.Context, query, url string, now time.Ti
 	cmd["deadline"] = end.UnixMilli()
 	a := c.a
 	ready := func() bool {
-		return ctx.Err() == nil && a.st.Live && !a.st.Paused && a.roamChrome() && a.bridgeSession == c.session && a.Hello.Installation == c.installation
+		return ctx.Err() == nil && a.st.Live && a.roamChrome() && a.bridgeSession == c.session && a.Hello.Installation == c.installation
 	}
 	a.mu.Lock()
 	if !ready() || a.active != "" || a.busy["send"] || a.deliveryNearLocked(a.now()) {

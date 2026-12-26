@@ -169,7 +169,7 @@ func (a *Engine) runProfile(ctx context.Context, net string, scan, force bool) e
 	if pair.installation == "" {
 		pair.installation = a.Hello.Installation
 	}
-	if !a.st.Live || a.st.Paused {
+	if !a.st.Live {
 		a.mu.Unlock()
 		return ErrStale
 	}
@@ -226,7 +226,7 @@ func (a *Engine) runProfile(ctx context.Context, net string, scan, force bool) e
 	}
 	b, cfg := &a.st.Real, a.st.Settings
 	run := b.profileRun(net)
-	if scan && (a.st.Paused || ctx.Err() != nil) {
+	if scan && (ctx.Err() != nil) {
 		_ = a.mutate(func(s *State, b *Board) error {
 			r := b.profileRun(net)
 			r.ScanIssue = "The browser session changed during the scan. Circle will retry when your profile is available."
@@ -235,7 +235,7 @@ func (a *Engine) runProfile(ctx context.Context, net string, scan, force bool) e
 		})
 		return ErrStale
 	}
-	if a.st.Paused || ctx.Err() != nil {
+	if ctx.Err() != nil {
 		return ErrStale
 	}
 	brief, fp := b.profileBrief(net, pair.profile)
@@ -302,7 +302,7 @@ func (a *Engine) runProfile(ctx context.Context, net string, scan, force bool) e
 	// Stop even between model batches when the account or writer changes.
 	valid := func() bool {
 		cur := a.st.Settings
-		if !a.st.Live || a.st.Paused || cur.AIKey != cfg.AIKey || cur.OpenAI.Active != cfg.OpenAI.Active || cur.OpenAI.Mode != cfg.OpenAI.Mode ||
+		if !a.st.Live || cur.AIKey != cfg.AIKey || cur.OpenAI.Active != cfg.OpenAI.Active || cur.OpenAI.Mode != cfg.OpenAI.Mode ||
 			net == "linkedin" && a.st.Real.Interview.Rev != rev {
 			return false
 		}
@@ -452,8 +452,6 @@ func (a *Engine) profileView(out *interviewState) {
 	} else if out.Stage == "waiting" {
 		if a.Hello.Version != "" && a.Hello.Version != bridge.TabVersion {
 			out.Detail = "Update Circle Bridge to " + bridge.TabVersion + " to start the automatic profile scan."
-		} else if a.st.Paused {
-			out.Detail = "Your pairing is saved. Resume the agent to start the automatic profile scan."
 		} else {
 			out.Detail = "Circle will start your profile automatically when the current task finishes."
 		}

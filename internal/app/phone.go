@@ -50,8 +50,8 @@ func (a *Engine) phoneCommand(method string, p Params) (any, error) {
 		a.changed()
 		return true, nil
 	case "phoneStart":
-		if !a.st.Live || a.st.Paused {
-			return nil, errors.New("Open the personal workspace and resume the agent to connect an iPhone.")
+		if !a.st.Live {
+			return nil, errors.New("Open the personal workspace to connect an iPhone.")
 		}
 		if a.Phone != nil && a.Phone.server.State().Active {
 			return nil, errors.New("Stop the current phone session before starting another.")
@@ -67,7 +67,7 @@ func (a *Engine) phoneCommand(method string, p Params) (any, error) {
 		a.changed()
 		return Object{"Code": pin, "URL": srv.State().URL}, nil
 	case "phoneConfirm":
-		if !a.st.Live || a.st.Paused || a.Phone == nil {
+		if !a.st.Live || a.Phone == nil {
 			return nil, ErrStale
 		}
 		if err := a.Phone.server.Confirm(p.Text); err != nil {
@@ -116,7 +116,7 @@ func phoneKind(c Card) bool {
 
 func (a *Engine) onPhone(session *phoneSession, req companion.Request) (any, error) {
 	a.mu.Lock()
-	if a.Phone != session || !session.valid() || a.st.Paused || !a.st.Live {
+	if a.Phone != session || !session.valid() || !a.st.Live {
 		a.mu.Unlock()
 		return nil, ErrStale
 	}
@@ -182,7 +182,7 @@ func (a *Engine) PairDesktopReview(until time.Time) (*DesktopReview, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	now := time.Now()
-	if !a.st.Live || a.st.Paused || !until.After(now) || until.After(now.Add(31*time.Minute)) {
+	if !a.st.Live || !until.After(now) || until.After(now.Add(31*time.Minute)) {
 		return nil, ErrStale
 	}
 	a.stopPhone()

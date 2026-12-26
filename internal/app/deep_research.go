@@ -124,7 +124,7 @@ func (it *researchItem) applyReport(r webReport, paid bool) error {
 func (a *Engine) researchCurrent(cfg Config, paid, automatic bool) bool {
 	c := a.st.Settings
 	h := a.st.Real.Research
-	return a.st.Live && !a.st.Paused && (!automatic || !h.Off) && h.Paid == paid &&
+	return a.st.Live && (!automatic || !h.Off) && h.Paid == paid &&
 		writerIdentity(c) == writerIdentity(cfg) && c.ownerID("") == cfg.ownerID("") &&
 		c.ownerID("x") == cfg.ownerID("x") && c.Threads == cfg.Threads
 }

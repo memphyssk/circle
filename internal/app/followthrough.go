@@ -64,7 +64,7 @@ func (a *Engine) promoteCampaign(ctx context.Context, start time.Time) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	b, cfg, now := &a.st.Real, a.st.Settings, a.now()
-	if ctx.Err() != nil || !a.st.Live || a.st.Paused || a.backup.restoring || day(start) != day(now) || a.deliveryNearLocked(now) || len(b.Hub.Campaigns) == 0 || !b.hasFollowThroughRoom(now) {
+	if ctx.Err() != nil || !a.st.Live || a.backup.restoring || day(start) != day(now) || a.deliveryNearLocked(now) || len(b.Hub.Campaigns) == 0 || !b.hasFollowThroughRoom(now) {
 		return nil
 	}
 	used := map[string]int{}
@@ -292,7 +292,7 @@ func (a *Engine) continueConversation(ctx context.Context, start time.Time, writ
 	b, cfg, now := &a.st.Real, a.st.Settings, a.now()
 	const key = "followThrough.attempt"
 	ready := func(t time.Time) bool {
-		return ctx.Err() == nil && a.st.Live && !a.st.Paused && !a.backup.restoring && day(start) == day(t) && !a.deliveryNearLocked(t) && b.hasFollowThroughRoom(t) && b.canPlanForOwner() && b.Mission.active("relationships")
+		return ctx.Err() == nil && a.st.Live && !a.backup.restoring && day(start) == day(t) && !a.deliveryNearLocked(t) && b.hasFollowThroughRoom(t) && b.canPlanForOwner() && b.Mission.active("relationships")
 	}
 	if !ready(now) || day(time.UnixMilli(b.Last[key]).In(now.Location())) == day(now) || writer == nil && !cfg.hasWriter() {
 		a.mu.Unlock()

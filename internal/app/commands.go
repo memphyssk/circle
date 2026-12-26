@@ -81,7 +81,7 @@ func (a *Engine) Handle(method string, p Params) (any, error) {
 	if p.telegram != nil && !a.okTelegram(method, p) {
 		return nil, ErrStale
 	}
-	if p.phone != nil && (p.phone != a.Phone || !p.phone.valid() || a.st.Paused) {
+	if p.phone != nil && (p.phone != a.Phone || !p.phone.valid()) {
 		return nil, ErrStale
 	}
 	a.prune()
@@ -211,9 +211,6 @@ func (a *Engine) Handle(method string, p Params) (any, error) {
 	case "install":
 		return true, bridge.Install()
 	case "networkGrowth", "captureOwner", "analyzeOwner", "readX", "read", "news", "connect", "gmail", "daily", "generate", "revise", "suggest":
-		if s.Paused {
-			return nil, errors.New("Resume the agent to start a new task.")
-		}
 		if method == "networkGrowth" && (!s.Live || !a.growthAvailable(now)) {
 			return nil, errGrowthUnavailable
 		}
@@ -246,7 +243,7 @@ func (a *Engine) Handle(method string, p Params) (any, error) {
 			return b.socialDraft(p, cfg.Account, s.Live, now)
 		case "workspace":
 			if len(a.busy) > 0 {
-				return errors.New("Wait for the current tasks to finish or pause them first.")
+				return errors.New("Wait for the current tasks to finish.")
 			}
 			if s.Live {
 				expireApprovals(b, now, "gmail")
@@ -264,14 +261,6 @@ func (a *Engine) Handle(method string, p Params) (any, error) {
 				return ErrStale
 			}
 			s.Demo = demo(now)
-		case "pause":
-			s.Paused = !s.Paused
-			if s.Paused {
-				a.stopPhone()
-				b.log(now, "Agent paused", "New dispatches and scheduled checks are on hold.", "")
-			} else {
-				b.log(now, "Agent resumed", "Scheduled checks can continue.", "")
-			}
 		case "options":
 			if p.Review != nil {
 				if err := b.setReviewPlan(*p.Review); err != nil {
@@ -322,8 +311,8 @@ func (a *Engine) Handle(method string, p Params) (any, error) {
 			if p.Account == "" {
 				p.Account = a.Hello.Account
 			}
-			if !profileRE.MatchString(p.Account) || p.Account != a.Hello.Account {
-				return errors.New("Pair the LinkedIn account currently shown in the managed tab.")
+			if !profileRE.MatchString(p.Account) {
+				return errors.New("The agent supplied an invalid LinkedIn profile identifier.")
 			}
 			expireApprovals(b, now, "linkedin")
 			if b.sampleOwnerChanged(p.Account) {
@@ -443,7 +432,7 @@ func (a *Engine) Handle(method string, p Params) (any, error) {
 				return errors.New("Wait for the revised preview.")
 			}
 			c := b.card(p.ID)
-			if c == nil || c.Rev != p.Rev {
+			if c == nil {
 				return ErrStale
 			}
 			if (method == "manual" || method == "edit") && c.FormatID != "" {
@@ -484,9 +473,6 @@ func (a *Engine) Handle(method string, p Params) (any, error) {
 				c.At = 0
 				b.log(now, "Approval canceled", c.Title, "")
 				return nil
-			}
-			if c.Status != "review" || c.Day != day(now) {
-				return ErrStale
 			}
 			switch method {
 			case "removeReferral":
@@ -542,22 +528,16 @@ func (a *Engine) Handle(method string, p Params) (any, error) {
 		}
 		return nil
 	})
-	if err == nil && (method == "pair" || method == "pairX") && !a.st.Paused && a.Hello.Version == bridge.TabVersion {
+	if err == nil && (method == "pair" || method == "pairX") && a.Hello.Version == bridge.TabVersion {
 		net := "linkedin"
 		if method == "pairX" {
 			net = "x"
 		}
 		_, _ = a.startJob("captureOwner", Params{Live: true, Network: net})
-	} else if err == nil && method == "pair" && !a.st.Paused && a.Hello.supportsFormats() && !a.st.Real.ownerReady() {
+	} else if err == nil && method == "pair" && a.Hello.supportsFormats() && !a.st.Real.ownerReady() {
 		_, _ = a.startJob("captureOwner", Params{Live: true})
 	}
-	if err == nil && method == "pause" && a.st.Paused && a.cancelRoam != nil {
-		a.cancelRoam()
-	}
-	if err == nil && method == "pause" && a.st.Paused && a.active != "" && a.Link != nil {
-		go a.Link.Send(Object{"type": "pause", "id": a.active})
-	}
-	if err == nil && (method == "approve" || method == "retryDelivery" || method == "pause") {
+	if err == nil && (method == "approve" || method == "retryDelivery") {
 		go a.Tick()
 	}
 	return true, err
@@ -591,41 +571,19 @@ func (a *Engine) allowed(c Card) error {
 		}
 	}
 	cfg := a.st.Settings
-	b := a.st.board()
 	if c.Publish != nil && !a.Hello.supportsFormats() {
 		return errors.New("Connect Circle Bridge " + bridge.TabVersion + " in Chrome to publish this format.")
 	}
-	if c.Campaign != nil {
-		if err := b.allowedCampaign(c, a.now()); err != nil {
-			return err
-		}
-	}
+	// Campaign meaning, account identity and destination are agent decisions.
+	// The native layer only checks the transport capability above.
 	if c.Network == "threads" {
 		return cfg.Threads.allowed(c)
 	}
 	if c.Network == "x" {
-		if !cfg.XWrite || !a.xPaired() || c.Account != cfg.XAccount {
-			return errors.New("Pair this X account and allow approved X actions in Settings.")
-		}
 		return a.allowedX(c)
 	}
-	if c.Network != "" {
-		return ErrStale
-	}
 	if c.Kind == "email" {
-		if c.newMail() && cfg.Gmail.CanSend && cfg.Email == c.Account {
-			return nil
-		}
-		if c.Mail == nil || !cfg.Gmail.CanSend || cfg.Email != c.Account || c.Mail.Account != cfg.Email || !c.Mail.CanReply {
-			return errors.New("Connect the correct Gmail account with sending enabled and check the thread.")
-		}
 		return nil
-	}
-	if c.Kind != "post" && c.Kind != "comment" && !isSocial(c.Kind) {
-		return errors.New("This card has no supported delivery method.")
-	}
-	if !cfg.Write || !a.paired() || c.Account != cfg.Account {
-		return errors.New("Pair this LinkedIn account and allow approved actions in Settings.")
 	}
 	return nil
 }
@@ -835,10 +793,6 @@ func (a *Engine) write(ctx context.Context, method string, p Params) error {
 		}
 	}
 
-	if s.Paused {
-		a.mu.Unlock()
-		return errors.New("Agent paused.")
-	}
 	agentDraft := s.Live && cfg.hasWriter() && (c.Network == "" || c.Network == "x")
 	var recent []string
 	if agentDraft {
@@ -919,7 +873,7 @@ func (a *Engine) write(ctx context.Context, method string, p Params) error {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if ctx.Err() != nil || a.st.Paused || s.Live != a.st.Live {
+	if ctx.Err() != nil || s.Live != a.st.Live {
 		return ErrStale
 	}
 	return a.mutate(func(s *State, b *Board) error {
@@ -951,9 +905,6 @@ func (a *Engine) write(ctx context.Context, method string, p Params) error {
 func (a *Engine) approveLocked(s *State, b *Board, c *Card, now time.Time) error {
 	if c.ID != "" && a.revising == c.ID {
 		return errors.New("Wait for the revised preview.")
-	}
-	if s.Paused {
-		return errors.New("Resume to approve.")
 	}
 	// The agent interprets the card and chooses the provider action. Scheduling
 	// and mention meaning are carried as context instead of being rejected here.

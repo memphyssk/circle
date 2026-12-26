@@ -67,11 +67,11 @@
    add(body,"h2","",next.title);
    text(body,next.text);
    const row=div(body,"planner-line");
-   button(row,next.label,()=>next.action==="accounts"?window.openAccounts(next.target):next.action==="pause"?act("pause"):go(next.target),"btn primary",next.icon);
+   button(row,next.label,()=>next.action==="accounts"?window.openAccounts(next.target):go(next.target),"btn primary",next.icon);
    if(next.target!=="interview")jump(row,"interview","View profile progress");
    return
   }
-  button(controls,busy?"Planning…":"Plan now",()=>act("agentPlan"),"btn primary","spark").disabled=busy||state.Paused;
+  button(controls,busy?"Planning…":"Plan now",()=>act("agentPlan"),"btn primary","spark").disabled=busy;
   const banner=div(page,"planner-banner");
   const left=div(banner,"planner-main");
   if(state.Live){

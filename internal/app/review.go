@@ -60,7 +60,7 @@ func (a *Engine) studioCommand(method string, p Params) (any, error) {
 	s := &a.st
 	b := s.board()
 	cur := b.card(p.ID)
-	if cur == nil || s.Paused {
+	if cur == nil {
 		return nil, ErrStale
 	}
 	if a.busy["studio"] || a.busy["daily"] || a.busy["astra"] || a.busy["monitor"] {
@@ -142,7 +142,7 @@ func (a *Engine) studioCommand(method string, p Params) (any, error) {
 		return nil, err
 	}
 	cur = a.st.board().card(p.ID)
-	if cur == nil || a.st.Live != live || a.st.Paused {
+	if cur == nil || a.st.Live != live {
 		return nil, ErrStale
 	}
 	if method != "newArt" {
@@ -176,7 +176,7 @@ func (a *Engine) sendThread(ctx context.Context, c Card) (string, string) {
 			break
 		}
 		now := a.now()
-		if !a.st.Live || a.st.Paused || ctx.Err() != nil {
+		if !a.st.Live || ctx.Err() != nil {
 			return "partial", "X thread stopped. Check the published entries before continuing."
 		}
 		body := c.Comment
@@ -217,9 +217,9 @@ func (a *Engine) sendThread(ctx context.Context, c Card) (string, string) {
 func (a *Engine) monitor(ctx context.Context) error {
 	a.mu.Lock()
 	now, cfg := a.now(), a.st.Settings
-	li, x := a.st.Live && !a.st.Paused, a.st.Live && !a.st.Paused
+	li, x := a.st.Live, a.st.Live
 	err := a.mutate(func(s *State, b *Board) error {
-		if !s.Live || s.Paused || !s.Settings.Auto {
+		if !s.Live || !s.Settings.Auto {
 			return ErrStale
 		}
 		b.Last["monitor"] = now.UnixMilli()
@@ -259,10 +259,10 @@ func (a *Engine) monitor(ctx context.Context) error {
 	}
 	a.mu.Lock()
 	err = a.mutate(func(s *State, b *Board) error {
-		if !s.Live || s.Paused {
+		if !s.Live {
 			return ErrStale
 		}
-		if x && s.Live && !s.Paused {
+		if x && s.Live {
 			if !cfg.hasWriter() {
 				b.xSuggestions(cfg.XAccount, a.now(), true)
 			}
@@ -270,7 +270,7 @@ func (a *Engine) monitor(ctx context.Context) error {
 				b.scoutDaily(cfg, a.now())
 			}
 		}
-		if li && s.Live && !s.Paused {
+		if li && s.Live {
 			b.scoutDaily(cfg, a.now())
 		}
 		return nil

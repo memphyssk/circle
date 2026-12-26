@@ -253,7 +253,7 @@ func (h *hubLog) addGap(g hubGap) error {
 func (a *Engine) hubCommand(method string, p Params) (any, error) {
 	now := a.now()
 	if method == "hubRun" {
-		if !a.st.Live || a.st.Paused || !a.st.Settings.hasWriter() {
+		if !a.st.Live || !a.st.Settings.hasWriter() {
 			return nil, errors.New("Connect a writer in your personal workspace and resume Circle.")
 		}
 		return a.startJob(method, p)
@@ -341,7 +341,7 @@ func (a *Engine) hubCommand(method string, p Params) (any, error) {
 func (a *Engine) discover(ctx context.Context, p Params) error {
 	a.mu.Lock()
 	cfg := a.st.Settings
-	if !a.st.Live || !p.Live || a.st.Paused || !cfg.hasWriter() || p.Allow && !a.st.Real.Hub.Daily {
+	if !a.st.Live || !p.Live || !cfg.hasWriter() || p.Allow && !a.st.Real.Hub.Daily {
 		a.mu.Unlock()
 		return ErrStale
 	}
@@ -372,7 +372,7 @@ func (a *Engine) discover(ctx context.Context, p Params) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	current := a.st.Settings
-	if ctx.Err() != nil || !a.st.Live || a.st.Paused || current.AIKey != cfg.AIKey || current.OpenAI.Mode != cfg.OpenAI.Mode || current.OpenAI.Active != cfg.OpenAI.Active || p.Allow && !a.st.Real.Hub.Daily {
+	if ctx.Err() != nil || !a.st.Live || current.AIKey != cfg.AIKey || current.OpenAI.Mode != cfg.OpenAI.Mode || current.OpenAI.Active != cfg.OpenAI.Active || p.Allow && !a.st.Real.Hub.Daily {
 		return ErrStale
 	}
 	fresh := a.view()["Hub"].(hubState)

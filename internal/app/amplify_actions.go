@@ -133,9 +133,6 @@ func (a *Engine) amplifyCommand(method string, p Params) (any, error) {
 			b.log(now, "Permission "+p.Kind, amplifyModes[input.Mode]+" · "+src.Name, src.URL)
 			return nil
 		}
-		if s.Paused {
-			return errors.New("Resume the agent first.")
-		}
 		var card Card
 		switch method {
 		case "amplifyAsk":

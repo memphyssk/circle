@@ -65,7 +65,7 @@ func (a *Engine) invite(ctx context.Context, c Card, brief editor.Brief, cfg Con
 		return invitationDraft{}, nil
 	}
 	a.mu.Lock()
-	if !a.st.Live || a.st.Paused || writerIdentity(cfg) != writerIdentity(a.st.Settings) || c.Account != a.st.Settings.Account {
+	if !a.st.Live || writerIdentity(cfg) != writerIdentity(a.st.Settings) || c.Account != a.st.Settings.Account {
 		a.mu.Unlock()
 		return invitationDraft{}, ErrStale
 	}
@@ -162,7 +162,7 @@ func (a *Engine) tailorInvitation(ctx context.Context, c Card, brief editor.Brie
 		return initial, nil, nil
 	}
 	a.mu.Lock()
-	ok := a.st.Live && !a.st.Paused && !a.st.Real.Research.Off && slices.Contains(a.st.Real.adaptiveMentions(c, a.now()), p)
+	ok := a.st.Live && !a.st.Real.Research.Off && slices.Contains(a.st.Real.adaptiveMentions(c, a.now()), p)
 	a.mu.Unlock()
 	if !ok {
 		return invitationDraft{}, nil, ErrStale

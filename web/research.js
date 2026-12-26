@@ -160,7 +160,6 @@
  }
  function blocked(state){
   if(!state.Live)return "Public requests are disabled in demo.";
-  if(state.Paused)return "Resume the agent to run a search.";
   if(state.Research.Paid&&!state.Research.Available)return "Select an API project in Settings or return to public indexes.";
   if(submitting||state.Research.Busy||state.Jobs.some(x=>x==="daily"||x==="agentPlan"))return "A check is in progress. Try again when it finishes.";
   return "";

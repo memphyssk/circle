@@ -240,8 +240,7 @@
       reset.hidden = !(ui.source || ui.person || ui.route || ui.open);
       counter.textContent = writer ? ui.goal.length + " / 600" : "";
       let why = "";
-      if (s.Paused) why = "Resume the agent to look for opportunities.";
-      else if (ui.source && !item) why = "The selected source is no longer available. Choose another or clear filters.";
+      if (ui.source && !item) why = "The selected source is no longer available. Choose another or clear filters.";
       else if (ui.person && !recipient) why = "This contact is no longer available. Choose another or clear filters.";
       else if (!sources.length) why = "Refresh your public feeds to find sources for a match.";
       else if (!people.length) why = "Add contacts with interests and an email or LinkedIn profile in People.";

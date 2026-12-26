@@ -435,9 +435,6 @@ func (a *Engine) formatCommand(method string, p Params) (any, error) {
 		return "data:image/png;base64," + base64.StdEncoding.EncodeToString(raw), nil
 	}
 	now := a.now()
-	if a.st.Paused {
-		return nil, errors.New("resume the agent to work on formats")
-	}
 	if method == "formatConcepts" || method == "formatTaste" {
 		return a.creativeCommand(method, p, now)
 	}
@@ -634,7 +631,7 @@ func (a *Engine) makeFormat(ctx context.Context, now time.Time, p Params, daily 
 	} else {
 		return nil, errors.New("Connect the writing agent before generating a format.")
 	}
-	if ctx.Err() != nil || a.st.Live != live || a.st.Paused || day(now) != day(a.now()) || live && (a.st.Settings.Account != cfg.Account || a.st.Settings.XAccount != cfg.XAccount || writerIdentity(a.st.Settings) != writerIdentity(cfg)) {
+	if ctx.Err() != nil || a.st.Live != live || day(now) != day(a.now()) || live && (a.st.Settings.Account != cfg.Account || a.st.Settings.XAccount != cfg.XAccount || writerIdentity(a.st.Settings) != writerIdentity(cfg)) {
 		return nil, ErrStale
 	}
 	if !daily && p.Format.Pitch != nil && (it.Format == "meme" || it.Format == "video") {
@@ -707,7 +704,7 @@ func (b *Board) formatSubject(now time.Time, sources []ideaSource, network strin
 func (a *Engine) dailyFormat(ctx context.Context, now time.Time) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if !a.st.Live || !a.st.Real.Formats.Daily || a.st.Paused || a.busy["formats"] || day(now) != day(a.now()) {
+	if !a.st.Live || !a.st.Real.Formats.Daily || a.busy["formats"] || day(now) != day(a.now()) {
 		return nil
 	}
 	b, cfg := &a.st.Real, a.st.Settings
@@ -792,7 +789,7 @@ func (a *Engine) rewriteFormat(p Params, now time.Time, w formatWriter) (any, er
 	b := a.st.board()
 	it := b.formatItem(p.ID)
 	feedback := strings.TrimSpace(p.Feedback)
-	if !a.st.Live || !p.Live || !cfg.hasWriter() || a.st.Paused || it == nil || it.Rev != p.Rev || feedback == "" || len([]rune(feedback)) > 1500 {
+	if !a.st.Live || !p.Live || !cfg.hasWriter() || it == nil || it.Rev != p.Rev || feedback == "" || len([]rune(feedback)) > 1500 {
 		return nil, ErrStale
 	}
 	cardID := it.CardID
@@ -844,7 +841,7 @@ func (a *Engine) rewriteFormat(p Params, now time.Time, w formatWriter) (any, er
 		return nil, err
 	}
 	cur := a.st.Settings
-	if ctx.Err() != nil || !a.st.Live || a.st.Paused || day(now) != day(a.now()) || cur.Account != cfg.Account || cur.XAccount != cfg.XAccount || cur.OpenAI.Active != cfg.OpenAI.Active || cur.OpenAI.Mode != cfg.OpenAI.Mode || cur.AIKey != cfg.AIKey {
+	if ctx.Err() != nil || !a.st.Live || day(now) != day(a.now()) || cur.Account != cfg.Account || cur.XAccount != cfg.XAccount || cur.OpenAI.Active != cfg.OpenAI.Active || cur.OpenAI.Mode != cfg.OpenAI.Mode || cur.AIKey != cfg.AIKey {
 		return nil, ErrStale
 	}
 	return true, a.mutate(func(s *State, b *Board) error {

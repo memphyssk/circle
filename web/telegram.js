@@ -13,7 +13,7 @@
   window.renderTelegram=(root,s)=>{
     const tg=s.Telegram;
     if(!s.Live || !tg) return;
-    const paused=s.Paused || tg.Paused;
+    const paused=tg.Paused;
     const panel=add(root,"section","cs-panel");
     panel.id="telegram-review";
     const header=add(panel,"div","cs-heading");
@@ -53,7 +53,7 @@
       note(tg.Voice?"Adjust takes text or a voice note up to 90 seconds. OpenAI transcribes audio through your API project.":"Adjust takes text or keyboard dictation. Telegram voice notes require an OpenAI API project selected for writing.");
       note("Approve can send immediately. Pausing Telegram leaves earlier approvals in place.");
       const row=actions();
-      if(!s.Paused) button(row,tg.Paused?"Resume Telegram":"Pause Telegram",()=>window.act("telegramPause",{Enabled:!tg.Paused}));
+      button(row,tg.Paused?"Resume Telegram":"Pause Telegram",()=>window.act("telegramPause",{Enabled:!tg.Paused}));
       button(row,tg.Quiet?"Notify on new cards":"Mute new card alerts",()=>window.act("telegramQuiet",{Enabled:!tg.Quiet}));
       disconnect(row);
       return;
@@ -94,7 +94,6 @@
     link=null;
     note("Review, adjust and approve cards in one private bot chat while your Circle workspace is running.");
     if(s.Config?.WorkspaceURL)note("Your online workspace stores the bot token encrypted and sends selected drafts and images to Telegram.");
-    if(s.Paused){note("Resume the agent to pair Telegram.");return}
     if(!setup){button(actions(),"Set up Telegram",()=>{setup=true;return window.refresh(true)});return}
     note("Send /newbot to @BotFather. Create a dedicated bot and paste its token here. Circle stores the token in your encrypted workspace.");
     note("Your daily briefing automatically sends the first draft, recipient and any image to this private chat. Approve can send immediately.");

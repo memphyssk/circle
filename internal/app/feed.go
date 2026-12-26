@@ -406,7 +406,7 @@ func (a *Engine) recordTimedFeed(site string, req feedRequest, r Reply, now time
 			owner = r.XAccount
 		}
 	}
-	if owner == "" || r.Status != "ok" || !a.st.Live || a.st.Paused {
+	if owner == "" || r.Status != "ok" || !a.st.Live {
 		return nil
 	}
 	when := now.UnixMilli()
@@ -700,9 +700,6 @@ func (a *Engine) feedCommands(method string, p Params) (any, error) {
 		}
 		return err == nil, err
 	}
-	if a.st.Paused {
-		return nil, errors.New("Resume Circle before scanning.")
-	}
 	if p.Site != "" && p.Site != "linkedin" && p.Site != "x" {
 		return nil, errors.New("Choose LinkedIn or X.")
 	}
@@ -727,7 +724,7 @@ func (a *Engine) feedCommands(method string, p Params) (any, error) {
 
 func (a *Engine) canAnalyzeFeed() bool {
 	cfg := a.st.Settings
-	return a.st.Live && !a.st.Paused && !cfg.FeedDisabled && !a.feed.blocked && !a.busy["astra"] && cfg.hasWriter() && (cfg.OpenAI.Mode != "plan" || cfg.OpenAI.Active != "" && cfg.OpenAI.Blocked == "")
+	return a.st.Live && !cfg.FeedDisabled && !a.feed.blocked && !a.busy["astra"] && cfg.hasWriter() && (cfg.OpenAI.Mode != "plan" || cfg.OpenAI.Active != "" && cfg.OpenAI.Blocked == "")
 }
 func (a *Engine) feedSignature(p *feedPost) string {
 	if p == nil {

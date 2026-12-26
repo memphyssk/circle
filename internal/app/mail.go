@@ -52,7 +52,7 @@ func (a *Engine) mailContext(ctx context.Context, email string) context.Context 
 	})
 	return gmail.WithConfirm(ctx, func(message string) bool {
 		a.mu.Lock()
-		if a.st.Paused || !a.st.Live || a.st.Settings.Email != email {
+		if !a.st.Live || a.st.Settings.Email != email {
 			a.mu.Unlock()
 			return false
 		}
@@ -74,11 +74,7 @@ func (a *Engine) mailContext(ctx context.Context, email string) context.Context 
 func (a *Engine) mail(ctx context.Context, p Params, connect bool) error {
 	a.mu.Lock()
 	cfg := a.st.Settings
-	paused := a.st.Paused
 	a.mu.Unlock()
-	if paused {
-		return errors.New("Paused.")
-	}
 	if connect {
 		gc := cfg.Gmail
 		if p.ClientID != "" {
@@ -104,7 +100,7 @@ func (a *Engine) mail(ctx context.Context, p Params, connect bool) error {
 		a.mu.Lock()
 		defer a.mu.Unlock()
 		return a.mutate(func(s *State, b *Board) error {
-			if !s.Live || s.Paused || s.Settings.Email != cfg.Email {
+			if !s.Live || s.Settings.Email != cfg.Email {
 				return ErrStale
 			}
 			if cfg.Email != "" && cfg.Email != email {
@@ -192,7 +188,7 @@ func (a *Engine) sendEmail(ctx context.Context, c Card) (string, string, string)
 		a.mu.Lock()
 		defer a.mu.Unlock()
 		v := a.st.Real.card(c.ID)
-		return a.st.Live && !a.st.Paused && v != nil && v.Status == "sending" && v.Expires > a.now().UnixMilli() && a.st.Settings.Gmail.Subject == cfg.Gmail.Subject && a.st.Settings.Gmail.CanSend
+		return a.st.Live && v != nil && v.Status == "sending" && v.Expires > a.now().UnixMilli() && a.st.Settings.Gmail.Subject == cfg.Gmail.Subject && a.st.Settings.Gmail.CanSend
 	})
 	var reference string
 	var err error

@@ -169,55 +169,6 @@
     }
     return document.scrollingElement;
   }
-  async function reset(adapter) {
-    adapter.guard();
-    const host=scroller(adapter.root());
-    const moved=host.scrollTop>0 || window.scrollY>0;
-    if (window.scrollY>0) {
-      const before=window.scrollY;
-      window.scrollTo({top:0,behavior:'instant'});
-      adapter.log?.scroll('scrollUp',window.scrollY-before);
-    }
-    if (host.scrollTop>0) {
-      const before=host.scrollTop;
-      host.scrollTo({top:0,behavior:'instant'});
-      adapter.log?.scroll('scrollUp',host.scrollTop-before);
-    }
-    if (moved) await wait(450);
-  }
-  const enabled = (el,adapter) => el && adapter.visible(el) && !el.disabled &&
-    !el.closest(ignore+',[aria-disabled="true"],[aria-hidden="true"],[disabled],[inert],[hidden]') && !el.hasAttribute('form');
-  function choose(adapter,sel,match,root=adapter.root()) {
-    return one(all(root,sel).filter(el=> enabled(el,adapter) && !el.closest(card+',a[href],'+comment) &&
-      !el.querySelector('a[href],input,textarea') && match.test(label(el))));
-  }
-  function xTab(adapter,key) {
-    const name=key==='following'?/^following$/i:/^for you$/i;
-    return one(all(adapter.root(),'[role="tab"]').filter(el=>{
-      const a=el.closest('a[href]');
-      return enabled(el,adapter) && !el.closest(card) && (!a || a.href===location.href) &&
-        !el.querySelector('a[href],input,textarea') && !el.hasAttribute('target') && name.test(label(el));
-    }));
-  }
-  const sortButton=adapter=>choose(adapter,'button,[role="button"]',/^(?:sort by\s*:?\s*(?:top|most relevant|relevant|most recent|recent)|select feed view:\s*most (?:relevant|recent) first)$/i);
-  function laneLabel(value) {
-    let s=String(value||'').toLowerCase().trim();
-    if (!s) return '';
-    if (s.includes('(')) s=s.slice(0,s.indexOf('(')).trim();
-    s=s.replace(/^sort by\s*:?\s*/,'').replace(/^select feed view:\s*/,'').trim();
-    s=s.replace(/\s+first$/,'').trim();
-    if (s.includes('relevant') || s==='top') return 'relevant';
-    if (s.includes('recent') || s.includes('latest') || s==='newest') return 'recent';
-    return '';
-  }
-  function currentLane(adapter) {
-    if (adapter.site==='x') {
-      return one(['following','forYou'].filter(key=>xTab(adapter,key)?.getAttribute('aria-selected')==='true')) || 'home';
-    }
-    const sort=sortButton(adapter);
-    const lane=sort && laneLabel(label(sort));
-    return lane || laneLabel(globalThis.CircleTimeline?.selected?.()) || 'home';
-  }
   // Keep the sequence for a command so each continuation decision refers to
   // one fresh observation. The agent, rather than a local step budget, owns
   // when the read is complete.
@@ -242,21 +193,6 @@
     finally { clearTimeout(timer); }
     return '';
   }
-  async function expand(adapter,expanded) {
-    const selector=adapter.site==='x' ? '[data-testid="tweet-text-show-more-link"]' :
-      '.feed-shared-inline-show-more-text__see-more-less-toggle,[data-view-name="feed-commentary"] button,[data-view-name="feed-post-commentary"] button';
-    let count=0;
-    for (const el of all(adapter.root(),selector)) {
-      if (expanded.has(el) || !enabled(el,adapter) || !el.matches('button,[role="button"]') ||
-          !el.closest(card) || el.closest('a[href],'+comment+','+quote) || el.querySelector('a[href]') ||
-          !/^(?:…|\.{3})?\s*(?:(?:show|see) )?more(?: of (?:this )?post)?$/i.test(label(el))) continue;
-      adapter.guard();
-      expanded.add(el);
-      el.click();
-      if (++count>=6) break;
-    }
-    if (count) { adapter.log?.tool('open'); await wait(240); adapter.guard(); }
-  }
   function merge(old,extra) {
     const out={...old,...extra};
     for (const [k,limit] of [['images',6],['links',5],['frames',2]]) {
@@ -279,11 +215,14 @@
     // coverage remain agent decisions.
     const started=Date.now();
     const {deep,known,lane:requested='home'}=cmd.feed;
-    const cache=new Set(known), posts=new Set(), items=new Map(), sizes=new Map(), expanded=new WeakSet();
+    const cache=new Set(known), posts=new Set(), items=new Map(), sizes=new Map();
     const revisits=new Map();
     const frames=new Map(), encoder=new TextEncoder(), size=item=>encoder.encode(JSON.stringify(item)).length+1;
     const cap=Math.min(500,cmd.limit), maxBytes=6500000;
     let bytes=0, frameBytes=0, frameLimit=false, batches=0, matches=0, idle=0, stalled=0;
+    // The agent chooses completion. This is only a resource ceiling for an
+    // unattended browser pass, with the requested adaptive X depth.
+    const maxBatches=adapter.site==='x'?120:80;
     let logged=0;
     const reportBatch=()=>{
       if (logged<batches) adapter.log?.batch(posts.size);
@@ -293,18 +232,9 @@
     const expires=Math.min(adapter.expires-3500,started+budget(deep));
     const timeLeft=()=>expires-Date.now();
     adapter.guard();
-    await reset(adapter);
-    // Navigation has already selected the view. Reading must never click
-    // a different sort, timeline tab or refresh banner behind the agent.
-    // When the site uses unfamiliar labels the navigator can identify
-    // the selected tab or sort choice by its meaning. Bind that decision
-    // to the same live control before using its lane for history or dates.
-    const observed=currentLane(adapter);
-    // Lane meaning and whether the current view satisfies the request belong
-    // to the reader agent. The bridge reports the observed label as evidence
-    // and never converts a mismatch into a fallback or partial verdict.
-    const actual=observed || requested;
-    const laneChanged=()=>false;
+    // The agent chooses the starting surface and lane. The reader never
+    // resets scroll, clicks a sort control or silently changes the view.
+    const actual=requested || 'agent';
     // Timelines reorder and virtualize cards. Restart at the top and compare
     // permalinks on every screen. A partial pass's per-view count is only a
     // hint for how long to tolerate overlap, never a scroll offset or cursor.
@@ -340,14 +270,10 @@
     }
     while (timeLeft()>0) {
       adapter.guard();
+      if (batches>=maxBatches) return finish('batch limit',true);
       if (timeLeft()<=0) return finish('time limit',true);
-      if (laneChanged()) return finish('lane changed',true);
-      await expand(adapter,expanded);
-      if (adapter.resolvePost && timeLeft()>4000) {
-        await adapter.resolvePost(timeLeft);
-        adapter.guard();
-        if (laneChanged()) return finish('lane changed',true);
-      }
+      // Expansion is an agent action. Leave collapsed text untouched and
+      // report the visible observation from the current viewport.
       batches++;
       // New arrivals at the top push previously seen posts further down.
       // Count matched permalinks only when estimating the unfinished overlap.
@@ -434,7 +360,6 @@
       }
       reportBatch();
       const crossing=resume && priorMatches<resumeSeen && familiar>0;
-      if (laneChanged()) return finish('lane changed',true);
       if (all(adapter.root(),'[data-testid="emptyState"],.feed-shared-empty-state').some(adapter.visible)) return finish('end of feed');
       if (timeLeft()<=0) return finish('time limit',true);
       // The reader agent decides when coverage is sufficient. Counts,
@@ -446,7 +371,6 @@
         known:matches,stalled,idle,loading},timeLeft());
       adapter.guard();
       if (timeLeft()<=0) return finish('time limit',true);
-      if (laneChanged()) return finish('lane changed',true);
       if (action==='done') return finish('agent finished');
       if (action==='stop') return finish('agent stopped',true);
       if (!action) return finish('agent unavailable',true);

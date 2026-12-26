@@ -165,13 +165,13 @@ static NSMenuItem *add(NSMenu *menu, NSString *title, SEL action, NSString *key,
     NSWindow *_window;
     CircleSpeech *_speech;
     NSStatusItem *_status;
-    NSMenuItem *_summary, *_pause, *_background, *_login;
+	NSMenuItem *_summary, *_background, *_login;
     AgentPipe *_pipe;
     WKWebView *_web;
     NSString *_queuedPage;
     NSDictionary *_queuedFeedAlert;
     UNUserNotificationCenter *_notifications;
-    BOOL _ready, _failed, _paused, _closing;
+	BOOL _ready, _failed, _closing;
     NSInteger _pending;
     NSUInteger _generation;
     BOOL _pageLoaded, _delivering, _helperResponded, _refreshPending;
@@ -246,7 +246,6 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
 }
 - (void)openToday:(id)sender { [self present]; [self event:@"navigate" data:@"today"]; }
 - (void)settings:(id)sender { [self present]; [self event:@"navigate" data:@"settings"]; }
-- (void)togglePause:(id)sender { [self event:@"togglePause" data:nil]; }
 - (BOOL)keepOpen {return [NSUserDefaults.standardUserDefaults boolForKey:@"KeepRunning"];}
 - (void)toggleBackground:(id)sender {
     [NSUserDefaults.standardUserDefaults setBool:![self keepOpen] forKey:@"KeepRunning"];
@@ -260,11 +259,9 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
 - (void)updateMenu {
     _background.state=[self keepOpen]?1:0;
     _login.state=loginEnabled()?1:0;
-    _pause.enabled=!_failed && _ready;
-    _pause.title=_paused?@"Resume":@"Pause";
     NSString *count=[NSString stringWithFormat:@"%ld waiting for review",_pending];
-    _summary.title=_failed ? @"Local agent needs attention" : _paused ? [@"Paused · " stringByAppendingString:count] : count;
-    _status.button.title=_paused?@" Ⅱ": _pending>0?[NSString stringWithFormat:@" %ld",_pending]:@"";
+	_summary.title=_failed ? @"Local agent needs attention" : count;
+	_status.button.title=_pending>0?[NSString stringWithFormat:@" %ld",_pending]:@"";
     _status.button.toolTip=_summary.title;
 }
 - (void)menuWillOpen:(NSMenu *)m { [self updateMenu]; }
@@ -304,7 +301,6 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
     _summary=add(m,@"Circle",@selector(openToday:),@"",self);
     add(m,@"Settings…",@selector(settings:),@"",self);
     [m addItem:NSMenuItem.separatorItem];
-    _pause=add(m,@"Pause",@selector(togglePause:),@"",self);
     _background=add(m,@"Keep Running When Closed",@selector(toggleBackground:),@"",self);
     _login=add(m,@"Open at Login",@selector(toggleLogin:),@"",self);
     [m addItem:NSMenuItem.separatorItem];
@@ -349,7 +345,6 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
     if (same(name,@"status") && [data isKindOfClass:NSDictionary.class]) {
         NSDictionary *s=data;
         if ([s[@"pending"] isKindOfClass:NSNumber.class]) _pending=[s[@"pending"] integerValue];
-        if ([s[@"paused"] isKindOfClass:NSNumber.class]) _paused=[s[@"paused"] boolValue];
         [self updateMenu];
     }
     if (!_ready && same(name,@"changed")) {

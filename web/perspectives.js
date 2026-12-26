@@ -4,7 +4,7 @@
  // pending request, never spend another writer call or overwrite an edit.
  const cache=new Map(), pending=new Map();
  let owner="", generation=0;
- const scope=s=>JSON.stringify([s.Live,s.Day,s.Paused,s.Config?.AI,s.Config?.Account,s.Config?.XAccount,s.Astra?.Active,s.Astra?.Plan,s.Config?.Style,s.Interview?.Rev]);
+ const scope=s=>JSON.stringify([s.Live,s.Day,s.Config?.AI,s.Config?.Account,s.Config?.XAccount,s.Astra?.Active,s.Astra?.Plan,s.Config?.Style,s.Interview?.Rev]);
  window.perspectiveWorkspace=s=>{
   const key=scope(s);
   if(owner===key)return;
@@ -36,7 +36,7 @@
   parent.append(n);return n;
  };
  window.offerPerspective=(input,s,kind,get=()=>({}),options={})=>{
-  if(!input||!s.Live||s.Paused||!s.Config?.AI||s.Astra?.Blocked||input.disabled||scope(s)!==owner)return;
+  if(!input||!s.Live||!s.Config?.AI||s.Astra?.Blocked||input.disabled||scope(s)!==owner)return;
   const epoch=generation, panel=document.createElement("div");
   panel.className="pv-offer";panel.dataset.field=kind;
   const anchor=options.after||input.closest("label")||input;

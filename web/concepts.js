@@ -219,7 +219,7 @@
   };
   for(const [text,like] of [["More like this",true],["Too forced",false]]){
    const b=button(buttons,text,()=>send(like));
-   b.setAttribute("aria-pressed",String(old?.Like===like));b.disabled=s.Paused;
+   b.setAttribute("aria-pressed",String(old?.Like===like));
   }
   if(old)button(buttons,"Forget",()=>send(false,true));
  }

@@ -79,7 +79,7 @@ func weeklyDigest(posts []strategyPost, now time.Time) editor.EditionText {
 func (a *Engine) beginEdition(auto bool) error {
 	s := &a.st
 	r := &a.overnight
-	if !s.Live || s.Paused || r.writing || s.Real.Newsletter.Body != "" {
+	if !s.Live || r.writing || s.Real.Newsletter.Body != "" {
 		return errors.New("Finish or clear the current edition before drafting another.")
 	}
 	now := a.now()
@@ -115,7 +115,7 @@ func (a *Engine) beginEdition(auto bool) error {
 		a.mu.Lock()
 		defer a.mu.Unlock()
 		r.writing = false
-		if !s.Live || s.Paused || a.backup.restoring || auto && !s.Briefing.Weekly || s.Real.Newsletter != old || s.Settings.Account != cfg.Account || s.Settings.XAccount != cfg.XAccount || writerIdentity(s.Settings) != writerIdentity(cfg) || !editionMatch(&s.Real, posts) {
+		if !s.Live || a.backup.restoring || auto && !s.Briefing.Weekly || s.Real.Newsletter != old || s.Settings.Account != cfg.Account || s.Settings.XAccount != cfg.XAccount || writerIdentity(s.Settings) != writerIdentity(cfg) || !editionMatch(&s.Real, posts) {
 			r.editionMessage = "The account or source posts changed. Draft again when ready."
 			a.changed()
 			return

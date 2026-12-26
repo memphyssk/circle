@@ -42,10 +42,8 @@ final class CircleApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNo
     private var window: NSWindow!
     private var statusItem: NSStatusItem!
     private let summary = NSMenuItem()
-    private let pause = NSMenuItem()
     private let login = NSMenuItem()
     private let background = NSMenuItem()
-    private var paused = false
     private var count = 0
 
     static func main() {
@@ -151,7 +149,6 @@ final class CircleApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNo
 
     @objc private func openToday() { present(); session.emit("navigate", "today") }
     @objc private func openSettings() { present(); session.emit("navigate", "settings") }
-    @objc private func togglePause() { session.emit("togglePause") }
     @objc private func toggleBackground() { keepRunning.toggle(); refreshOptions() }
     @objc private func toggleLogin() {
         do { try session.setLogin(!session.loginEnabled) }
@@ -165,18 +162,15 @@ final class CircleApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNo
 
     private func updateStatus(_ status: [String: Any]) {
         count = max(0, status["pending"] as? Int ?? count)
-        paused = status["paused"] as? Bool ?? paused
-        statusItem.button?.title = paused ? " Ⅱ" : (count > 0 ? " \(count)" : "")
-        statusItem.button?.toolTip = paused ? "Circle is paused" : "Circle · \(count) waiting"
-        summary.title = paused ? "Paused · \(count) waiting" : "\(count) waiting for review"
-        pause.title = paused ? "Resume" : "Pause"
+        statusItem.button?.title = count > 0 ? " \(count)" : ""
+        statusItem.button?.toolTip = "Circle · \(count) waiting"
+        summary.title = "\(count) waiting for review"
     }
 
     func menuWillOpen(_ menu: NSMenu) { refreshOptions() }
     private func refreshOptions() {
         login.state = session.loginEnabled ? .on : .off
         background.state = keepRunning ? .on : .off
-        pause.isEnabled = session.failure == nil
         if session.failure != nil { summary.title = "Local agent needs attention" }
         else { updateStatus([:]) }
     }
@@ -228,9 +222,6 @@ final class CircleApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNo
         summary.isEnabled = false
         status.addItem(summary)
         add(status, "Open Today", #selector(openToday)).target = self
-        pause.target = self
-        pause.action = #selector(togglePause)
-        status.addItem(pause)
         status.addItem(.separator())
         add(status, "Settings…", #selector(openSettings)).target = self
         background.title = "Keep Running When Closed"

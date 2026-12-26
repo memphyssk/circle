@@ -101,7 +101,7 @@ func (a *Engine) planMeme(p Params, now time.Time) (any, error) {
 		return nil, err
 	}
 	cur := a.st.Settings
-	if !a.st.Live || a.st.Paused || cur.Account != cfg.Account || cur.XAccount != cfg.XAccount || cur.OpenAI.Active != cfg.OpenAI.Active || cur.OpenAI.Mode != cfg.OpenAI.Mode || cur.AIKey != cfg.AIKey {
+	if !a.st.Live || cur.Account != cfg.Account || cur.XAccount != cfg.XAccount || cur.OpenAI.Active != cfg.OpenAI.Active || cur.OpenAI.Mode != cfg.OpenAI.Mode || cur.AIKey != cfg.AIKey {
 		return nil, ErrStale
 	}
 	if p.ID != "" {

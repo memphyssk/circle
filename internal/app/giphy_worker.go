@@ -55,7 +55,7 @@ func (c Card) canRecoverGiphy() bool {
 
 func (a *Engine) giphyEligible(c *Card, now time.Time) bool {
 	_ = now
-	if c == nil || !a.giphyOnly || !a.st.Live || a.st.Paused || a.backup.restoring || c.Kind != "post" {
+	if c == nil || !a.giphyOnly || !a.st.Live || a.backup.restoring || c.Kind != "post" {
 		return false
 	}
 	cfg, b := a.st.Settings, &a.st.Real

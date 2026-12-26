@@ -99,12 +99,11 @@
   if(d.Last)parts.push("Last scan "+date(d.Last));
   if(d.Scanned>0)parts.push(count(d.Scanned,"post")+" read");
   if(d.Communities>0)parts.push(count(d.Communities,"community","communities"));
-  if(s.Paused)parts.push("Agent paused");
-  else if(!s.Config?.Auto||!d.Enabled)parts.push("Manual scans");
+  if(!s.Config?.Auto||!d.Enabled)parts.push("Manual scans");
   else if(d.Next&&!d.Busy)parts.push("Next scan "+date(d.Next));
   if(parts.length)el(info,"p","rm-note",parts.join(" · "));
   button(bar,"Settings",()=>{options=!options;window.renderRoam(p.parentElement,s)}).setAttribute("aria-expanded",String(options));
-  button(bar,d.Busy?"Scanning…":"Scan now",()=>window.act("roamScan"),"btn primary").disabled=!!(s.Paused||d.Busy||!d.Available);
+  button(bar,d.Busy?"Scanning…":"Scan now",()=>window.act("roamScan"),"btn primary").disabled=!!(d.Busy||!d.Available);
   if(options)settings(section,s,d);
   const warning=box(p,"rm-notices");warning.setAttribute("role","status");
   if(d.Message)el(warning,"p",null,d.Message);

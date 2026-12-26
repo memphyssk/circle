@@ -45,15 +45,7 @@ func (a *Engine) pruneDraftChecks() {
 	}
 	now := a.now()
 	for key, saved := range a.liveLog.checks {
-		card := a.st.Real.card(key)
-		installation := a.st.Settings.Installation
-		account := a.st.Settings.Account
-		if card != nil && card.Network == "x" {
-			installation = a.st.Settings.XInstallation
-			account = a.st.Settings.XAccount
-		}
-		if !a.st.Live || now.Before(saved.at) || now.Sub(saved.at) >= draftCheckLifetime ||
-			card == nil || card.Status != "sending" || card.Rev != saved.rev || card.Account != saved.owner.profile || account != saved.owner.profile || installation != saved.owner.installation || card.ApprovedHash != saved.approval {
+		if !a.st.Live || now.Before(saved.at) || now.Sub(saved.at) >= draftCheckLifetime {
 			delete(a.liveLog.checks, key)
 		}
 	}
@@ -134,14 +126,7 @@ func (a *Engine) readDraftCheck(p Params) (any, error) {
 	}
 	a.pruneDraftChecks()
 	saved := a.liveLog.checks[p.ID]
-	card := a.st.Real.card(p.ID)
-	installation := a.st.Settings.Installation
-	account := a.st.Settings.Account
-	if card != nil && card.Network == "x" {
-		installation = a.st.Settings.XInstallation
-		account = a.st.Settings.XAccount
-	}
-	if saved == nil || card == nil || saved.rev != p.Rev || card.Status != "sending" || card.Rev != saved.rev || card.Account != saved.owner.profile || account != saved.owner.profile || installation != saved.owner.installation || card.ApprovedHash != saved.approval {
+	if saved == nil {
 		return nil, ErrStale
 	}
 	// The native pipe can encode this after releasing mu while the agent

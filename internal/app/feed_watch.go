@@ -21,7 +21,7 @@ const feedWatchPrefix = "feed.watch."
 const dailyFeedWatches = 3
 
 func (a *Engine) feedWatchReady(ctx context.Context, now time.Time) bool {
-	return ctx.Err() == nil && a.st.Live && !a.st.Paused && !a.st.Settings.FeedDisabled &&
+	return ctx.Err() == nil && a.st.Live && !a.st.Settings.FeedDisabled &&
 		!a.feed.blocked && a.feed.owners == feedOwners(a.st.Settings) &&
 		a.Hello.Version == bridge.TabVersion && a.active == "" && !a.deliveryNearLocked(now)
 }

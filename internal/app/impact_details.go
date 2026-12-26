@@ -73,7 +73,7 @@ func (a *Engine) measureXDetails(ctx context.Context) {
 		now := a.now()
 		cfg, session := a.st.Settings, a.bridgeSession
 		eligible := func() bool {
-			return ctx.Err() == nil && a.st.Live && !a.st.Paused && session == a.bridgeSession &&
+			return ctx.Err() == nil && a.st.Live && session == a.bridgeSession &&
 				cfg.XAccount == a.st.Settings.XAccount && cfg.XInstallation == a.st.Settings.XInstallation &&
 				a.Hello.Version == bridge.TabVersion && a.feedTabState("x") == "ready" && a.xPaired() && !a.deliveryNearLocked(a.now())
 		}
@@ -107,9 +107,6 @@ func (a *Engine) measureXDetails(ctx context.Context) {
 			result := "No view count was visible."
 			if stop {
 				result = "The status check was interrupted."
-				if reply.Status == "paused" {
-					s.Paused = true
-				}
 			} else if len(reply.Items) == 1 {
 				if !b.saveViews(original, reply.Items[0], at) {
 					stop = true

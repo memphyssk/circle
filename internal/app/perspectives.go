@@ -196,8 +196,8 @@ type perspectiveWriter interface {
 func (a *Engine) perspectives(p Params, writer perspectiveWriter) (editor.Perspectives, error) {
 	var empty editor.Perspectives
 	s, cfg := &a.st, a.st.Settings
-	if !s.Live || s.Paused || !cfg.hasWriter() || p.phone != nil {
-		return empty, errors.New("Resume Circle and connect a writer for suggestions.")
+	if !s.Live || !cfg.hasWriter() || p.phone != nil {
+		return empty, errors.New("Open Circle and connect a writer for suggestions.")
 	}
 	req, err := s.board().perspectiveBrief(p, cfg, a.now())
 	if err != nil {
@@ -217,7 +217,7 @@ func (a *Engine) perspectives(p Params, writer perspectiveWriter) (editor.Perspe
 	if err != nil {
 		return empty, err
 	}
-	if !s.Live || s.Paused || writerIdentity(s.Settings) != token || s.Settings.ownerID(p.Network) != profile || s.board().Interview.Rev != rev {
+	if !s.Live || writerIdentity(s.Settings) != token || s.Settings.ownerID(p.Network) != profile || s.board().Interview.Rev != rev {
 		return empty, ErrStale
 	}
 	switch p.Kind {

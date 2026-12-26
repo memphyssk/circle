@@ -110,7 +110,7 @@ func (a *Engine) growthConnected(net string) bool {
 }
 func (a *Engine) growthAvailable(now time.Time) bool {
 	b := &a.st.Real
-	if !a.st.Live || a.st.Paused {
+	if !a.st.Live {
 		return false
 	}
 	v := b.growthView(now)
@@ -295,7 +295,7 @@ type growthBatch struct {
 
 func (g growthBatch) current(a *Engine) bool {
 	cfg := a.st.Settings
-	return a.st.Live && !a.st.Paused && a.bridgeSession == g.session && g.day == day(a.now()) &&
+	return a.st.Live && a.bridgeSession == g.session && g.day == day(a.now()) &&
 		g.opts == a.st.Real.growthPolicy() && g.cfg.ownerID("linkedin") == cfg.ownerID("linkedin") && g.cfg.ownerID("x") == cfg.ownerID("x") &&
 		g.cfg.Write == cfg.Write && g.cfg.XWrite == cfg.XWrite && writerIdentity(g.cfg) == writerIdentity(cfg)
 }

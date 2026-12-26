@@ -14,7 +14,7 @@ import (
 type ownerPair struct{ profile, installation string }
 
 func (a *Engine) sameOwner(p ownerPair) bool {
-	return a.st.Live && !a.st.Paused && p.installation != ""
+	return a.st.Live && p.installation != ""
 }
 
 // Owner evidence is private context, never a contact or a public feed post.
@@ -62,13 +62,9 @@ func (a *Engine) captureOwner(ctx context.Context) error {
 		}
 		return ErrStale
 	}
-	interrupted := readErr == nil && result.Status == "paused"
 	err := a.mutate(func(s *State, b *Board) error {
 		at := a.now()
 		switch {
-		case interrupted:
-			s.Paused = true
-			b.log(at, "LinkedIn profile check paused", "Chrome requested attention. Previous evidence retained.", pair.profile)
 		case readErr == nil && result.Status == "ok" && len(result.Items) == 1:
 			b.ingestOwner(pair.profile, result.Items[0].Text, at)
 			if b.LinkedInRun.Account == pair.profile {
@@ -88,9 +84,6 @@ func (a *Engine) captureOwner(ctx context.Context) error {
 	a.mu.Unlock()
 	if err != nil {
 		return err
-	}
-	if interrupted {
-		return errors.New("Chrome paused. Review the browser tab and resume when ready.")
 	}
 	// An unsupported or older profile reader does not prevent the existing own
 	// posts reader from collecting original writing and visible performance data.

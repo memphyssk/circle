@@ -213,7 +213,7 @@ function applyWorkspace(v,force){
   // Reading progress and analysis can update the dashboard every few
   // seconds. Keep the existing player and pending mediaRead for the same
   // review revision. A different card, account or permission redraws it.
-  const keepPlayer=!force&&workspaceReady&&s.Day===v.Day&&s.Live===v.Live&&s.Paused===v.Paused&&
+ const keepPlayer=!force&&workspaceReady&&s.Day===v.Day&&s.Live===v.Live&&
     ["Account","XAccount","Write","XWrite","Connected","XConnected"].every(k=>s.Config?.[k]===v.Config?.[k])&&
     ((page==="today"&&prior?.Publish?.Kind==="video"&&main.querySelector("#pubPreview")&&
       JSON.stringify(s.Cards)===JSON.stringify(v.Cards))||
@@ -301,22 +301,21 @@ function chromeUI(){
  const automatic=s.Config?.Write&&s.Scout?.Growth?.LinkedIn==="auto"||s.Config?.XWrite&&s.Scout?.Growth?.X==="auto";
  const pendingSite=s.Live&&s.Config?.Account&&!s.Config.Connected?"LinkedIn":s.Live&&s.Config?.XAccount&&!s.Config.XConnected?"X":"";
  const pending=pendingSite&&socialAccount(s.Config,pendingSite==="X"?"x":"linkedin");
- const health=s.Paused?"Agent paused":s.Jobs.length?"Working…":!s.Live?"Simulation only":
+ const health=s.Jobs.length?"Working…":!s.Live?"Simulation only":
   !connected?pending?pending.mismatch?"Profile mismatch":pending.visible?"Verify in Accounts":pending.label:"Personal workspace":connected+" ready"+(pendingSite?" · "+pendingSite+" waiting":"");
  const group=sectionOf(page),children=sections[group]||[];
  const nav=(k,i)=>`<button class="nav ${k===group?"current":""}" data-a="go" data-val="${k}"${k===group?' aria-current="page"':""} title="${tabs[k]} (⌘${i==null?",":i+1})">${icon(k)}${tabs[k]}${k==="today"&&n?'<span class="count">'+n+'</span>':""}</button>`;
  rail.innerHTML=`<div class="appname">${logo}Circle</div>
  <button class="quick-link" data-a="jump" aria-keyshortcuts="Meta+k" aria-haspopup="dialog">${icon("find")}Search<kbd>⌘K</kbd></button>
  <nav class="allNav" aria-label="Main screens">${Object.keys(sections).map(nav).join("")}</nav>
- ${s.Live&&s.Jobs.length&&!s.Paused&&page!=="log"?'<button class="health log-shortcut" data-a="go" data-val="log"><span class="pin"></span>Working · View log '+icon("arrow")+'</button>':'<div class="health"><span class="pin '+(s.Paused||pendingSite?'off':'')+'"></span>'+esc(health)+'</div>'}
- <button class="nav" data-a="pause">${icon(s.Paused?'play':'pause')}${s.Paused?"Resume":"Pause"} agent</button>
+ ${s.Live&&s.Jobs.length&&page!=="log"?'<button class="health log-shortcut" data-a="go" data-val="log"><span class="pin"></span>Working · View log '+icon("arrow")+'</button>':'<div class="health"><span class="pin '+(pendingSite?'off':'')+'"></span>'+esc(health)+'</div>'}
  ${nav('settings')}`;
  const firstRun=page==="today"&&s.Live&&!s.Total&&!s.Cards.length&&!window.profileAvailable(s);
  const subnav=page==="today"||children.length<2||(firstRun&&!s.Roam?.Available&&!s.Roam?.Items?.length)?"":`<nav aria-label="${tabs[group]} tools" class="tool-nav">${children.map(k=>
   `<button data-a="go" data-val="${k}"${k===page?' aria-current="page"':""}>${localTitles[k]||tabs[k]}${k==="interview"&&window.profileAvailable(s)&&s.Interview.Count?' <span class="count">'+Number(s.Interview.Count)+'</span>':""}</button>`).join("")}</nav>`;
  topbar.innerHTML=`<div class="title-row"><h1>${tabs[group]}</h1><span class="date">${new Date(s.Day+"T12:00").toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'})}</span><div class="spacer"></div>
  ${s.Jobs.length?'<span class="busy one" title="'+esc(s.Jobs.join(' · '))+'">Working…</span>':""}
- ${s.Live? s.Paused?'<span class="mode">Paused</span>':s.Config?.Write||s.Config?.XWrite||s.Config?.CanSend||s.Threads?.Connected?'<button data-a="go" data-val="settings" class="mode live"><span class="pin"></span>'+(automatic?"Live actions":"Live approvals")+'</button>':"":'<button class="mode" data-a="go" data-val="settings">'+icon('demo')+' Demo mode</button>'}
+ ${s.Live? s.Config?.Write||s.Config?.XWrite||s.Config?.CanSend||s.Threads?.Connected?'<button data-a="go" data-val="settings" class="mode live"><span class="pin"></span>'+(automatic?"Live actions":"Live approvals")+'</button>':"":'<button class="mode" data-a="go" data-val="settings">'+icon('demo')+' Demo mode</button>'}
  ${page==="today"&&!firstRun?btn("dayTools",showBrief?"Hide tools":"Brief & tools","day","flat"):""}${page==='today'&&s.Live?btn('daily','Run brief','refresh'):''}${page==='people'?btn('person','Add person','plus','primary'):page==='studio'||page==='today'?btn('new','New post','plus','primary'):''}</div>${subnav}`;
 }
 function render(){
@@ -347,7 +346,6 @@ window.profileSetup=state=>{
  const {key,name,saved,visible,active,status}=account;
  const progress=(title,text,label="View progress")=>({title,text,label,action:"go",target:"interview",icon:"interview"});
  const setup=(title,text,label,target=key)=>({title,text,label,action:"accounts",target,icon:"settings"});
- if(state.Paused)return {title:"Your agent is paused",text:"Resume to let Circle continue reading your accounts and building your profile.",label:"Resume agent",action:"pause",icon:"play"};
  if(d.Stage==="analyzing")return progress("Building your writing profile",d.Detail||"OpenAI is reviewing your experience, recurring topics and writing style.");
  if(d.Stage==="readingProfile"||d.Stage==="readingPosts"){
   const title=d.Stage==="readingProfile"?"Reading your "+name+" profile":"Reading your "+name+" posts";
@@ -830,7 +828,6 @@ document.addEventListener("click",async e=>{
   }
   break
  }
- case "pause":await act("pause");break;
  case "routineView":window.showRoutineSettings();break;
  case "dayTools":showBrief=!showBrief;chromeUI();today();break;
  case "remaining":showRest=!showRest;if(!showRest)focusID="";today();break;
@@ -855,10 +852,6 @@ document.addEventListener("click",async e=>{
  case "url":await circle.openExternal(v);break;
  case "approve":case "deny":case "cancel":case "manual":case "reconcile":case "retryDelivery":
   if(!c)break;
-  const rendered=b.closest(".foot");
-  if(!rendered || rendered.dataset.card!==c.ID || Number(rendered.dataset.revision)!==c.Rev || rendered.dataset.status!==c.Status){
-   await refresh(true);toast("This draft changed. Review it again.");break;
-  }
   if(a==="retryDelivery"){await retryDelivery(c);break}
   if(a==="reconcile"){
    if(deliveryProblem(c)&&await act(a,key(c)))toast("Dismissed. Details are in Activity.");
@@ -931,7 +924,6 @@ window.addEventListener('circle-event',async e=>{
    if(!workspaceReady && Object.hasOwn(tabs,routeName(data))){page=routeName(data);break}
    if(data==="feed")window.openFeedAlert();else go(data);
    break;
- case "togglePause":await act('pause');break;
  case "confirm":await act('confirm',{ID:data.id,Allow:confirm("Google requests your confirmation\n\n"+data.message)});break;
  case "oauth":if(typeof data==="string"&&(data.startsWith("https://accounts.google.com/")||data.startsWith("https://auth.openai.com/")))await circle.openExternal(data);break;
  case "notice":case "fatal":toast(data);break;

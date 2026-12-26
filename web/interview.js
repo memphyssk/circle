@@ -127,15 +127,14 @@
     };
     const status = (parent, summaryOnly = false) => {
       const area = block(parent, "iv-status");
-      area.dataset.stage = s.Paused ? "paused" : stage;
+      area.dataset.stage = stage;
       area.setAttribute("role", "status");
-      const heading = s.Paused ? "Profile updates paused" : title[stage] || (needsAI ?
+      const heading = title[stage] || (needsAI ?
         "OpenAI access needed" : !hasSource ? "Your profile starts with your accounts" :
         !canRead && !evidence ? c.Bridge ? "Checking your accounts" : "Waiting for Chrome" : "Preparing your profile");
       add(area, summaryOnly ? "strong" : "h2", "", heading);
       let help = d.Detail;
-      if (s.Paused) help = "Resume the agent to continue reading your accounts.";
-      else if (!help && needsAI) help = "Choose an OpenAI account to let Circle build your profile from the material it found.";
+      if (!help && needsAI) help = "Choose an OpenAI account to let Circle build your profile from the material it found.";
       else if (!help && active) help = stage === "analyzing" ? "Your agent is looking for patterns in your voice, subjects and audience." :
         "Circle is reading in its own Chrome window. You can keep browsing.";
       else if (!help && stage === "partial") help = "Circle kept the information it could verify. You can retry the missing pages.";
@@ -160,7 +159,7 @@
             add(list, "dd", "", d.Reading[k]);
           }
         }
-        if (s.Paused || stage !== "complete") status(head, true);
+        if (stage !== "complete") status(head, true);
       } else {
         const highlights = row(head);
         for (const subject of (d.Report.Subjects || []).slice(0, 2)) hint(highlights, subject);
@@ -183,7 +182,7 @@
             add(traits,"dd","",d.XReading[k]);
           }
         }
-        if (!d.Busy && !s.Paused && c.XConnected)
+        if (!d.Busy && c.XConnected)
           button(row(panel),"Refresh X from Chrome",()=>window.act("captureOwner",{Network:"x"}));
       }
       if (!ready) {
@@ -195,7 +194,7 @@
           ["AI profile", false, "analyzing"]
         ];
         for (const [label, ok, step] of steps) {
-          const current = !s.Paused && stage === step;
+          const current = stage === step;
           const line = block(setup, "iv-step");
           add(line, "span", "iv-indicator" + (current ? " working" : ok ? " ready" : ""),
             current ? "" : ok ? "✓" : String(setup.childElementCount)).setAttribute("aria-hidden", "true");
@@ -209,9 +208,7 @@
       if (d.Coverage && (d.Coverage !== d.Detail || stage === "complete")) note(page, d.Coverage);
       if (!ready) note(page, "Circle sends your profile and writing samples to your connected AI provider to learn your voice, topics and audience.");
       const actions = row(page);
-      if (s.Paused) {
-        button(actions, "Resume agent", () => window.act("pause"), "btn primary");
-      } else if (!active && !d.Busy) {
+      if (!active && !d.Busy) {
         if (needsAI) {
           button(actions, "Open OpenAI settings", () => window.openAccounts ? window.openAccounts("astra") : window.go("settings"), "btn primary");
         } else if (stage === "error" && writer && evidence) {

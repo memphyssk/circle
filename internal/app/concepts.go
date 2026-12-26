@@ -150,7 +150,7 @@ func (a *Engine) creativeCommand(method string, p Params, now time.Time) (any, e
 		return nil, err
 	}
 	cur := a.st.Settings
-	if !a.st.Live || a.st.Paused || cur.Account != cfg.Account || cur.XAccount != cfg.XAccount || writerIdentity(cur) != writerIdentity(cfg) {
+	if !a.st.Live || cur.Account != cfg.Account || cur.XAccount != cfg.XAccount || writerIdentity(cur) != writerIdentity(cfg) {
 		return nil, ErrStale
 	}
 	plan.Package, plan.Rev = p.ID, p.Rev

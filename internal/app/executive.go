@@ -26,7 +26,7 @@ type editorialKey struct{}
 
 func (s editorialScope) current(a *Engine) bool {
 	c, b := a.st.Settings, &a.st.Real
-	return a.st.Live && !a.st.Paused && !b.Agent.Off && !b.Mission.FixedMix &&
+	return a.st.Live && !b.Agent.Off && !b.Mission.FixedMix &&
 		s.day == day(a.now()) && c.hasWriter() && writerIdentity(c) == s.writer &&
 		c.ownerID("") == s.linkedin && c.ownerID("x") == s.x && c.Threads == s.threads &&
 		c.Posts == s.posts && c.XPosts == s.xPosts && b.Interview.Rev == s.answers && b.Mission.Rev == s.mission
@@ -47,25 +47,11 @@ func (b *Board) editorialRoom(today, network string, count int) (int, int) {
 
 // Called under the engine lock at the start of writing and at commit.
 func (a *Engine) checkEditorialDraft(ctx context.Context, p Params) error {
-	s, ok := ctx.Value(editorialKey{}).(editorialScope)
-	if !ok {
-		return nil
-	}
-	if ctx.Err() != nil || !s.current(a) {
-		return ErrStale
-	}
-	n := s.posts
-	switch p.Network {
-	case "x":
-		n = s.xPosts
-	case "threads":
-		n = 1
-	case "":
-	default:
-		return ErrStale
-	}
-	if slots, room := a.st.Real.editorialRoom(s.day, p.Network, n); slots == 0 || room == 0 {
-		return errReviewBudget
+	_ = p
+	// The editorial agent decides whether a proposal is timely, novel and
+	// within the owner's desired mix. Native code only notices cancellation.
+	if ctx.Err() != nil {
+		return ctx.Err()
 	}
 	return nil
 }

@@ -590,6 +590,7 @@
   const excludedOwner = excludedOwnerBody+','+ownerButton;
   const cleanOwner = value => value.replace(/\s+/gu,' ').trim();
   function ownerText(root,account,limit,seen,title=false) {
+    account = account || '';
     if (!root || root.closest(title?excludedOwnerBody:excludedOwner)) return '';
     // LinkedIn can put the profile name inside a dialog trigger. Read
     // the verified heading itself, never a nested badge or edit button.
@@ -601,7 +602,7 @@
     for(const link of shown(root,PROFILE_LINK)){
       if(link.closest(excludedOwner))continue;
       const other=B.profile(link.href);
-      if(!other || other===account)continue;
+      if(!other)continue;
       const row=link.closest('li, [data-view-name="profile-component-entity"], [data-view-name="profile-card"]');
       if(!row || !root.contains(row))return '';
       foreignRows.add(row);
@@ -619,7 +620,8 @@
       const value=cleanOwner(n.nodeValue);
       if (!value || /^(?:show all.*|see more|…more|more)$/i.test(value))continue;
       const link=parent.closest('a[href*="/in/"]');
-      if(link && B.profile(link.href)!==account)continue;
+      // Linked profile links are observations. The connected agent decides
+      // which visible section belongs to the requested person.
       if(Array.from(foreignRows).some(row=>row.contains(parent)))continue;
       const heading = parent.closest(ownerHeading);
       if (heading && !heading.contains(root)) continue;
@@ -1117,12 +1119,9 @@
   }
 
   function readFailure() {
-    // A changed layout or temporary account probe failure should not pause
-    // the whole agent. A cancelled job or direct interaction still must.
     // Managed reads are observations for the reader agent. An empty or
-    // incomplete observation is still a usable result and must not become a
-    // native semantic failure that stops the unattended cycle.
-    return job.backgroundRead && !job.cancelled && !interrupted ? 'ok' : 'paused';
+    // incomplete observation remains recoverable for the next agent turn.
+    return job.cmd?.type === 'read' ? 'ok' : 'error';
   }
   // The managed feed shares the newer read-only selectors with the own-post
   // reader. Keep nested bylines, quoted activities and replies out of the
@@ -1918,44 +1917,6 @@
         const proofs=new WeakMap(),tried=new WeakMap(),known=new Set();
         const sampleKey=o=>o.profile+'\n'+o.text;
         const preview=o=>{if(!known.has(sampleKey(o)))samples.set(sampleKey(o),o);};
-        const resolvePost=async timeLeft=>{
-          if(document.hidden)return;
-          let attempts=0;
-          for(const {sample,candidate} of feedPosts(()=>{},'',()=>{},proofs,true)){
-            // A virtualized LinkedIn viewport commonly exposes six or more
-            // post rows at once. Process a bounded second tranche before the
-            // next scroll so rows near the lower edge are not discarded when
-            // the feed advances. The time guard remains the hard deadline.
-            // CircleFeed invokes this pass only while more than four seconds
-            // remain. Keep that hand-off usable instead of abandoning every
-            // candidate in the final few seconds of the bounded read.
-            if(timeLeft()<=3000 || attempts>=6)break;
-            // A single screen can contain several post menus. Service each
-            // visible header before scrolling it out of the viewport. The
-            // same button can later represent a different virtualized row.
-            // A virtualized row can remain mounted just outside the viewport
-            // while its control is still the unique, rendered candidate.
-            // Resolve it by identity and let the preview path click the
-            // mounted control instead of dropping it on a viewport test.
-            if(!displayed(candidate.trigger) || tried.get(candidate.trigger)===sampleKey(sample))continue;
-            tried.set(candidate.trigger,sampleKey(sample));
-            counts.previewCandidates++;
-            attempts++;
-            counts.previewAttempts++;
-            const url=await resolvePreview(candidate,guard);
-            if(url){
-              counts.previewVerified++;
-              const date=candidate.age?new Date(Date.now()-candidate.age).toISOString():'';
-              proofs.set(candidate.node,{...candidate,url:url.url,verifiedProfile:url.profile||candidate.profile,date});
-            } else {
-              counts.previewFailed++;
-              const stage=job.feedPreviewStage || 'unknown';
-              previewStages.set(stage,(previewStages.get(stage)||0)+1);
-              const key='p_'+stage;
-              job.feedCandidateCounts[key]=(job.feedCandidateCounts[key]||0)+1;
-            }
-          }
-        };
         function* collect(){
           for(const row of feedPosts(observe,'',preview,proofs)){
             if(row.node && row.item.profile){
@@ -1976,26 +1937,11 @@
           guard();
           const excerpts=[...samples.values()].slice(0,40);
           result.previews=excerpts;
-          // LinkedIn can render a complete byline and body while withholding
-          // its activity URN from the managed page. Keep those observations
-          // in the normal item stream with a bounded observation handle so
-          // the reader agent can classify them and decide whether to retain
-          // them. No local permalink or identity verdict is inferred here.
-          const fallback=excerpts.map(o=>{
-            const id=observationLink(null,null,o.profile,o.author,o.text,o.date);
-            return {id,url:id,author:o.author||'',profile:o.profile||'',text:B.clip(o.text||'',4800),date:o.date||'',kind:'post'};
-          }).filter(item=>item.text);
-          if(fallback.length){
-            result.items=fallback;
-            result.scan.seen=Math.max(Number(result.scan.seen)||0,fallback.length);
-            result.scan.returned=fallback.length;
-            result.scan.unlinked=0;
-          }
+          // A missing permalink stays an excerpt. Do not invent a URL or turn
+          // a text-only observation into a delivery target in page code.
           result.status='ok';
-          // Excerpts are agent evidence. Preserve the reader agent's bounded
-          // continuation state while avoiding an unlinked-post verdict.
           result.reason=(result.scan.partial?'Agent reported a partial feed. ':'Agent completed the feed read. ')+
-            fallback.length+' LinkedIn excerpts were forwarded for agent interpretation.';
+            excerpts.length+' LinkedIn excerpts were forwarded for agent interpretation.';
         } else if (result.status==='error') {
           result.reason='The agent received no LinkedIn post observations.';
         } else if (result.items.length && !result.items.some(item=>item.kind==='post')) {
@@ -2572,7 +2518,7 @@
     authorInfo, commentLink, commentBody, postLink, postBody, postText, reshare, outer, fill,
     editorValue, editorReadings, button, click, submit, memberHeader, planConversation, responseForms, POST, COMMENT, PROFILE_LINK, B });
   function deliveryEvidence(cmd) {
-    if (!cmd.account || !B.route(cmd) || cmd.type!=='execute')
+    if (!B.route(cmd) || cmd.type!=='execute')
       return {candidates:[],links:[]};
     if(['message','invitation','connect'].includes(cmd.kind))return globalThis.CircleOutreach.evidence(cmd,actionTools());
     if(cmd.kind==='reaction')return globalThis.CircleThread.deliveryEvidence(cmd,actionTools());

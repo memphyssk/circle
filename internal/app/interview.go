@@ -366,7 +366,7 @@ func (a *Engine) runOwnerAnalysis(ctx context.Context, forced bool) error {
 	a.mu.Lock()
 	b, cfg := a.st.board(), a.st.Settings
 	h := b.Interview
-	if !a.st.Live || a.st.Paused || !h.Deep {
+	if !a.st.Live || !h.Deep {
 		a.mu.Unlock()
 		if forced {
 			return errors.New("The profile agent has no current observation.")
@@ -397,7 +397,7 @@ func (a *Engine) runOwnerAnalysis(ctx context.Context, forced bool) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	cur := a.st.Settings
-	if ctx.Err() != nil || a.st.Paused || !a.st.Live || !a.st.Real.Interview.Deep || a.st.Real.Interview.Rev != h.Rev || a.st.Real.Interview.Fingerprint != h.Fingerprint || cur.Account != cfg.Account || cur.AIKey != cfg.AIKey || cur.OpenAI.Active != cfg.OpenAI.Active || cur.OpenAI.Mode != cfg.OpenAI.Mode {
+	if ctx.Err() != nil || !a.st.Live || !a.st.Real.Interview.Deep || a.st.Real.Interview.Rev != h.Rev || a.st.Real.Interview.Fingerprint != h.Fingerprint || cur.Account != cfg.Account || cur.AIKey != cfg.AIKey || cur.OpenAI.Active != cfg.OpenAI.Active || cur.OpenAI.Mode != cfg.OpenAI.Mode {
 		return ErrStale
 	}
 	return a.mutate(func(s *State, b *Board) error {

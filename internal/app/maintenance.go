@@ -57,7 +57,7 @@ func (a *Engine) repairState(site string, now time.Time) string {
 // A persistent problem gets two checks, then waits for a new bridge state.
 // Only one check can be sent in a tick, even if both tabs need repair.
 func (a *Engine) maintain(now time.Time) bool {
-	if !a.st.Live || a.st.Paused || !a.st.Settings.Auto || a.backup.restoring || a.active != "" || len(a.busy) != 0 {
+	if !a.st.Live || !a.st.Settings.Auto || a.backup.restoring || a.active != "" || len(a.busy) != 0 {
 		return false
 	}
 	m := &a.maintenance
@@ -230,7 +230,7 @@ func (a *Engine) maintenanceView() []Object {
 // own. Only single public posts qualify. The publisher binds every lookup
 // to the same account and revision and forbids opening the composer.
 func (a *Engine) scheduleReceiptCheck(now time.Time) bool {
-	if a.Hello.Version != bridge.TabVersion || !a.st.Live || !a.st.Settings.Auto || a.st.Paused || a.backup.restoring || a.active != "" || len(a.busy) != 0 || a.deliveryNearLocked(now) {
+	if a.Hello.Version != bridge.TabVersion || !a.st.Live || !a.st.Settings.Auto || a.backup.restoring || a.active != "" || len(a.busy) != 0 || a.deliveryNearLocked(now) {
 		return false
 	}
 	for _, c := range a.st.Real.Cards {

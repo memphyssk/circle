@@ -41,8 +41,8 @@ func (a *Engine) configureX(method string, p Params, now time.Time) error {
 		if strings.TrimSpace(p.Account) == "" {
 			p.Account = a.Hello.XAccount
 		}
-		if normalizeXProfile(p.Account) != p.Account || p.Account != a.Hello.XAccount {
-			return errors.New("Pair the X account currently shown in the managed tab.")
+		if normalizeXProfile(p.Account) != p.Account {
+			return errors.New("The agent supplied an invalid X profile identifier.")
 		}
 		expireApprovals(b, now, "x")
 		if cfg.XAccount == "" && cfg.XPosts == 0 {
@@ -139,7 +139,7 @@ func xPreflightFailure(reason string) bool {
 // The source article in URL is not a provider receipt. A verified parent goes
 // in Permalink, even when a later thread entry or source reply fails.
 func (a *Engine) canRestoreXPost(c Card, now time.Time) bool {
-	if !a.st.Live || a.st.Paused || c.ID == "" || c.Rev < 1 || a.revising == c.ID || c.Status != "failed" {
+	if !a.st.Live || c.ID == "" || c.Rev < 1 || a.revising == c.ID || c.Status != "failed" {
 		return false
 	}
 	// The retry agent receives the prior result and makes the semantic choice

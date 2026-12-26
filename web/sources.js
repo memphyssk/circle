@@ -247,7 +247,7 @@
     s.RedditAccess=clear?null:{ClientID:access.ClientID,Username:access.Name};
     if(back){back();return}
     await finish(clear?"Switched to Circle Bridge.":"Reddit settings saved.");
-    if(!busy&&!s.Paused)await window.act("sourcesRefresh",{Kind:"Reddit"})
+    if(!busy)await window.act("sourcesRefresh",{Kind:"Reddit"})
    }
    if(s.RedditAccess)button(actions,"Use Chrome",()=>save(true),"btn danger");
    box(actions,"spacer");
@@ -285,8 +285,8 @@
     try{
      await request("Subscribe",args);
      filter="feeds";query="";
-     if(content.isConnected&&modal().open)await finish(busy||s.Paused?"Saved for the next daily check.":"Subscription saved.");
-     if(!busy&&!s.Paused)await window.act("sourcesRefresh",{Kind:"new"})
+     if(content.isConnected&&modal().open)await finish(busy?"Saved for the next daily check.":"Subscription saved.");
+     if(!busy)await window.act("sourcesRefresh",{Kind:"new"})
     }finally{
      submit.textContent="Subscribe";
      kind.disabled=address.disabled=name.disabled=access.disabled=false
@@ -387,7 +387,7 @@
    bar.replaceChildren();list.replaceChildren();
    const fresh=s.Sources?.Fresh||0;
    make(bar,"small","",items.length+" "+(items.length===1?"source":"sources")+" · "+fresh+" recent feed "+(fresh===1?"item":"items"));
-   if(s.Live)button(bar,busy?"Checking feeds…":records.some(r=>isMedia(r.Kind))?"Refresh feeds":"Discover feeds",()=>window.act("sourcesRefresh"),"link").disabled=!!busy||s.Paused;
+   if(s.Live)button(bar,busy?"Checking feeds…":records.some(r=>isMedia(r.Kind))?"Refresh feeds":"Discover feeds",()=>window.act("sourcesRefresh"),"link").disabled=!!busy;
    if(!items.length){
     const empty=box(list,"sc-blank");
     if(query){make(empty,"h3","","No matching sources");hint(empty,"Try another term or select All.");return}

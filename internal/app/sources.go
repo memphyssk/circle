@@ -328,7 +328,7 @@ func (a *Engine) sourcesCommand(method string, p Params) (any, error) {
 	switch method {
 	case "sourcesSubscribe":
 		if p.Kind == "YouTube" && strings.Contains(p.URL, "@") {
-			if !p.Live || a.st.Paused || a.busy["sourcesResolve"] {
+			if !p.Live || a.busy["sourcesResolve"] {
 				return nil, errors.New("Resolve a channel handle in your active workspace after the current lookup.")
 			}
 			a.busy["sourcesResolve"] = true
@@ -339,7 +339,7 @@ func (a *Engine) sourcesCommand(method string, p Params) (any, error) {
 			if e != nil {
 				return nil, e
 			}
-			if !a.st.Live || a.st.Paused {
+			if !a.st.Live {
 				return nil, ErrStale
 			}
 			p.URL = target
@@ -416,7 +416,7 @@ func (a *Engine) sourcesCommand(method string, p Params) (any, error) {
 		})
 		return result, err
 	case "sourcesRefresh":
-		if !a.st.Live || a.st.Paused || a.busy["daily"] || a.busy["sourcesRefresh"] {
+		if !a.st.Live || a.busy["daily"] || a.busy["sourcesRefresh"] {
 			return nil, errors.New("Refresh feeds in the active personal workspace after the current check.")
 		}
 		if len(b.Sources.Feeds) == 0 && p.Kind != "" {
@@ -556,7 +556,7 @@ func (a *Engine) refreshSubscriptions(ctx context.Context, scope string, read re
 	chrome := roamBrowser{a, a.Hello.Installation, a.bridgeSession}
 	useChrome := !reddit.Access.Valid() && a.roamChrome()
 	gate := make(chan struct{}, 1)
-	enabled := a.st.Live && !a.st.Paused
+	enabled := a.st.Live
 	now := a.now()
 	if scope == "" {
 		// Expired trials are retired during discovery. Do not fetch them again.
@@ -652,7 +652,7 @@ func (a *Engine) refreshSubscriptions(ctx context.Context, scope string, read re
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if !a.st.Live || a.st.Paused {
+	if !a.st.Live {
 		return nil
 	}
 	return a.mutate(func(_ *State, b *Board) error {

@@ -31,13 +31,13 @@
     el(google,'h3','','Google Calendar');
     if(s.Config?.WorkspaceURL)div(google,'small','Sign in on this Mac. Your online workspace stores the Google grant, synced events and meeting notes encrypted.');
     div(google,'small',g.Connected?g.Email+' · Read only':'Enable the Calendar API in your Google Cloud project. Use a Desktop app OAuth client to read primary calendar events.');
-    if(g.HasGmailClient&&!g.Connected)button(google,'Connect using Gmail client',()=>act('agendaConnect',{Allow:true}),'btn primary',busy||s.Paused);
+    if(g.HasGmailClient&&!g.Connected)button(google,'Connect using Gmail client',()=>act('agendaConnect',{Allow:true}),'btn primary',busy);
     if(!g.Connected) {
       const id=field(google,'Desktop client ID','text'),secret=field(google,'Client secret','password');
-      button(google,'Connect Google Calendar',()=>act('agendaConnect',{ClientID:id.value.trim(),Secret:secret.value.trim()}),'btn',busy||s.Paused);
+      button(google,'Connect Google Calendar',()=>act('agendaConnect',{ClientID:id.value.trim(),Secret:secret.value.trim()}),'btn',busy);
     } else {
       const actions=div(google,'flex wrap');
-      button(actions,'Reconnect',()=>act('agendaConnect'),'btn',busy||s.Paused);
+      button(actions,'Reconnect',()=>act('agendaConnect'),'btn',busy);
       button(actions,'Disconnect',()=>{if(confirm('Remove this Google calendar, meeting notes and pending follow-ups from Circle?'))act('agendaDisconnect')},'btn danger',busy);
     }
     const file=div(area,'ag-block');
@@ -245,7 +245,7 @@
       g.Connected?'Google · Read only':'',g.Synced?'Synced '+day(g.Synced)+' at '+time(g.Synced):'',g.Imported?'File from '+day(g.Imported):''
     ].filter(Boolean).join('  ·  ')||'Prepare for the next two weeks and catch up on the past seven days.');
     if(s.Live){
-      if(g.Connected)button(header,'Refresh',()=>act('agendaRefresh'),'btn',busy||s.Paused);
+      if(g.Connected)button(header,'Refresh',()=>act('agendaRefresh'),'btn',busy);
       if(g.Connected||g.Imported)button(header,ui.sources?'Hide sources':'Sources',()=>{ui.sources=!ui.sources;rerender()});
       if(ui.sources||(!g.Connected&&!g.Imported))sources(root,s,g,busy);
     }

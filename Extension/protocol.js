@@ -86,7 +86,7 @@ globalThis.CircleReadPath = function CircleReadPath(path) {
     jobs.set(cmd,state);
     if(state.pending) fail('Publishing decision already in flight.');
     if(Date.now()>=cmd.deadline) fail('The publishing decision timed out.');
-    const page={site:cmd.account.startsWith('https://x.com/')?'x':'linkedin',format:cmd.kind==='post'?(cmd.publish?.Kind||'image'):(cmd.thread===true?'thread':cmd.kind),
+    const page={site:cmd.site||cmd.network||(cmd.account?.startsWith('https://x.com/')?'x':'linkedin'),format:cmd.kind==='post'?(cmd.publish?.Kind||'image'):(cmd.thread===true?'thread':cmd.kind),
       step:state.history.length+1,history:[...state.history],summary:clean(summary,1800),
       options:options.map(({action,label},i)=>({id:i+1,action,label:clean(label,240)}))};
     if(typeof evidence!=='string' || Array.from(evidence).length>22000 || !evidence.startsWith('{'))

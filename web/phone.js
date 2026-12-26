@@ -30,7 +30,6 @@
       secret=null;
       note("Review illustrated posts, replies and messages in Safari on the same trusted Wi-Fi. A confirmed phone can send approved cards for 30 minutes. Keep Circle running on this Mac.");
       if(s.Config?.WorkspaceURL)note("This Mac forwards review requests to your online workspace. The pairing code stays on your local network.");
-      if(s.Paused){note("Resume the agent to start a review session.");return}
       if(!p.Addresses?.length){
         note("No private IPv4 network found. Connect this Mac to Wi-Fi and refresh.");
         button(panel,"Refresh network",()=>window.refresh(true));return;

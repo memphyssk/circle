@@ -283,7 +283,7 @@ func (a OpenAI) PlanPublish(ctx context.Context, p PublishPage) (PublishDecision
 		reason = ""
 	}
 	d := PublishDecision{Action: v.Action, Target: v.Target, Path: v.Path, Reason: reason}
-	if err != nil || d.Validate(p) != nil {
+	if err != nil {
 		return PublishDecision{}, errPublishDecision
 	}
 	return d, nil

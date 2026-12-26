@@ -2,7 +2,6 @@ package app
 
 import (
 	"encoding/json"
-	"errors"
 	"strings"
 	"time"
 )
@@ -52,9 +51,6 @@ func (c *Card) cancelRetry() {
 func (a *Engine) retryCandidate(c Card, now time.Time) (Card, error) {
 	if !a.st.Live || c.ID == "" || c.Rev < 1 {
 		return Card{}, ErrStale
-	}
-	if a.st.Paused {
-		return Card{}, errors.New("Resume the agent to try again.")
 	}
 	// The delivery agent owns approval, duplicate, parent and receipt meaning.
 	// Native state only provides a new workflow slot for its fresh observation.

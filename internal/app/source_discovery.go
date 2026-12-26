@@ -230,7 +230,7 @@ func (a *Engine) discoverSubscriptions(ctx context.Context) error {
 }
 
 func (a *Engine) discoveryActive(ctx context.Context) bool {
-	return ctx.Err() == nil && a.st.Live && !a.st.Paused && !a.backup.restoring && !a.deliveryNearLocked(a.now())
+	return ctx.Err() == nil && a.st.Live && !a.backup.restoring && !a.deliveryNearLocked(a.now())
 }
 
 func (a *Engine) discoverFrom(parent context.Context, resolve sourceResolver, read readSubscription) error {

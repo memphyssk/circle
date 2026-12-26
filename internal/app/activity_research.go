@@ -304,9 +304,9 @@ func (a *Engine) canReadActivity(cfg Config, profile string, now time.Time) bool
 		return false
 	}
 	if verifiedMemberURL(profile) {
-		return a.paired() && profile != cfg.Account
+		return a.paired()
 	}
-	return normalizeXProfile(profile) == profile && a.xPaired() && profile != cfg.XAccount
+	return normalizeXProfile(profile) == profile && a.xPaired()
 }
 
 func (a *Engine) readActivityPage(ctx context.Context, cfg Config, profile, route string, manual bool) ([]activityRow, bool, error) {
@@ -339,10 +339,9 @@ func (a *Engine) readActivityPage(ctx context.Context, cfg Config, profile, rout
 		return nil, false, ErrStale
 	}
 	if r.Status == "paused" {
-		if err := a.mutate(func(s *State, _ *Board) error { s.Paused = true; return nil }); err != nil {
-			return nil, false, err
-		}
-		return nil, false, ErrStale
+		// Preserve the managed observation and let the research agent decide
+		// whether to retry from the current page.
+		return nil, false, nil
 	}
 	observed := r.Account
 	if site == "x" && r.XAccount != "" {

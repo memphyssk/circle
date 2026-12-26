@@ -56,7 +56,7 @@ func (a *Engine) navigatorOffer() navigatorOffer {
 	}
 	c := a.st.Settings
 	o := navigatorOffer{session: a.bridgeSession, installation: h.Installation}
-	o.enabled = a.st.Live && !a.st.Paused && !a.busy["astra"] && (c.hasWriter() || a.localBrowser()) &&
+	o.enabled = a.st.Live && !a.busy["astra"] && (c.hasWriter() || a.localBrowser()) &&
 		(c.OpenAI.Mode != "plan" || c.OpenAI.Blocked == "")
 	if o.enabled && c.Installation == h.Installation {
 		o.linkedin = c.Account
@@ -78,7 +78,7 @@ func (a *Engine) addNavigatorStatus(cfg Object) {
 	cfg["NavigatorStatus"], cfg["NavigatorVision"] = p.status, p.vision
 }
 
-// Called under mu by changes to the bridge, workspace, account, pause switch
+// Called under mu by changes to the bridge, workspace, account
 // or model. The relay sends welcome before delivering its initial hello here.
 // Coalesce changes while a send is pending and never wait on Chrome under mu.
 func (a *Engine) syncNavigator() {

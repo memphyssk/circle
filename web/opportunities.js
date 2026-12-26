@@ -120,8 +120,7 @@
   button(actions,"Planner settings",()=>settings(data,s,canPlan),"btn","settings");
   if(canPlan){
    const run=button(actions,planning?"Planning…":"Run planner",()=>window.act("hubRun"),"btn primary","spark");
-   run.disabled=!!planning||s.Paused;
-   if(s.Paused)run.title="Resume the agent to plan."
+   run.disabled=!!planning;
   }else if(s.Live){
    button(actions,"Connect AI",()=>window.go("settings"),"link")
   }
@@ -217,7 +216,6 @@
     window.reviewCard(id)
    };
    const launch=button(detail,item.Label||"Open "+areas[item.Area],draft?queue:()=>open(item),"btn primary oh-launch");
-   if(draft&&s.Paused){launch.disabled=true;launch.title="Resume Circle to prepare this draft."}
    symbol(launch,"arrow");
    if(draft&&s.Ideas?.Writer&&s.Ideas.People?.length){
     const first=draft.Sources?.[0];

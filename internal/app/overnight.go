@@ -228,14 +228,14 @@ func (a *Engine) tickOvernight() {
 		return
 	}
 	now := a.now()
-	if !a.st.Paused && a.st.Briefing.Weekly && a.st.Real.Newsletter.Body == "" && !a.overnight.writing && !now.Before(a.overnight.nextEdition) && now.Hour() >= 8 && len(a.busy) == 0 {
+	if a.st.Briefing.Weekly && a.st.Real.Newsletter.Body == "" && !a.overnight.writing && !now.Before(a.overnight.nextEdition) && now.Hour() >= 8 && len(a.busy) == 0 {
 		a.overnight.nextEdition = now.Add(3 * time.Hour)
 		if t := a.st.Real.Newsletter.Created; t == 0 || now.Sub(time.UnixMilli(t)) >= 7*24*time.Hour {
 			_ = a.beginEdition(true)
 		}
 	}
 	r, cfg, o := &a.overnight, a.st.Backup, a.st.Briefing
-	if cfg.URL == "" || r.loading || cfg.Conflict || (!o.PendingDelete && (o.Off || a.st.Paused || cfg.Paused)) || r.origin == cfg.URL && now.Before(r.next) {
+	if cfg.URL == "" || r.loading || cfg.Conflict || (!o.PendingDelete && (o.Off || cfg.Paused)) || r.origin == cfg.URL && now.Before(r.next) {
 		return
 	}
 	c := cloudClient{cfg.URL, cfg.Secret, a.backup.transport}
@@ -279,7 +279,7 @@ func (a *Engine) tickOvernight() {
 			}
 			return
 		}
-		if !a.st.Live || a.st.Paused || a.st.Backup.Paused || a.st.Backup.Conflict {
+		if !a.st.Live || a.st.Backup.Paused || a.st.Backup.Conflict {
 			return
 		}
 		if res.Checked == 0 {

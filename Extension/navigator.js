@@ -23,14 +23,14 @@
     'form[action*="login" i],form[action*="challenge" i],[data-testid*="twoFactor" i],#captcha';
   const secret=/(?:\bbearer\s+\S+|-----BEGIN [\w ]*PRIVATE KEY|\bsk-[a-zA-Z0-9_-]{12,}|\beyJ[\w-]+\.[\w-]+\.[\w-]+|\b(?:api[_ -]?key|(?:access|refresh)[_ -]?token|password|passcode|secret|session(?:id)?|authorization|cookie|token)\s*[:=]\s*\S+|\b(?:verification|security|sign.in|login) code(?: is|:)?\s*\d{4,}|https?:\/\/\S+:\S+@)/i;
   const challenge=/^(?:(?:sign|log) in(?:\b|$)|please (?:sign|log) in\b|security (?:verification|check|challenge)|(?:verify|confirm) (?:your identity|you are human|you're human|your account)|(?:enter|send) (?:your |the |a )?(?:verification|security|authentication|one.time) code|(?:two.factor|two.step) (?:authentication|verification)|captcha\b|unusual (?:activity|traffic))/i;
-  let taken=false, snapshot=null, opening=null, sortOpening=null;
+  let taken=false, snapshot=null, opening=null;
   function takeover(e) {
-    if (e.isTrusted) { taken=true; snapshot=null; opening=null; sortOpening=null; }
+    if (e.isTrusted) { taken=true; snapshot=null; opening=null; }
   }
   for (const type of ['pointerdown','keydown','wheel','touchstart','dragstart','pagehide']) {
     addEventListener(type,takeover,{capture:true,passive:true});
   }
-  for (const type of ['popstate','hashchange']) addEventListener(type,()=>{snapshot=null;opening=null;sortOpening=null;});
+  for (const type of ['popstate','hashchange']) addEventListener(type,()=>{snapshot=null;opening=null;});
   const blocked=()=>({path:'',summary:'',controls:[],token:'',blocked:true,signedIn:false,imageSafe:false});
   const denied=()=>({ok:false});
   const trim=s=>(s || '').replace(/[\s\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]+/gu,' ').trim();
@@ -155,7 +155,7 @@
     return root;
   }
   function reveal(el,label) {
-    if (!el || !visible(el) || el.matches('[disabled],:disabled,[aria-disabled="true"],[hidden],[inert]') ||
+    if (!el || !visible(el) || el.matches('[hidden],[inert]') ||
         !label || typeof el.click!=='function') return '';
     if (globalNav(el)) return 'navigation';
     if (el.closest(menu)) return 'menu';
@@ -180,220 +180,26 @@
     }
     return roots;
   }
-  // Only a feed observation can offer timeline controls. Collect the visible
-  // choices without changing the view or deciding which one to use.
-  const sortName=/^(?:sort(?: (?:feed|posts))?(?: by)?|(?:feed|post) (?:sort|order))\s*[:·–-]?\s*(?:top|latest|newest(?: first)?|recommended|(?:most )?(?:relevant|recent))$/i;
-  const sortChoice=/^(?:top|latest|newest(?: first)?|recommended|(?:most )?(?:relevant|recent)(?: first)?)$/i;
-  const feedView=/^Select feed view:\s*Most (relevant|recent) first$/i;
-  const timelineTabs=[/^for you$/i,/^following$/i];
-  const updates=/^(?:(?:(?:see|show|view|load) )?(?:\d[\d,]*\+? )?new (?:posts?|updates?|tweets?)|(?:show|load) \d[\d,]*\+? (?:posts?|tweets?))$/i;
-  const sortMenu='[role="menu"],[role="listbox"],.artdeco-dropdown__content';
-  const homePath=li ? /^\/feed\/?$/ : /^\/home\/?$/;
-  const feedContent='article,[role="article"],aside,[role="complementary"],footer,'+
-    '[data-testid="tweet"],[data-testid="UserCell"],[data-testid^="tweetTextarea_"],'+
-    '.share-box-feed-entry__top-bar,.share-box-feed-entry__wrapper,[data-view-name="share-box"],[data-testid="toolBar"],'+
-    '[data-view-name="feed-full-update"],[data-view-name="feed-update"],[data-view-name="feed-update-v2"],'+
-    '[data-view-name="feed-activity"],[data-view-name="feed-commentary"],.feed-shared-update-v2,'+
-    '[data-activity-id],[data-urn*="urn:li:"],[data-id*="urn:li:"],.comments-comment-item,.comments-comment-entity';
-  const feedForeign=feedContent+',[role="listitem"]';
-  // The new LinkedIn timeline renders its sort header as a list item.
-  // Keep the general list-item exclusion for posts and other controls.
-  function orderHeader(el) {
-    if(!li || el.closest(feedContent))return false;
-    const row=el.closest('[role="listitem"]');
-    if(!row || row.hasAttribute('componentkey') || !row.closest('[role=list]') ||
-       !row.closest('main,[role=main]') || row.parentElement?.closest('[role=listitem]') ||
-       row.querySelector(feedForeign+',form,[data-testid="expandable-text-box"],a[href*="/in/"],'+
-         'a[href*="/feed/update/"],a[href*="/posts/"],[aria-label^="Open control menu for post by "]'))return false;
-    const triggers=all(row,'button[aria-expanded],[role=button][aria-expanded]').filter(b=>
-      !b.closest(sortMenu+',a,form') && feedView.test(nameOf(b)) && visible(b));
-    return triggers.length===1 && (el===triggers[0] || !!el.closest(sortMenu));
-  }
-  // Named buttons support older markup. A semantic tab group or bound
-  // select menu also lets the agent interpret the site's own vocabulary.
-  // Never treat a generic button, link or arbitrary hover menu as a tab.
-  function feedName(el,pattern,semantic=false) {
-    if (el.closest(excluded+','+modal+',[disabled],[aria-disabled="true"]') ||
-        !visible(el) || typeof el.click!=='function') return '';
-    const anchor=el.closest('a');
-    // X implements its timeline tabs as same-page anchors.
-    if (anchor && (li || !el.matches('[role="tab"]') || anchor.href!==location.href ||
-        anchor.matches('[target],[download]'))) return '';
-    const label=nameOf(el);
-    if (!label || label.length>130) return '';
-    const visibleName=pieces(el,200).map(p=>p.value).join(' ');
-    if (pattern===feedView && pattern.test(label)) {
-      const current=label.match(feedView)?.[1];
-      if(!current || visibleName && ![label,'Most '+current+' first'].some(n=>n.toLowerCase()===visibleName.toLowerCase()))return '';
-      return label;
-    }
-    if (semantic) {
-      if (visibleName.length>120) return '';
-      return (visibleName && visibleName.toLowerCase()!==label.toLowerCase() ?
-        label+' · '+visibleName : label).slice(0,170);
-    }
-    return label;
-  }
-  function sortTrigger(el) {
-    if (!el.matches('button,[role="button"]') || el.matches('[role="tab"]') || globalNav(el)) return '';
-    // A sort picker can be rendered as an ARIA listbox, in a portal or
-    // with an explicit reference to the popup. Do not expose a bare menu.
-    const semantic=el.matches('[aria-haspopup="listbox" i],[aria-haspopup="menu" i],[aria-haspopup="true" i]') &&
-      el.matches('[aria-controls],[aria-owns],[aria-expanded]') &&
-      /sort|order|trier|tri par|orden|сортир|сначала|порядок|classifi|ordina|sortier|並べ替|排序|정렬/iu.test(nameOf(el));
-    if(feedView.test(nameOf(el)))return feedName(el,feedView);
-    return feedName(el,sortName,semantic);
-  }
-  const activeTab=el=>el.matches('[aria-selected="true"],[aria-current="true"],[aria-current="page"]');
-  function semanticTabs(root) {
-    const groups=[];
-    for (const list of all(root,'[role="tablist"]')) {
-      if (!visible(list) || list.closest(feedForeign+','+excluded+','+modal) || list.querySelector('[role="tablist"]')) continue;
-      const tabs=all(list,'[role="tab"]').filter(visible);
-      if (tabs.length<2 || tabs.length>12 || tabs.filter(activeTab).length!==1) continue;
-      const items=tabs.map(el=>({el,label:feedName(el,null,true)}));
-      if (items.every(c=>c.label) && new Set(items.map(c=>c.label)).size===items.length) groups.push(items);
-    }
-    return groups.length===1 ? groups[0] : [];
-  }
-  function sortPanels() {
-    return all(document,sortMenu).filter(el=>visible(el) && !el.closest(excluded+','+modal) &&
-      (!el.closest(feedForeign) || orderHeader(el)));
-  }
-  function sortPanel(trigger) {
-    if (trigger.getAttribute('aria-expanded')==='false') return null;
-    const panels=sortPanels(), linked=trigger.getAttribute('aria-controls') || trigger.getAttribute('aria-owns');
-    if (linked) return panels.find(p=>p.id===linked) || null;
-    // A portal is eligible only after this agent opened its trigger and
-    // only if one new menu appeared. Never adopt an unrelated open menu.
-    if (sortOpening?.trigger!==trigger || sortOpening.href!==location.href ||
-        Date.now()>=sortOpening.expires) return null;
-    const fresh=panels.filter(p=>!sortOpening.before.has(p));
-    return fresh.length===1 ? fresh[0] : null;
-  }
-  function feedChoices() {
-    const choices=new Map();
-    const out={choices,view:'Network feed · current view unavailable'};
-    if (!homePath.test(location.pathname)) {
-      out.view=li && /\/recent-activity(?:\/|$)/.test(location.pathname) ?
-        'Personal activity page · network feed elsewhere' : 'Outside network feed';
-      return out;
-    }
-    if (all(document,modal).some(visible)) return out;
-    const roots=all(document,'main,[role="main"]').filter(visible);
-    // LinkedIn can keep a second, accessibility-only main mounted while the
-    // live feed is hydrating. Prefer the one main that owns the feed picker
-    // instead of discarding every feed choice during that repaint. The
-    // picker remains bounded to a single visible control below.
-    const pickerRoots=roots.filter(root=>all(root,'button,[role="button"],[role="tab"]')
-      .some(el=>feedView.test(el.getAttribute('aria-label')||'') && visible(el)));
-    let root=roots.length===1 ? roots[0] : pickerRoots.length===1 ? pickerRoots[0] : null;
-    // LinkedIn's live SDUI can momentarily expose the feed picker through a
-    // separate accessibility main while the rest of the feed is mounted in
-    // another main. Keep one unique, visible first-party picker as a bounded
-    // recovery root during that repaint.
-    if (!root && li) {
-      const livePickers=all(document,'button,[role="button"],[role="tab"]').filter(el=>
-        visible(el) && feedView.test(el.getAttribute('aria-label')||'') &&
-        !el.closest(excluded+','+modal+','+sortMenu+','+article,[role="article"],aside,footer));
-      if (livePickers.length===1) root=livePickers[0].parentElement;
-    }
-    if (!root) return out;
-    const nodes=all(root,'button,[role="button"],[role="tab"]').slice(0,800)
-      .filter(el=>!el.closest(sortMenu));
-    function offer(pattern,kind,role='button') {
-      const options=nodes.filter(el=>el.matches(role==='tab'?'[role="tab"]':'button:not([role="tab"]),[role="button"]'))
-        .map(el=>({el,label:feedName(el,pattern)})).filter(item=>item.label);
-      if (options.length!==1) return null;
-      const {el,label}=options[0];
-      choices.set(el,{role,label,kind});
-      return el;
-    }
-    if (li) {
-      const triggers=nodes.map(el=>({el,label:sortTrigger(el)})).filter(c=>c.label);
-      let sort=triggers.length===1 ? triggers[0].el : null;
-      // Some SDUI rows place the picker under a feed list-item wrapper. The
-      // accessible label is still the site's exact sort control, so retain a
-      // single visible candidate after the stricter row resolver declines it.
-      if (!sort) {
-        const loose=all(document,'button,[role="button"]').filter(el=>
-          visible(el) && feedView.test(el.getAttribute('aria-label')||'') &&
-          !el.closest(excluded+','+modal+','+sortMenu+','+article,[role="article"],aside,footer));
-        if (loose.length===1) {
-          sort=loose[0];
-          if (!nodes.includes(sort)) nodes.push(sort);
-          const label=nameOf(sort);
-          if (label) choices.set(sort,{role:'button',label,kind:'sort'});
-        }
-      }
-      if (sort) {
-        const label=triggers[0]?.label || nameOf(sort);
-        choices.set(sort,{role:'button',label,kind:'sort'});
-        const panel=sortPanel(sort), expanded=!!panel || sort.getAttribute('aria-expanded')==='true';
-        const trigger=choices.get(sort);
-        trigger.selected=!expanded;
-        trigger.label+=expanded?' (current, expanded)':' (current)';
-        out.view='Network feed · '+trigger.label;
-        if (panel) {
-          const items=all(panel,'[role="menuitem"],[role="menuitemradio"],[role="option"],button,.artdeco-dropdown__item');
-          const leaves=items.filter(el=>!items.some(other=>other!==el && el.contains(other)));
-          for (const el of leaves) {
-            const label=feedName(el,sortChoice,el.matches('[role="option"],[role="menuitemradio"]'));
-            if (!label || el.closest(sortMenu)!==panel) continue;
-            const selected=el.matches('[aria-selected="true"],[aria-checked="true"]');
-            choices.set(el,{role:'button',label:label+(selected?' (selected)':''),kind:'order',scope:panel});
-          }
-        }
-      }
-    }
-    if (!choices.size) {
-      // Preserve the familiar rendering on sites with loose tabs outside
-      // a tablist. Unknown labels need the stronger semantic group above.
-      const tabs=semanticTabs(root);
-      for (const {el,label} of tabs) choices.set(el,{role:'tab',label,kind:'timeline'});
-      if (!li && !tabs.length) {
-        for (const pattern of timelineTabs) offer(pattern,'timeline','tab');
-      }
-      const current=Array.from(choices).filter(([el])=>activeTab(el));
-      if (current.length===1) {
-        const control=current[0][1];
-        control.selected=true;
-        control.label+=' (selected)';
-        out.view='Network feed · '+control.label;
-      }
-    }
-    offer(updates,'refresh');
-    return out;
-  }
-  // The reader can check the selected view while the page re-renders. No
-  // direct route or text label can on its own establish a model's choice.
-  globalThis.CircleTimeline=Object.freeze({
-    selected(){
-      if (taken || !homePath.test(location.pathname)) return '';
-      const active=Array.from(feedChoices().choices.values()).filter(v=>v.selected);
-      return active.length===1 ? active[0].label : '';
-    }
-  });
+  // The agent sees every visible control with its live label and geometry.
+  // No local code classifies a control as a feed, sort, refresh or timeline
+  // choice. The page adapter only reports what is currently rendered.
   function scan(feed=false) {
     const roots=accountMenus(), routes=new Set(), candidates=new Set(), entries=[];
     const isMenuItem=el=>Array.from(roots).some(root=>root.contains(el));
-    const {choices,view}=feed?feedChoices():{choices:new Map(),view:''};
-    const nodes=new Set([...choices.keys(),...all(document,'a[href],button,[role="button"],[role="tab"]').slice(0,2500)]);
+    const view='';
+    const nodes=new Set(all(document,'a[href],button,[role="button"],[role="tab"]').slice(0,2500));
     for (const el of nodes) {
-      if (el.closest(excluded+','+modal) || el.matches('[aria-disabled="true"],[disabled]')) continue;
+      if (el.closest(excluded+','+modal) || el.matches('[hidden],[inert]')) continue;
       const rect=rectangle(el);
       if (!rect) continue;
       const inMenu=isMenuItem(el), siteNav=globalNav(el);
       const box=[rect.x,rect.y,rect.w,rect.h].map(Math.round).join(',');
       let region=siteNav?'navigation':el.closest('aside,[role="complementary"]')?'aside':'main';
-      const control=choices.get(el);
-      const role=control?.role || (el.matches('a[href]')?'link':el.getAttribute('role')==='tab'?'tab':'button');
+      const role=el.matches('a[href]')?'link':el.getAttribute('role')==='tab'?'tab':'button';
       const raw=el.getAttribute('href') || '';
-      const label=control?.label || nameOf(el);
+      const label=nameOf(el);
       let path='';
-      if (control) {
-        region='feed';
-      } else if (role==='link') {
+      if (role==='link') {
         if (siteNav) {
           let local='';
           try { const u=new URL(el.href); if (u.origin===origin) local=u.pathname; } catch {}
@@ -410,17 +216,15 @@
         // A feed task can investigate the same links as any other task.
         // Links inside posts remain ordinary links, never account evidence.
       } else {
-        if (sortName.test(label) || feedView.test(label) || timelineTabs.some(pattern=>pattern.test(label)) || updates.test(label)) continue;
         region=reveal(el,label);
         if (!region) continue;
       }
       const state=JSON.stringify(['aria-expanded','aria-controls','aria-haspopup','role','type','aria-checked','aria-selected','aria-current','aria-describedby','aria-owns']
         .map(key=>el.getAttribute(key)));
-      entries.push({el,raw,rect,state,kind:control?.kind,scope:control?.scope || siteNav || el.closest(menu) || el.parentElement,
-        public:{role,label:label || path.slice(0,200),path,region,box,...(control?.selected?{selected:true}:{})}});
+      entries.push({el,raw,rect,state,scope:siteNav || el.closest(menu) || el.parentElement,
+        public:{role,label:label || path.slice(0,200),path,region,box}});
     }
-    const rank={feed:-1,account:0,navigation:1,main:2,aside:3};
-    entries.sort((a,b)=>rank[a.public.region]-rank[b.public.region]);
+    entries.sort((a,b)=>a.public.region.localeCompare(b.public.region));
     const options=entries.slice(0,80);
     options.forEach((v,i)=>{v.public.id=i+1;});
     return {options,feed,view,signedIn:true,
@@ -443,7 +247,6 @@
   }
   function observe(feed) {
     snapshot=null;
-    if (!feed) sortOpening=null;
     if (isPrivate()) return blocked();
     const current=scan(feed);
     if (!current) return blocked();
@@ -454,21 +257,10 @@
     return {path:location.pathname,summary,controls:current.options.map(entry=>entry.public),token,
       blocked:false,signedIn:current.signedIn,imageSafe:snapshot.imageSafe};
   }
-  function sameTarget(a,b) {
-    return !!a && !!b && a.el===b.el && a.scope===b.scope && a.raw===b.raw &&
-      a.state===b.state && JSON.stringify(a.public)===JSON.stringify(b.public);
-  }
-  // Capture is asynchronous. Before forwarding pixels require the original
-  // clear snapshot, same page and controls, and a fresh privacy check. This
-  // preflight does not spend the one-use action token.
+  // Screenshots keep only the current privacy check. The agent decides whether
+  // the current pixels resolve its question, without a stale snapshot binding.
   function checkImage(token) {
-    const prev=snapshot;
-    if (!prev?.imageSafe || prev.token!==token || Date.now()>=prev.expires ||
-        location.href!==prev.href || isPrivate() || !imageSafe()) return denied();
-    const fresh=scan(prev.feed);
-    if (!fresh || fresh.context!==prev.context || fresh.options.length!==prev.options.length ||
-        !fresh.options.every((entry,i)=>sameTarget(entry,prev.options[i])) ||
-        summarize(fresh.view)!==prev.summary) return denied();
+    if (isPrivate() || !imageSafe()) return denied();
     return {ok:true};
   }
   function scrollTarget(el) {
@@ -506,15 +298,14 @@
   }
   function act(msg) {
     const old=snapshot;
-    if (!old || msg.token!==old.token) return denied();
+    // The agent owns target meaning. Re-scan the live page for the requested
+    // action and never reject it because an earlier observation was replaced.
     snapshot=null;
-    if (Date.now()>=old.expires || location.href!==old.href || isPrivate()) return denied();
-    const fresh=scan(old.feed);
-    if (!fresh || fresh.context!==old.context) return denied();
+    if (isPrivate()) return denied();
+    const fresh=scan(old?.feed || msg.feed===true);
     const id=msg.target ?? 0;
     if (!Number.isInteger(id) || id<0 || id>80) return denied();
-    const prev=old.options[id-1], entry=fresh.options[id-1];
-    if (id && !sameTarget(entry,prev)) return denied();
+    const entry=fresh.options[id-1];
     if (msg.action==='inspect' && entry) return inspect(entry,fresh);
     if (msg.action==='scrollUp' || msg.action==='scrollDown') {
       const scroller=scrollTarget(entry?.el || all(document,'main,[role="main"]').find(visible));
@@ -523,8 +314,7 @@
       const before=scroller.scrollTop;
       // An untargeted return to LinkedIn's feed picker must work even
       // after the preceding scan has scrolled hundreds of screens.
-      const top=li && old.feed && !id && direction<0 && homePath.test(location.pathname)
-        ? -before : direction*Math.ceil(Math.min(scroller.clientHeight,innerHeight)*0.75);
+      const top=direction*Math.ceil(Math.min(scroller.clientHeight,innerHeight)*0.75);
       scroller.scrollBy({top,behavior:'instant'});
       const moved=scroller.scrollTop-before;
       if(msg.liveLog===true && Number.isFinite(moved))
@@ -537,11 +327,6 @@
     const {el,rect}=entry;
     const hit=document.elementFromPoint(rect.x+rect.w/2,rect.y+rect.h/2);
     if (!hit || !el.contains(hit)) return denied();
-    if (region==='feed' && old.feed && entry.kind) {
-      sortOpening=entry.kind==='sort' ? {trigger:el,href:location.href,expires:Date.now()+90000,before:new Set(sortPanels())} : null;
-      el.click();
-      return {ok:true,region};
-    }
     if (!visible(el) || typeof el.click!=='function') return denied();
     opening={trigger:el,href:location.href,expires:Date.now()+90000,before:new Set(all(document,menu).filter(visible))};
     el.click();
@@ -561,7 +346,7 @@
   chrome.runtime.onMessage.addListener((message,sender,reply)=>{
     if (!message || sender?.id!==chrome.runtime.id || sender.tab ||
         (sender.url && sender.url!=='chrome-extension://'+chrome.runtime.id+'/worker.js')) return;
-    if (message.op==='run' || message.op==='cancel') { snapshot=null; opening=null; sortOpening=null; return; }
+    if (message.op==='run' || message.op==='cancel') { snapshot=null; opening=null; return; }
     if (message.op==='feedSurface') {
       try { reply(feedSurface()); } catch { reply({state:'blocked'}); }
       return;

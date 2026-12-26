@@ -22,7 +22,7 @@
   const o=s.Overnight, b=s.Backup;
   if(!s.Live||!o||!b?.Enabled)return;
   const {section,note,toggle,button,actions}=ui;
-  const active=o.Enabled&&!b.Paused&&!b.Conflict&&!s.Paused;
+  const active=o.Enabled&&!b.Paused&&!b.Conflict;
   const status=o.Loading?"Syncing":o.Pending?"Stopping":!o.Enabled?"Off":!active?"Paused":o.Message?"Needs attention":o.Checked?"Running":"Starting";
   const box=section(parent,"day","Overnight reading",status,status==="Running");
   note(box,"Every 30 minutes, Railway checks TechCrunch, VentureBeat and Hacker News while your Mac sleeps. The cloud job expires seven days after its last sync with Circle.");
@@ -82,7 +82,7 @@
    work=null;
    if(!s.Config?.AI)add(area,"small",null,"Connect OpenAI to write an original essay. Without a writer, Circle collects excerpts with links.");
    const row=add(area,"div","br-buttons");
-   btn(row,o.Writing?"Writing…":"Prepare draft",()=>{editorOpen=true;return window.act("editionCreate")},"btn primary").disabled=o.Writing||s.Paused;
+   btn(row,o.Writing?"Writing…":"Prepare draft",()=>{editorOpen=true;return window.act("editionCreate")},"btn primary").disabled=o.Writing;
    return;
   }
   const key=n.Created+"-"+n.Rev;

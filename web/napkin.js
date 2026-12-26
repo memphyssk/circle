@@ -21,7 +21,6 @@
   add(p,"p",(r.Network==="x"?"X":"LinkedIn")+" · Higgsfield · GPT Image 2.6 · One square PNG");
   const saved=s.Formats.Items.find(it=>it.Napkin?.Round===r.ID);
   if(saved){action(p,"Open saved sketch",()=>window.openFormat(saved.ID));return}
-  if(s.Paused)return;
   const bar=add(p,"div","","fm-row");
   action(bar,"Check image cost",async()=>{
    const price=await circle.call("napkinEstimate",args);
@@ -74,7 +73,6 @@
    return;
   }
   add(p,"div",job.Words,"fm-paper");
-  if(s.Paused){add(p,"p","Resume Circle to check your image.");return}
   const status=add(p,"p","Checking your Higgsfield image…");
   const check=async id=>{
    if(!p.isConnected)return;

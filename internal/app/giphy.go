@@ -117,7 +117,7 @@ func (f FormatLog) giphyRatings() []editor.Rating {
 // Only an asset ID and alt text cross this boundary. Fetch the original
 // directly from GIPHY, never trust an uploaded file labeled as a GIF.
 func (a *Engine) applyGiphy(p Params, now time.Time) (any, error) {
-	if !p.Live || !a.st.Live || a.st.Paused || p.phone != nil || p.telegram != nil || !gifID.MatchString(p.Data) {
+	if !p.Live || !a.st.Live || p.phone != nil || p.telegram != nil || !gifID.MatchString(p.Data) {
 		return nil, ErrStale
 	}
 	fmtDraft := p.Kind == "format"
@@ -142,7 +142,7 @@ func (a *Engine) applyGiphy(p Params, now time.Time) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !a.st.Live || a.st.Paused || !valid() {
+	if !a.st.Live || !valid() {
 		return nil, ErrStale
 	}
 	return true, a.mutate(func(s *State, b *Board) error {

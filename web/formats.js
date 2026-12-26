@@ -113,7 +113,7 @@
         if(ui===u){u.id=id;u.quote="";u.pitch=null;await window.refresh(true)}
       };
       const create=button(controls,data.Busy?"Preparing…":"Create draft",()=>makeDraft(),"btn primary");
-      create.disabled=data.Busy||s.Paused;
+      create.disabled=data.Busy;
       create.hidden=ink;
       if(s.Live&&s.Config?.AI&&["napkin","meme","video","case","roundup","experiment","prediction","debate"].includes(u.kind)){
         const briefKey=()=>JSON.stringify([u.kind,u.topic.trim(),u.goal.trim(),u.audience.trim(),u.network,u.source]);
@@ -126,7 +126,7 @@
             const c=window.conceptWinner(u.pitch);
             if(c&&c.Kind!=="text"&&c.Kind!=="napkin"&&(!s.GiphyOnly||c.Kind==="gif")){
               const take=button(preview,"Create draft with this idea",()=>makeDraft(u.pitch),"btn primary");
-              take.disabled=data.Busy||s.Paused||!!u.pitchBusy;
+              take.disabled=data.Busy||!!u.pitchBusy;
             }
             return;
           }
@@ -138,7 +138,7 @@
             const {Meme,MemeWhy,Scene}=u.pitch;
             return makeDraft({Meme,MemeWhy,Scene});
           });
-          take.disabled=data.Busy||s.Paused||!!u.pitchBusy;
+          take.disabled=data.Busy||!!u.pitchBusy;
         };
         drawPitch();
         plan.addEventListener("input",event=>{if(!preview.contains(event.target))drawPitch()});
@@ -151,7 +151,7 @@
             if(ui===u&&briefKey()===key){u.pitch={...result,key};if(result.ID)u.history=result.ID}
           }finally{u.pitchBusy=false;rerender()}
         });
-        pitch.disabled=s.Paused||!!u.pitchBusy;
+        pitch.disabled=!!u.pitchBusy;
         note(controls,s.GiphyOnly?"Create a draft and Circle will find and attach a GIPHY meme automatically. Comparing ideas is optional.":data.Critic?"A separate critic can pass on all five. Your private reviews and ratings are saved. No creator credits.":"Preview uses the writer. No draft or video credits are needed.");
       }
       note(controls,s.GiphyOnly&&s.Live&&u.kind!=="poll"&&!k.Consent?"The post goes to Today for review. Publishing still requires approval.":"Drafts use no approval slots until queued.");
@@ -193,7 +193,7 @@
     }else if(it.Motion&&window.renderAttachedClip){
       window.renderAttachedClip(preview,it,s,u);
     }else if(s.GiphyOnly&&it.Format!=="poll"){
-      note(preview,!kinds.some(k=>k.ID===it.Format)?"Saved package · Visual generation is paused.":info.Consent&&!it.Consent?"Circle will attach the meme automatically after contributor consent.":it.Status&&it.Status!=="review"&&it.Status!=="draft"?"Saved package":window.giphyStatus(s,it.CardID));
+      note(preview,!kinds.some(k=>k.ID===it.Format)?"Saved package · Visual generation is unavailable for this format.":info.Consent&&!it.Consent?"Circle will attach the meme automatically after contributor consent.":it.Status&&it.Status!=="review"&&it.Status!=="draft"?"Saved package":window.giphyStatus(s,it.CardID));
     }else if(textOnly){
       note(preview,"No media selected. Copy the text below for manual use, or compare new ideas.");
     }else if(it.Format==="poll"){
@@ -233,7 +233,7 @@
       const queue=button(buttons,"Add to review",async()=>{
         if(await call("formatQueue",{Data:await png(media)}))window.toast("Added to Today for review.");
       },"btn primary");
-      queue.disabled=info.Consent&&!it.Consent||s.Paused||!!it.Napkin&&!it.Napkin.Hash;
+      queue.disabled=info.Consent&&!it.Consent||!!it.Napkin&&!it.Napkin.Hash;
       queue.dataset.originalVisual="true";
       if(textOnly||s.GiphyOnly&&it.Format!=="poll")queue.hidden=true;
       button(buttons,"Discard draft",async()=>{if(window.confirm("Discard this draft?"))await call("formatDiscard")});

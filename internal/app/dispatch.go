@@ -21,7 +21,7 @@ func (a *Engine) Tick() {
 	a.tickOvernight()
 	a.syncTelegram()
 	a.kickFeed()
-	if !a.st.Live || a.st.Paused || a.busy["networkGrowth"] || a.busy["feedScan"] || a.busy["captureOwner"] || a.busy["monitor"] || a.busy["send"] || a.busy["read"] || a.busy["readX"] || a.busy["gmail"] || a.busy["connect"] {
+	if !a.st.Live || a.busy["networkGrowth"] || a.busy["feedScan"] || a.busy["captureOwner"] || a.busy["monitor"] || a.busy["send"] || a.busy["read"] || a.busy["readX"] || a.busy["gmail"] || a.busy["connect"] {
 		a.traceBusyDelivery()
 		return
 	}
@@ -110,7 +110,7 @@ func (a *Engine) Tick() {
 		a.busy["daily"] = true
 		a.changed()
 		go a.resumePlanning(now)
-	} else if cfg.Auto && cfg.MonitorMinutes > 0 && now.Hour() >= 8 && now.Hour() < 21 && len(a.busy) == 0 && a.st.Live && !a.st.Paused && now.Sub(time.UnixMilli(max(a.st.Real.Last["daily"], a.st.Real.Last["monitor"], a.st.Real.Last["catchup"], a.st.Real.Last["x.catchup"]))) >= time.Duration(cfg.MonitorMinutes)*time.Minute {
+	} else if cfg.Auto && cfg.MonitorMinutes > 0 && now.Hour() >= 8 && now.Hour() < 21 && len(a.busy) == 0 && a.st.Live && now.Sub(time.UnixMilli(max(a.st.Real.Last["daily"], a.st.Real.Last["monitor"], a.st.Real.Last["catchup"], a.st.Real.Last["x.catchup"]))) >= time.Duration(cfg.MonitorMinutes)*time.Minute {
 		_, _ = a.startJob("monitor", Params{Live: true})
 	} else if cfg.Auto && cfg.MonitorMinutes > 0 && len(a.busy) == 0 && !a.deliveryNearLocked(now) && a.dueXMeasurement(now) {
 		if _, err := a.startJob("readX", Params{Live: true, Source: "own"}); err == nil {
@@ -160,7 +160,7 @@ func (a *Engine) deliver(c Card) {
 			b.log(a.now(), "Post published", v.Title, ref)
 			return nil
 		})
-		ok := err == nil && !a.st.Paused && a.st.Live && a.publisherReady() == nil && a.now().UnixMilli() < c.Expires
+		ok := err == nil && a.st.Live && a.publisherReady() == nil && a.now().UnixMilli() < c.Expires
 		a.mu.Unlock()
 		c.Permalink = ref
 		if !ok {
@@ -243,7 +243,7 @@ func (a *Engine) daily(ctx context.Context, catchup bool) error {
 	start := a.now()
 	// Account and network suitability are decided by the connected agent from
 	// the live browser observation. The scheduler only tracks availability.
-	paired, xpaired := a.st.Live && !a.st.Paused, a.st.Live && !a.st.Paused
+	paired, xpaired := a.st.Live, a.st.Live
 	if catchup {
 		paired, xpaired = a.missedChecks(start)
 	}
@@ -349,7 +349,7 @@ func (a *Engine) daily(ctx context.Context, catchup bool) error {
 	if !catchup {
 		warn(a.dailyInterview(ctx))
 		a.mu.Lock()
-		if a.st.Live && !a.st.Paused {
+		if a.st.Live {
 			warn(a.mutate(func(_ *State, b *Board) error { b.planMission(a.now()); return nil }))
 		}
 		a.mu.Unlock()
@@ -381,7 +381,7 @@ func (a *Engine) daily(ctx context.Context, catchup bool) error {
 	}
 	if xpaired && !a.checkInterrupted(ctx) {
 		a.mu.Lock()
-		if a.st.Live && !a.st.Paused {
+		if a.st.Live {
 			warn(a.mutate(func(_ *State, b *Board) error {
 				if !cfg.hasWriter() {
 					b.xSuggestions(cfg.XAccount, a.now(), true)
@@ -396,7 +396,7 @@ func (a *Engine) daily(ctx context.Context, catchup bool) error {
 	}
 	if paired && ctx.Err() == nil {
 		a.mu.Lock()
-		if a.st.Live && !a.st.Paused {
+		if a.st.Live {
 			warn(a.mutate(func(s *State, b *Board) error {
 				b.reconnectDue(cfg.Account, a.now())
 				b.scoutDaily(cfg, a.now())
@@ -432,7 +432,7 @@ func (a *Engine) daily(ctx context.Context, catchup bool) error {
 func (a *Engine) planningStageLocked(now time.Time) string {
 	b, cfg := &a.st.Real, a.st.Settings
 	today := func(ms int64) bool { return ms > 0 && day(time.UnixMilli(ms).In(now.Location())) == day(now) }
-	if !a.st.Live || a.st.Paused || !today(b.Last["daily"]) {
+	if !a.st.Live || !today(b.Last["daily"]) {
 		return ""
 	}
 	if b.Mission.enabled() && b.Mission.Planned != day(now) && b.missionReady() && !today(b.Last["planning.mission"]) {
@@ -517,7 +517,7 @@ func (a *Engine) resumePlanning(start time.Time) {
 func (a *Engine) checkInterrupted(ctx context.Context) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return ctx.Err() != nil || a.st.Paused || !a.st.Live
+	return ctx.Err() != nil || !a.st.Live
 }
 
 // Let the daily job finish promptly when an approved delivery is due. Missed
@@ -525,7 +525,7 @@ func (a *Engine) checkInterrupted(ctx context.Context) bool {
 func (a *Engine) deferWeekly(ctx context.Context) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if ctx.Err() != nil || a.st.Paused || !a.st.Live {
+	if ctx.Err() != nil || !a.st.Live {
 		return true
 	}
 	return a.deliveryNearLocked(a.now())

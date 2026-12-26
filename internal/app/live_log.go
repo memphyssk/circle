@@ -383,9 +383,7 @@ func (a *Engine) traceBusyDelivery() {
 		return
 	}
 	why := "Another task is running"
-	if a.st.Paused {
-		why = "Agent paused"
-	} else if a.busy["send"] {
+	if a.busy["send"] {
 		why = "Another delivery is in progress"
 	} else if a.busy["feedScan"] {
 		why = "Reading feeds"

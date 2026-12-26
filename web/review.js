@@ -36,7 +36,7 @@ function retryLabel(c){
 // Only send the reviewed wording and a short sample from the same
 // network to this Mac. The native preview cannot approve or publish.
 function canRewriteOnMac(c){
- if(!c||!s.Live||s.Paused||!s.Config?.DeviceWriter||s.Revising===c.ID||
+ if(!c||!s.Live||!s.Config?.DeviceWriter||s.Revising===c.ID||
     c.Status!=="review"||c.Day!==s.Day||!c.Body||!c.Account||
     !["post","comment"].includes(c.Kind)||!["","x"].includes(c.Network||""))return false;
  if(c.Account!==(isX(c)?s.Config.XAccount:s.Config.Account))return false;

@@ -231,7 +231,7 @@ func (b *Board) mergeCampaigns(in campaignInput, drafts []editor.Campaign, cfg C
 }
 
 func (b *Board) queueCampaign(s *State, key string, now time.Time) error {
-	if !s.Live || s.Paused {
+	if !s.Live {
 		return ErrStale
 	}
 	for i, p := range b.Hub.Campaigns {

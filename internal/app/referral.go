@@ -105,7 +105,7 @@ func (a *Engine) suggestReferral(ctx context.Context, c Card, brief editor.Brief
 		return nil
 	}
 	a.mu.Lock()
-	if !a.st.Live || a.st.Paused || writerIdentity(cfg) != writerIdentity(a.st.Settings) || c.Account != a.st.Settings.ownerID(c.channel()).profile {
+	if !a.st.Live || writerIdentity(cfg) != writerIdentity(a.st.Settings) || c.Account != a.st.Settings.ownerID(c.channel()).profile {
 		a.mu.Unlock()
 		return nil
 	}

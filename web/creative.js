@@ -3,7 +3,7 @@
 (()=>{
  "use strict";
  const session={};
- window.giphyStatus=(s,id)=>s.Paused?"Automatic meme matching is paused.":s.GiphyRetry?.[id]>Date.now()?"Retrying GIPHY automatically…":"Finding a matching GIPHY meme…";
+ window.giphyStatus=(s,id)=>s.GiphyRetry?.[id]>Date.now()?"Retrying GIPHY automatically…":"Finding a matching GIPHY meme…";
  window.reviewGiphy=(page,c,s)=>{
    if(!page||!s.Live||!s.GiphyOnly)return;
    const it={...c,Standalone:true,CardID:c.ID,Format:"meme",Draft:{Title:c.Title,Caption:""},UseStill:!!(c.MentionURL||c.Thread?.length||s.Config?.DeviceBrowser)};
@@ -101,14 +101,14 @@
    const call=(method,values={})=>circle.call(method,{...args,...values});
    const redraw=()=>{if(ui.creative===u)u.render?.()};
    const run=async(label,fn)=>{
-     if(u.busy||state.Paused)return;
+     if(u.busy)return;
      u.error="";u.busy=label;redraw();
      try{await fn()}catch(e){u.error=e.message||"Unable to load media. Try again."}
      finally{u.busy="";redraw()}
    };
    const button=(p,title,fn,primary=false)=>{
      const b=add(p,"button",primary?"btn primary":"btn",title);b.type="button";
-     b.disabled=!!u.busy||state.Paused;b.onclick=fn;return b;
+     b.disabled=!!u.busy;b.onclick=fn;return b;
    };
    const search=()=>run("Finding reactions…",async()=>{
      u.matches=[];u.pick=null;u.searched=true;u.requested=true;
@@ -161,7 +161,7 @@
      applyPitch(await pitch(id));
    });
    const suggest=()=>{
-     if(u.mode==="muse"&&!it.Muse&&!u.meme&&!u.tried&&!u.busy&&!state.Paused)plan();
+     if(u.mode==="muse"&&!it.Muse&&!u.meme&&!u.tried&&!u.busy)plan();
    };
    function videoPane(body){
      const job=it.Muse;
@@ -170,7 +170,7 @@
        const options=add(label,"select");
        add(options,"option","","Match to this post").value="";
        for(const ref of state.Formats.Memes||[])add(options,"option","",ref.Name).value=ref.ID;
-       options.value=u.meme;options.disabled=!!u.busy||state.Paused;
+       options.value=u.meme;options.disabled=!!u.busy;
        options.onchange=()=>plan(options.value);
        const ref=reference(state,u.meme);
        if(!ref){
@@ -214,7 +214,7 @@
        note(body,"Estimated "+job.Credits+" credits · "+(job.ID?"Saved generation":"Waiting for the job ID"));
        if(job.ID&&!u.pick){
          button(body,"Check generation",()=>run("Checking generation…",()=>check(job.ID)));
-         if(!u.busy&&!u.error&&!state.Paused){
+         if(!u.busy&&!u.error){
            clearTimeout(u.timer);
            u.timer=setTimeout(()=>{
              if(shell.isConnected&&ui.creative===u&&u.mode==="muse"&&!u.pick)
@@ -331,13 +331,13 @@
          window.toast(only?"Saved the GIPHY meme for review.":"Saved the MP4 in Today for review.");
        }),true);
        use.disabled=true;
-       const ready=()=>{use.disabled=state.Paused||!!u.busy||!u.alt.trim()||!video.videoWidth||!Number.isFinite(video.duration)};
+       const ready=()=>{use.disabled=!!u.busy||!u.alt.trim()||!video.videoWidth||!Number.isFinite(video.duration)};
        video.onloadedmetadata=ready;
        video.onerror=()=>note(details,"This Mac could not play the clip. Choose another video.");
      }
    };
    u.render();
    suggest();
-   if(u.mode==="giphy"&&!u.searched&&!u.busy&&!state.Paused)search();
+   if(u.mode==="giphy"&&!u.searched&&!u.busy)search();
  };
 })();

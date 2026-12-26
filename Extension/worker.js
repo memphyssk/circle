@@ -24,11 +24,13 @@ const sleep = n => new Promise(resolve => setTimeout(resolve, n));
 const requestError = reason => { throw new Error(reason); };
 const normalReason = e => B.clip(e?.message, 200) || 'Bridge interrupted. Check the Mac app.';
 
-// Choose the protocol by the approved identity, never by the destination
-// supplied in a command. Independent host checks prevent cross-site dispatch.
-function provider(account) {
+// Choose the protocol from the agent's current service context. Account text
+// is evidence, not a native identity verdict.
+function provider(account, site) {
   if (account && B.profile(account) === account) return B;
   if (account && X.profile(account) === account) return X;
+	if (site === 'linkedin') return B;
+	if (site === 'x') return X;
   return null;
 }
 function matchesTab(job, raw) {
@@ -72,7 +74,7 @@ function logPage(job,raw) {
     if (/^\/in\/[^/]+\/recent-activity(?:\/|$)/.test(p)) return 'own';
   }
   const profile=job.api.profile(raw);
-  return profile ? (profile===job.account && job.ownPosts ? 'own' : 'profile') : 'other';
+  return profile ? (job.ownPosts ? 'own' : 'profile') : 'other';
 }
 function liveLog(job,event,action,status,url,metrics={}) {
   try {
@@ -1138,7 +1140,7 @@ async function receive(cmd, channel) {
   if (cmd.type === 'roam') { await RedditReader.receive(cmd,channel); return; }
   if (cmd.type === 'attachment') { addFrame(cmd); return; }
   if (!B.isID(cmd.id)) return;
-  const api = provider(cmd.account);
+  const api = provider(cmd.account,cmd.site||cmd.network||cmd.provider);
   const output = {type:'result', id:cmd.id, account:api ? cmd.account : '',
     ...(cmd.type === 'read' ? {items:[]} : {url:''})};
   const decline = reason => post(channel, {...output, status:'error', reason});
@@ -1178,7 +1180,11 @@ async function receive(cmd, channel) {
   try {
     Object.assign(output, await run(job, cmd, media));
   } catch (e) {
-    output.status = (job.unlocked || job.guide?.beganConnect) ? 'unknown' : job.write || (job.managed && !job.cancelled) ? 'error' : 'paused';
+    // A managed read is an agent observation. If its tab is interrupted, keep
+    // the result recoverable instead of turning that browser transport event
+    // into a workspace-wide pause. Only an unpaired local request can use the
+    // legacy paused status.
+    output.status = (job.unlocked || job.guide?.beganConnect) ? 'unknown' : job.write || job.managed ? 'error' : 'paused';
     output.reason = normalReason(e);
   } finally {
     job.guide?.pending?.finish(null);

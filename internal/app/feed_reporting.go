@@ -53,7 +53,7 @@ func (a *Engine) configureReports(p Params) (any, error) {
 
 func (a *Engine) syncReports() {
 	d := a.st.Reporting
-	if !a.st.Live || a.st.Paused || !d.valid() {
+	if !a.st.Live || !d.valid() {
 		d = reportDestination{}
 	}
 	if a.reporting.dest == d {
@@ -70,9 +70,7 @@ func (a *Engine) reportingView() Object {
 		return Object{"Enabled": false}
 	}
 	status := a.reporting.status
-	if a.st.Paused {
-		status = "Reporting paused."
-	} else if status == "" {
+	if status == "" {
 		status = "Waiting for the next scan."
 	}
 	return Object{"Enabled": true, "URL": d.URL, "Last": a.reporting.last, "Status": status}
@@ -81,7 +79,7 @@ func (a *Engine) reportingView() Object {
 // Only called after a new scan is committed. Never backfill the archive or
 // block a browser pass on the receiver. Ignore any instructions in a response.
 func (a *Engine) sendScanReport(s feedScan) {
-	if !a.st.Live || a.st.Paused || !a.st.Reporting.valid() || s.Version == "" {
+	if !a.st.Live || !a.st.Reporting.valid() || s.Version == "" {
 		return
 	}
 	ev, ok := scanReport(s)

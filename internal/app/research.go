@@ -162,7 +162,7 @@ func (b *Board) lookupSeed(it researchItem) (editor.Investigation, error) {
 func (a *Engine) researchCommand(method string, p Params) (any, error) {
 	b := a.st.board()
 	if method == "researchRun" {
-		if !a.st.Live || a.st.Paused || a.busy["daily"] || a.busy["research"] || a.busy["agentPlan"] {
+		if !a.st.Live || a.busy["daily"] || a.busy["research"] || a.busy["agentPlan"] {
 			return nil, errors.New("Resume your personal workspace and wait for the current search or brief to finish.")
 		}
 		if p.Research.Area == "person" && !a.st.Settings.hasWriter() {
@@ -247,7 +247,7 @@ func (a *Engine) lookupWith(ctx context.Context, it researchItem, automatic bool
 	b := a.st.board()
 	cfg := a.st.Settings
 	paid := b.Research.Paid
-	if !a.st.Live || a.st.Paused || paid && !researchPaid(cfg) || automatic && (b.Research.Off || !b.ownerReady() || day(time.UnixMilli(b.Research.Last)) == day(a.now())) {
+	if !a.st.Live || paid && !researchPaid(cfg) || automatic && (b.Research.Off || !b.ownerReady() || day(time.UnixMilli(b.Research.Last)) == day(a.now())) {
 		a.mu.Unlock()
 		return ErrStale
 	}
@@ -395,7 +395,7 @@ func (a *Engine) dailyResearch(ctx context.Context) error {
 	a.mu.Lock()
 	now := a.now()
 	b := a.st.board()
-	if !a.st.Live || a.st.Paused || b.Research.Off || !b.ownerReady() || a.busy["research"] || day(time.UnixMilli(b.Research.Last)) == day(now) {
+	if !a.st.Live || b.Research.Off || !b.ownerReady() || a.busy["research"] || day(time.UnixMilli(b.Research.Last)) == day(now) {
 		a.mu.Unlock()
 		return nil
 	}

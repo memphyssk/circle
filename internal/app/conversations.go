@@ -158,7 +158,7 @@ func (a *Engine) personalizeNetworks(ctx context.Context, started time.Time, cfg
 func (a *Engine) canPersonalize(c Card, cfg Config) bool {
 	b := &a.st.Real
 	now := a.now()
-	if !a.st.Live || a.st.Paused || c.Day != day(now) {
+	if !a.st.Live || c.Day != day(now) {
 		return false
 	}
 	if c.ID != "" {

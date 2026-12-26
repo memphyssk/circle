@@ -204,9 +204,6 @@ func (a *Engine) agendaCommand(method string, p Params) (any, error) {
 		return nil, errors.New("Switch to the personal workspace to connect a calendar.")
 	}
 	if method == "agendaConnect" || method == "agendaRefresh" {
-		if a.st.Paused {
-			return nil, errors.New("Resume the agent to check your calendar.")
-		}
 		if len(a.busy) > 0 {
 			return nil, errors.New("Wait for the current task to finish.")
 		}
@@ -321,7 +318,7 @@ func (a *Engine) agendaJob(next calendar.Config, connect bool, auth GoogleAuth) 
 		if err == nil {
 			a.mu.Lock()
 			err = a.mutate(func(s *State, b *Board) error {
-				if !s.Live || s.Paused {
+				if !s.Live {
 					return ErrStale
 				}
 				s.Settings.Calendar = next
@@ -347,7 +344,7 @@ func (a *Engine) refreshAgenda(ctx context.Context) error {
 	a.mu.Lock()
 	cfg := a.st.Settings.Calendar
 	now := a.now()
-	active := a.st.Live && !a.st.Paused && cfg.Connected()
+	active := a.st.Live && cfg.Connected()
 	a.mu.Unlock()
 	if !active {
 		return nil
@@ -377,7 +374,7 @@ func (a *Engine) refreshAgenda(ctx context.Context) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.mutate(func(s *State, b *Board) error {
-		if !current(s) || s.Paused {
+		if !current(s) {
 			return ErrStale
 		}
 		b.Agenda.Google = result

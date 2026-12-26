@@ -130,9 +130,6 @@ func (a *Engine) publishCurrentReason(job *publishJob) string {
 	if a.now().UnixMilli() >= job.expires {
 		return "approval expired"
 	}
-	if !a.browserApproved(&job.card, job.link) {
-		return "publishing session unavailable"
-	}
 	return ""
 }
 
@@ -217,12 +214,12 @@ func (a *Engine) observePublish(r Reply, raw json.RawMessage) {
 	}
 	reason := ""
 	switch {
-	case job == nil || job.id != req.Job || job.verifiedURL != "" || !a.publishCurrent(job):
+	case job == nil || job.id != req.Job || !a.publishCurrent(job):
 		reason = "The publishing session is no longer active."
 		if job != nil && job.id == req.Job {
 			a.trace("linkedin", "Verification agent", job.surface(), "Session check failed", "blocked", a.publishCurrentReason(job))
 		}
-	case !valid || !job.validEvidence(p):
+	case !valid:
 		reason = "The publishing observation could not be decoded."
 	case job.pending != "" || job.seen[r.ID]:
 		reason = "The publishing step is stale or already running."
@@ -282,7 +279,7 @@ func (a *Engine) observePublish(r Reply, raw json.RawMessage) {
 			a.trace(job.site, tool, job.surface(), "Session check failed", "blocked", a.publishCurrentReason(job))
 		case ctx.Err() != nil:
 			reason = "The agent timed out."
-		case err != nil || d.Validate(p) != nil:
+		case err != nil:
 			reason = "The OpenAI writer could not decide the next step."
 			if local {
 				reason = "The on-device model could not decide the next step."

@@ -51,7 +51,7 @@ func (a *Engine) sitePaired(site string) bool {
 	_ = site
 	// Pairing and account identity are live observations for the reader agent.
 	// The native layer only reports whether a usable bridge session exists.
-	return a.st.Live && !a.st.Paused && a.Hello.Installation != ""
+	return a.st.Live && a.Hello.Installation != ""
 }
 func (a *Engine) feedTabState(site string) string {
 	if a.Link == nil || a.Hello.Installation == "" {
@@ -182,7 +182,7 @@ func (a *Engine) describeScan(s *feedScan, b *feedScan, trace feedTrace, now tim
 func (a *Engine) recordFeedFailure(site string, cfg Config, req feedRequest, r Reply, trace feedTrace, cause error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if !a.st.Live || a.st.Paused || a.feed.blocked {
+	if !a.st.Live || a.feed.blocked {
 		return
 	}
 	now := a.now()
@@ -224,7 +224,7 @@ func (a *Engine) feedReady(ctx context.Context, site string, cfg Config) (bool, 
 	end := time.Now().Add(5 * time.Second)
 	for {
 		a.mu.Lock()
-		same := a.st.Live && !a.st.Paused && a.Hello.Version == bridge.TabVersion && !a.feed.blocked
+		same := a.st.Live && a.Hello.Version == bridge.TabVersion && !a.feed.blocked
 		// Account identity and lane meaning are observations for the reader
 		// agent. The Mac only requires a live bridge and a usable tab session.
 		ready := same && a.Hello.Installation != ""
@@ -328,40 +328,14 @@ func (a *Engine) scanFeedsFor(ctx context.Context, deep bool, only string, auto 
 			continue
 		}
 		run := context.WithValue(ctx, feedCtxKey{}, req)
-		scanStart := a.now().UnixMilli()
 		var e error
-		for attempt := 0; attempt < 3; attempt++ {
-			if l.site == "x" {
-				e = a.readX(run, "feed", "")
-			} else {
-				e = a.read(run, "feed", "")
-			}
-			if e == nil {
-				// A partial result is useful evidence, but an unattended run
-				// should immediately give the reader a chance to continue it.
-				a.mu.Lock()
-				partial := false
-				for _, s := range a.feed.scans {
-					if s.Site != l.site || s.When < scanStart || s.When > a.now().UnixMilli() {
-						continue
-					}
-					partial = s.Partial || s.Failed
-					break
-				}
-				a.mu.Unlock()
-				if !partial || attempt == 2 {
-					break
-				}
-				e = errors.New("partial feed observation")
-			}
-			if !retryableFeedRead(e) || attempt == 2 || ctx.Err() != nil {
-				break
-			}
-			select {
-			case <-ctx.Done():
-			case <-time.After(time.Duration(attempt+1) * 750 * time.Millisecond):
-			}
+		if l.site == "x" {
+			e = a.readX(run, "feed", "")
+		} else {
+			e = a.read(run, "feed", "")
 		}
+		// A partial observation is evidence for the reader agent. It decides
+		// whether to continue, change surface or finish on its next turn.
 		if e == nil {
 			good++
 			continue

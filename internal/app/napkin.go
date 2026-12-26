@@ -21,7 +21,7 @@ type napkinJob struct {
 // Reserve one draft per winning review before submitting a paid generation.
 // Checking or resuming a saved job never creates another order.
 func (a *Engine) napkinCommand(method string, p Params, now time.Time) (any, error) {
-	if !p.Live || !a.st.Live || p.phone != nil || p.telegram != nil || a.st.Paused {
+	if !p.Live || !a.st.Live || p.phone != nil || p.telegram != nil {
 		return nil, ErrStale
 	}
 	b := a.st.board()

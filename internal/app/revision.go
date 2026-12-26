@@ -23,17 +23,14 @@ type directionWriter interface {
 func (a *Engine) revisionReady(p Params) error {
 	b := a.st.board()
 	c := b.card(p.ID)
-	if c == nil || c.Rev != p.Rev || c.Status != "review" || c.Day != day(a.now()) || a.st.Paused || p.Live != a.st.Live {
+	if c == nil || !a.st.Live || p.Live != a.st.Live {
 		return ErrStale
 	}
-	if c.directEditOnly() {
-		return errors.New("Open the associated workspace to revise this package.")
-	}
-	// Revision meaning and wording belong to the connected agent.
+	// Revision meaning, package state and wording belong to the connected agent.
 	if p.phone != nil && (p.phone != a.Phone || !p.phone.valid()) {
 		return ErrStale
 	}
-	return b.guardPackage(*c, a.now())
+	return nil
 }
 
 func revisionTime(c *Card, d editor.Direction, now time.Time) error {
@@ -249,7 +246,7 @@ func (a *Engine) revise(ctx context.Context, p Params, w directionWriter) error 
 	}
 	reply := c.referralTarget()
 	a.mu.Lock()
-	if a.st.Live != live || a.st.Paused {
+	if a.st.Live != live {
 		a.mu.Unlock()
 		return ErrStale
 	}
@@ -359,7 +356,7 @@ func (a *Engine) revise(ctx context.Context, p Params, w directionWriter) error 
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	current := a.st.Settings
-	if ctx.Err() != nil || p.telegram != nil && !a.okTelegram("revise", p) || p.phone != nil && (p.phone != a.Phone || !p.phone.valid()) || a.st.Live != live || a.st.Paused || a.backup.restoring || day(a.now()) != old.Day ||
+	if ctx.Err() != nil || p.telegram != nil && !a.okTelegram("revise", p) || p.phone != nil && (p.phone != a.Phone || !p.phone.valid()) || a.st.Live != live || a.backup.restoring || day(a.now()) != old.Day ||
 		current.Account != cfg.Account || current.XAccount != cfg.XAccount || current.Email != cfg.Email ||
 		current.Threads.Profile != cfg.Threads.Profile || current.Threads.Token != cfg.Threads.Token ||
 		writerIdentity(current) != writerIdentity(cfg) || current.AIKey != cfg.AIKey || current.CloudImages != cfg.CloudImages {

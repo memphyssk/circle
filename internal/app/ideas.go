@@ -140,8 +140,8 @@ func (a *Engine) ideaCommand(method string, p Params) (any, error) {
 			return nil
 		})
 	}
-	if method != "ideaPlan" || a.st.Paused {
-		return nil, errors.New("Resume the agent before looking for opportunities.")
+	if method != "ideaPlan" {
+		return nil, errors.New("Choose idea planning before looking for opportunities.")
 	}
 	return a.startJob(method, p)
 }
@@ -182,7 +182,7 @@ func (a *Engine) planIdeas(ctx context.Context, p Params, planner ideaPlanner) e
 	if !live {
 		cfg = Config{}
 	}
-	if s.Paused || p.Live != live {
+	if p.Live != live {
 		a.mu.Unlock()
 		return ErrStale
 	}
@@ -242,7 +242,7 @@ func (a *Engine) planIdeas(ctx context.Context, p Params, planner ideaPlanner) e
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if ctx.Err() != nil || a.st.Paused || a.st.Live != live || day(a.now()) != day(start) || live && (a.st.Settings.Email != cfg.Email || a.st.Settings.Account != cfg.Account) {
+	if ctx.Err() != nil || a.st.Live != live || day(a.now()) != day(start) || live && (a.st.Settings.Email != cfg.Email || a.st.Settings.Account != cfg.Account) {
 		return ErrStale
 	}
 	return a.mutate(func(s *State, b *Board) error {

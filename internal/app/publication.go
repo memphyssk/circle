@@ -80,9 +80,6 @@ func (a *Engine) mediaCommand(method string, p Params) (any, error) {
 		}
 		return true, nil
 	}
-	if a.st.Paused {
-		return nil, errors.New("Resume the agent to prepare media.")
-	}
 	if a.giphyOnly {
 		c := b.card(p.ID)
 		if c == nil || c.FormatID == "" || b.formatItem(c.FormatID) == nil || b.formatItem(c.FormatID).Format != "poll" {

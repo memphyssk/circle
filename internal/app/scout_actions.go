@@ -255,9 +255,6 @@ func (a *Engine) scoutCommand(method string, p Params) (any, error) {
 				return ErrStale
 			}
 			if method == "scoutDraft" {
-				if s.Paused {
-					return errors.New("Resume Circle before preparing outreach.")
-				}
 				var err error
 				result, err = b.scoutQueue(r, q.Action, now)
 				return err

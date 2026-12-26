@@ -124,8 +124,8 @@ func (a *Engine) agentView() any {
 func (a *Engine) agentCommand(method string, p Params) (any, error) {
 	b := a.st.board()
 	if method == "agentPlan" || method == "agentChallenge" {
-		if a.st.Paused || a.busy["agentPlan"] || a.busy["agentChallenge"] || a.busy["daily"] || a.busy["astra"] || a.busy["research"] {
-			return nil, errors.New("Resume Circle and wait for the active task.")
+		if a.busy["agentPlan"] || a.busy["agentChallenge"] || a.busy["daily"] || a.busy["astra"] || a.busy["research"] {
+			return nil, errors.New("Wait for the active task to finish.")
 		}
 		if !b.canPlanForOwner() {
 			return nil, errors.New("Your agent is waiting for verified profile material. Check progress in Ask Me.")
@@ -263,7 +263,7 @@ func (a *Engine) planDay(ctx context.Context, automatic bool, client coordinator
 	b := a.st.board()
 	cfg, live := a.st.Settings, a.st.Live
 	now := a.now()
-	if a.st.Paused || !b.canPlanForOwner() || automatic && (b.Agent.Off || !live || day(time.UnixMilli(b.Agent.Last)) == day(now)) {
+	if !b.canPlanForOwner() || automatic && (b.Agent.Off || !live || day(time.UnixMilli(b.Agent.Last)) == day(now)) {
 		a.mu.Unlock()
 		return nil
 	}
@@ -282,7 +282,7 @@ func (a *Engine) planDay(ctx context.Context, automatic bool, client coordinator
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if ctx.Err() != nil || a.st.Live != live || a.st.Paused || cfg.Account != a.st.Settings.Account || cfg.XAccount != a.st.Settings.XAccount || !a.st.board().canPlanForOwner() || day(a.now()) != day(now) || a.st.Settings.AIKey != cfg.AIKey || a.st.Settings.OpenAI.Active != cfg.OpenAI.Active || a.st.Settings.OpenAI.Mode != cfg.OpenAI.Mode || automatic && a.st.board().Agent.Off {
+	if ctx.Err() != nil || a.st.Live != live || cfg.Account != a.st.Settings.Account || cfg.XAccount != a.st.Settings.XAccount || !a.st.board().canPlanForOwner() || day(a.now()) != day(now) || a.st.Settings.AIKey != cfg.AIKey || a.st.Settings.OpenAI.Active != cfg.OpenAI.Active || a.st.Settings.OpenAI.Mode != cfg.OpenAI.Mode || automatic && a.st.board().Agent.Off {
 		return ErrStale
 	}
 	fresh := a.agentSnapshot()
@@ -326,7 +326,7 @@ func (a *Engine) critique(ctx context.Context, id string, rev int, client coordi
 	a.mu.Lock()
 	b, cfg := a.st.board(), a.st.Settings
 	c := b.card(id)
-	if !a.st.Live || a.st.Paused || b.Agent.Quiet || c == nil {
+	if !a.st.Live || b.Agent.Quiet || c == nil {
 		a.mu.Unlock()
 		return ErrStale
 	}
@@ -349,7 +349,7 @@ func (a *Engine) critique(ctx context.Context, id string, rev int, client coordi
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if ctx.Err() != nil || !a.st.Live || a.st.Paused || a.st.Real.Agent.Quiet || owner != a.st.Real.Interview.Rev || cfg.XAccount != a.st.Settings.XAccount || !a.st.Real.canPlanForOwner() || cfg.Account != a.st.Settings.Account || started != day(a.now()) || a.st.Settings.AIKey != cfg.AIKey || a.st.Settings.OpenAI.Active != cfg.OpenAI.Active || a.st.Settings.OpenAI.Mode != cfg.OpenAI.Mode {
+	if ctx.Err() != nil || !a.st.Live || a.st.Real.Agent.Quiet || owner != a.st.Real.Interview.Rev || cfg.XAccount != a.st.Settings.XAccount || !a.st.Real.canPlanForOwner() || cfg.Account != a.st.Settings.Account || started != day(a.now()) || a.st.Settings.AIKey != cfg.AIKey || a.st.Settings.OpenAI.Active != cfg.OpenAI.Active || a.st.Settings.OpenAI.Mode != cfg.OpenAI.Mode {
 		return ErrStale
 	}
 	return a.mutate(func(_ *State, b *Board) error {

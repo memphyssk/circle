@@ -59,9 +59,6 @@ func (a *Engine) threadsCommand(method string, p Params) (any, error) {
 	}
 	cfg := a.st.Settings.Threads
 	if method == "threadsCompose" {
-		if a.st.Paused {
-			return nil, ErrStale
-		}
 		body := strings.TrimSpace(p.Body)
 		c := Card{Kind: "post", Network: "threads", Name: "@" + cfg.Profile.Username, Account: cfg.Profile.ID, Body: body,
 			Title: clip(strings.Join(strings.Fields(body), " "), 90), Source: "Your draft"}
@@ -141,7 +138,7 @@ func (a *Engine) sendThreads(ctx context.Context, c Card) (string, string, strin
 		defer a.mu.Unlock()
 		current := a.st.Real.card(c.ID)
 		now := a.now()
-		return a.st.Live && !a.st.Paused && current != nil && current.Status == "sending" &&
+		return a.st.Live && current != nil && current.Status == "sending" &&
 			c.At <= now.UnixMilli() && c.Expires > now.UnixMilli() && a.allowed(c) == nil
 	}
 	if !ready() {

@@ -75,7 +75,7 @@ func (a *Engine) telegramCommand(method string, p Params) (any, error) {
 	switch method {
 	case "telegramConnect":
 		token := strings.TrimSpace(p.Secret)
-		if cfg.Owner != 0 || t.pending != nil || t.connecting || a.st.Paused {
+		if cfg.Owner != 0 || t.pending != nil || t.connecting {
 			return nil, ErrStale
 		}
 		if !tgBotToken.MatchString(token) {
@@ -92,7 +92,7 @@ func (a *Engine) telegramCommand(method string, p Params) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		if !a.st.Live || a.st.Paused || a.st.Telegram.Owner != 0 || t.pending != nil {
+		if !a.st.Live || a.st.Telegram.Owner != 0 || t.pending != nil {
 			return nil, ErrStale
 		}
 		nonce := id()
@@ -101,7 +101,7 @@ func (a *Engine) telegramCommand(method string, p Params) (any, error) {
 		return "https://t.me/" + user.Username + "?start=" + nonce, nil
 	case "telegramConfirm":
 		pair := t.pending
-		if pair == nil || pair.cfg.Owner <= 0 || pair.code == "" || !a.now().Before(pair.expires) || a.st.Paused {
+		if pair == nil || pair.cfg.Owner <= 0 || pair.code == "" || !a.now().Before(pair.expires) {
 			return nil, ErrStale
 		}
 		if subtle.ConstantTimeCompare([]byte(pair.code), []byte(strings.TrimSpace(p.Secret))) != 1 {
@@ -138,7 +138,7 @@ func (a *Engine) telegramCommand(method string, p Params) (any, error) {
 func (a *Engine) syncTelegram() {
 	t := &a.telegram
 	cfg := a.st.Telegram
-	enabled := a.st.Live && !a.st.Paused && !cfg.Paused
+	enabled := a.st.Live && !cfg.Paused
 	paired := t.pending != nil && cfg.Owner != 0
 	if pair := t.pending; pair != nil {
 		if !enabled || cfg.Owner != 0 || !a.now().Before(pair.expires) {
@@ -181,7 +181,7 @@ func (s *telegramSession) pair(m tgMessage) error {
 	a := s.a
 	a.mu.Lock()
 	p := a.telegram.pending
-	if a.telegram.session != s || !a.st.Live || a.st.Paused || p == nil || !a.now().Before(p.expires) || p.cfg.Owner != 0 || p.nonce == "" || m.Text != "/start "+p.nonce {
+	if a.telegram.session != s || !a.st.Live || p == nil || !a.now().Before(p.expires) || p.cfg.Owner != 0 || p.nonce == "" || m.Text != "/start "+p.nonce {
 		a.mu.Unlock()
 		return nil
 	}
@@ -203,5 +203,5 @@ func (s *telegramSession) pair(m tgMessage) error {
 func (s *telegramSession) activeLocked() bool {
 	a := s.a
 	cfg := a.st.Telegram
-	return s.owner > 0 && a.telegram.session == s && a.st.Live && !a.st.Paused && !cfg.Paused && cfg.Bot == s.bot && cfg.Owner == s.owner && cfg.Token == s.api.token && s.ctx.Err() == nil
+	return s.owner > 0 && a.telegram.session == s && a.st.Live && !cfg.Paused && cfg.Bot == s.bot && cfg.Owner == s.owner && cfg.Token == s.api.token && s.ctx.Err() == nil
 }

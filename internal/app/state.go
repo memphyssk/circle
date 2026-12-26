@@ -315,6 +315,9 @@ func New(db DB, emit func(string, any)) (*Engine, error) {
 	if a.st.Version != 1 {
 		return nil, errors.New("This workspace requires a newer Circle build.")
 	}
+	// Global pausing was a desktop control. Task decisions now belong to the
+	// connected agent, so an older persisted pause cannot stop the workspace.
+	a.st.Paused = false
 	for _, b := range []*Board{&a.st.Demo, &a.st.Real} {
 		b.reconcileVisits(a.now())
 		if b.Last == nil {
@@ -365,7 +368,7 @@ func (b *Board) recordChanges(now time.Time) {
 // in-memory revision, including intent, before any provider can be invoked.
 func (a *Engine) mutate(f func(*State, *Board) error) error {
 	before, _ := json.Marshal(a.st)
-	wasLive, wasPaused := a.st.Live, a.st.Paused
+	wasLive := a.st.Live
 	previous := make(map[string]string, len(a.st.Real.Cards))
 	if wasLive {
 		for _, c := range a.st.Real.Cards {
@@ -395,13 +398,6 @@ func (a *Engine) mutate(f func(*State, *Board) error) error {
 		a.liveLog.waiting = nil
 		a.trace("circle", "Agent", "", "Personal workspace opened", "info", "")
 	} else if wasLive {
-		if wasPaused != a.st.Paused {
-			action := "Agent resumed"
-			if a.st.Paused {
-				action = "Agent paused"
-			}
-			a.trace("circle", "Agent", "", action, "info", "")
-		}
 		for _, c := range a.st.Real.Cards {
 			if prior := previous[c.ID]; prior != c.Status {
 				a.logCard(c, prior)

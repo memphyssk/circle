@@ -199,7 +199,7 @@ func (a *Engine) suggestReactions(ctx context.Context, started time.Time, cfg Co
 	if w == nil || !cfg.hasWriter() || ctx.Err() != nil {
 		return nil
 	}
-	valid := func() bool { return a.st.Live && !a.st.Paused && day(started) == day(a.now()) }
+	valid := func() bool { return a.st.Live && day(started) == day(a.now()) }
 	a.mu.Lock()
 	if !valid() {
 		a.mu.Unlock()

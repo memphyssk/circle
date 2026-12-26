@@ -50,7 +50,7 @@ func (a *Engine) roamView() Object {
 	ready := th.searchReady(now)
 	ok := mode != "" || ready
 	next := int64(0)
-	if (mode != "" || th.connected()) && !l.Off && a.st.Settings.Auto && !a.st.Paused {
+	if (mode != "" || th.connected()) && !l.Off && a.st.Settings.Auto {
 		if !ok {
 			now = time.UnixMilli(th.SearchRetry).In(now.Location())
 		}
@@ -145,7 +145,7 @@ func (a *Engine) roamCommand(method string, p Params) (any, error) {
 	return true, err
 }
 func (a *Engine) scheduleDiscussions(brief bool) {
-	if !a.st.Live || a.st.Paused || a.st.Real.Roam.Off || len(a.busy) > 0 || a.active != "" || a.backup.restoring {
+	if !a.st.Live || a.st.Real.Roam.Off || len(a.busy) > 0 || a.active != "" || a.backup.restoring {
 		return
 	}
 	now := a.now()
@@ -163,8 +163,8 @@ func (a *Engine) scheduleDiscussions(brief bool) {
 	_ = a.startDiscussions(true)
 }
 func (a *Engine) startDiscussions(automatic bool) error {
-	if !a.st.Live || a.st.Paused || a.backup.restoring || len(a.busy) > 0 || a.active != "" || a.deliveryNearLocked(a.now()) {
-		return errors.New("Resume Circle and wait for the active task or scheduled delivery to finish.")
+	if !a.st.Live || a.backup.restoring || len(a.busy) > 0 || a.active != "" || a.deliveryNearLocked(a.now()) {
+		return errors.New("Wait for the active task or scheduled delivery to finish.")
 	}
 	cfg := a.st.Settings
 	src := &a.st.Real
@@ -199,7 +199,7 @@ func (a *Engine) startDiscussions(automatic bool) error {
 	}
 	staleLocked := func() bool {
 		current := a.st.Settings
-		return !a.st.Live || a.st.Paused || a.backup.restoring || current.Account != cfg.Account || current.XAccount != cfg.XAccount ||
+		return !a.st.Live || a.backup.restoring || current.Account != cfg.Account || current.XAccount != cfg.XAccount ||
 			current.Reddit != cfg.Reddit || searchThreads && (current.Threads.Token != cfg.Threads.Token || current.Threads.Profile != cfg.Threads.Profile || current.Threads.Checked != cfg.Threads.Checked) ||
 			writerIdentity(current) != writerIdentity(cfg) || automatic && a.st.Real.Roam.Off
 	}

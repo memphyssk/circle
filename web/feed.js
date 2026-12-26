@@ -55,11 +55,11 @@
    // The reader agent owns lane completion and coverage meaning. The view
    // shows its supplied status without synthesizing an incomplete lane.
    const status=unavailable?problem:n.Status||"";
-   const retry=n.RetryKey && n.RetryBatch && !state.Paused && f.Enabled && !a.mismatch ?
+   const retry=n.RetryKey && n.RetryBatch && f.Enabled && !a.mismatch ?
      `<button type="button" class="btn flat" data-feed="analysis-retry" data-value="${site}" data-batch="${esc(n.RetryKey)}" title="Queue previously collected posts for another OpenAI analysis. Uses your plan or API. No browser scan.">Retry analysis for ${plural(n.RetryBatch,"post")}</button>`:"";
-   const action=!unavailable && !state.Paused && state.Config?.NavigatorEnabled===false?btn("accounts","Connect OpenAI","settings","","astra"):
+   const action=!unavailable && state.Config?.NavigatorEnabled===false?btn("accounts","Connect OpenAI","settings","","astra"):
      unavailable?btn("accounts",a.saved||a.visible?"Check account":"Set up","settings","",site):
-     `<button type="button" class="btn" data-feed="site-scan" data-value="${site}" title="Ask the agent to scan only the ${a.name} network feed." ${f.Active||state.Paused?"disabled":""}>${icon("refresh")}Scan ${a.name}</button>`;
+     `<button type="button" class="btn" data-feed="site-scan" data-value="${site}" title="Ask the agent to scan only the ${a.name} network feed." ${f.Active?"disabled":""}>${icon("refresh")}Scan ${a.name}</button>`;
    return `<section class="fd-site" data-network="${site}" aria-label="${a.name} feed">
     <div class="row"><button type="button" class="fd-site-title flex" data-feed="show-site" data-value="${site}" title="Show ${a.name} posts">${badge(site==="x")}${a.name} ${icon("arrow")}</button>${action}</div>
     <div class="fd-breakdown">${stats.join(" · ")}</div>
@@ -72,11 +72,11 @@
  function sync(state,f) {
   const c=state.Config||{}, paired=c.Connected||c.XConnected;
   const supported=socialAccount(c,"linkedin").canScan;
-  const ready=!!(state.Live && paired && supported && !state.Paused);
-  const stateText=!state.Live?"Demo workspace":state.Paused?"Agent paused":f.Active?"Scanning feeds":ready && c.NavigatorEnabled===false?"OpenAI needed for navigation":c.Bridge&&!supported?"Update Circle Bridge":!paired||!supported?"Waiting for Chrome":f.LastScan?"Last scan · "+when(f.LastScan):"Ready for first scan";
+  const ready=!!(state.Live && paired && supported);
+  const stateText=!state.Live?"Demo workspace":f.Active?"Scanning feeds":ready && c.NavigatorEnabled===false?"OpenAI needed for navigation":c.Bridge&&!supported?"Update Circle Bridge":!paired||!supported?"Waiting for Chrome":f.LastScan?"Last scan · "+when(f.LastScan):"Ready for first scan";
   const scan=(deep,label)=>`<button type="button" title="${deep?"Ask the agent to read the LinkedIn network feed by Top and Most recent, plus both X timelines. Follow-up profile visits may be visible.":"Check the main LinkedIn feed and both X timelines."}" class="btn ${deep?"primary":""}" data-feed="scan" data-value="${deep?"deep":"quick"}" ${f.Active?"disabled":""}>${icon(deep?"feed":"refresh")}${label}</button>`;
-  const controls=ready && c.NavigatorEnabled===false?btn("accounts","Connect OpenAI","settings","","astra"):ready?scan(false,"Quick scan")+scan(true,"Deep scan"):
-    !state.Live?"":state.Paused?btn("pause","Resume agent","play"):btn("accounts","Check accounts","settings","",c.XAccount&&!c.Account?"x":"linkedin");
+   const controls=ready && c.NavigatorEnabled===false?btn("accounts","Connect OpenAI","settings","","astra"):ready?scan(false,"Quick scan")+scan(true,"Deep scan"):
+    !state.Live?"":btn("accounts","Check accounts","settings","",c.XAccount&&!c.Account?"x":"linkedin");
   const totals=[["New today",f.Today],["Posts collected",f.Total],["Analyzed",f.Analyzed],["Pending",f.Pending]];
   const status=f.Status || (!state.Live?"Scans run in your personal workspace.":!ready?"":f.Pending?plural(f.Pending,"post")+" awaiting analysis.":"");
   const schedule=c.Auto?"Every 30 min · 7 AM–11 PM":"Scheduled scans off";
@@ -93,11 +93,11 @@
   const c=state.Config || {}, x=p.Site==="x";
   const review=state.Cards.find(card=>card.Kind==="comment" && (inReview(card)||verifiedDelivery(card)) && card.URL===p.URL && card.EvidenceID===p.ID);
   if(review) return control("review",verifiedDelivery(review)?"View result":review.Status==="review"?"Review draft":"View in Review",review.ID,undefined,"btn");
-  if(!p.CanReply || !p.ID || !p.Author || !p.Public || !p.Text || state.Paused || !p.Profile) return "";
+  if(!p.CanReply || !p.ID || !p.Author || !p.Public || !p.Text || !p.Profile) return "";
   if(state.People.some(person=>person.Muted && (x?person.XProfile:person.Profile)===p.Profile)) return "";
   if(x) {
-   if(!/^https:\/\/x\.com\/[A-Za-z0-9_]{1,15}\/status\/\d+$/.test(p.URL) || !p.URL.startsWith(p.Profile+"/status/") || p.Profile===c.XAccount || (state.Live&&!c.XAccount)) return "";
-  } else if(p.Site!=="linkedin" || !/^https:\/\/www\.linkedin\.com\/feed\/update\/urn:li:activity:\d{6,22}\/$/.test(p.URL) || p.Profile===c.Account || (state.Live&&!c.Account)) return "";
+   if(!/^https:\/\/x\.com\/[A-Za-z0-9_]{1,15}\/status\/\d+$/.test(p.URL)) return "";
+  } else if(p.Site!=="linkedin" || !/^https:\/\/www\.linkedin\.com\/feed\/update\/urn:li:activity:\d{6,22}\/$/.test(p.URL)) return "";
   return btn(x?"suggestX":"suggest",x?"Draft X reply":"Draft a comment","studio","",p.ID);
  }
  function evidence(p) {
@@ -444,7 +444,7 @@
     case "more":ui.limit+=20;update();return;
     case "analysis-retry":{
      const network=f.Networks?.[value];
-     if(saving||!state.Live||state.Paused||!f.Enabled||!["linkedin","x"].includes(value)||
+     if(saving||!state.Live||!f.Enabled||!["linkedin","x"].includes(value)||
         !network?.RetryKey||network.RetryKey!==b.dataset.batch)return;
      saving=true;
      b.disabled=true;
@@ -454,7 +454,7 @@
     }
     case "site-scan":
     case "scan":
-     if(saving||f.Active||!state.Live||state.Paused)return;
+     if(saving||f.Active||!state.Live)return;
      const params={Allow:value==="deep"};
      if(b.dataset.feed==="site-scan") {
       if(!["linkedin","x"].includes(value))return;

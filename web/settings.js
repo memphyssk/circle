@@ -35,7 +35,9 @@
     const saved = x ? config.XAccount : config.Account;
     const visible = x ? config.XObserved : config.Observed;
     const active = x ? config.XConnected : config.Connected;
-    const mismatch = !!(saved && visible && saved !== visible);
+    // The connected agent interprets the live account observation. A saved
+    // account is context and never blocks the current managed tab.
+    const mismatch = false;
     const state = x ? config.XState : config.LinkedInState;
     const keep = x ? config.XKeep : config.LinkedInKeep;
     const {outdated, newer, canControl} = bridgeStatus(config);
@@ -59,7 +61,7 @@
       outdated ? "See Accounts to match the Circle and Bridge versions." : "Start Chrome with Circle Bridge enabled."
     ] : Object.hasOwn(reports, state) ? reports[state] : ["Checking Chrome", ""];
     const attention = ["noScript","noAccess","signedOut","conflict","unidentified","unavailable"].includes(state);
-    const status = active ? "Connected" : mismatch ? "Profile mismatch" : visible ?
+    const status = active ? "Connected" : visible ?
       saved ? "Paired · verify in Accounts" : "Ready to pair" :
       saved ? "Paired · " + label[0].toLowerCase() + label.slice(1) : config.Bridge ? label : "Not paired";
     return {key, name, saved, visible, active, state, keep, status, mismatch, label, hint, canControl, attention, canScan: canControl && !!config.Version};
@@ -102,13 +104,13 @@
   }
   const note = (parent, text) => node(parent, "p", "note", text);
   const actions = parent => node(parent, "div", "actions");
-  function navigatorInfo(parent, config, paused, authBusy) {
+  function navigatorInfo(parent, config, authBusy) {
     const box = node(parent, "div", "navigator");
-    const enabled = !!config.NavigatorEnabled && !paused;
+    const enabled = !!config.NavigatorEnabled;
     const heading = node(box, "div", "heading");
     node(heading, "strong", "label", "AI navigation");
-    node(heading, "span", enabled ? "ok" : "state", paused ? "Paused" : authBusy ? "Checking OpenAI account" : enabled ? "On" : "OpenAI needed");
-    if (!enabled && !paused && !authBusy) {
+    node(heading, "span", enabled ? "ok" : "state", authBusy ? "Checking OpenAI account" : enabled ? "On" : "OpenAI needed");
+    if (!enabled && !authBusy) {
       button(heading, "OpenAI settings", () => window.openAccounts("astra"));
     }
     note(box, config.DeviceBrowser ? "Apple Intelligence on this Mac can read feeds and handle approved LinkedIn messages, X replies, and standard X image posts using text. Connect OpenAI for screenshot analysis, writing, invitations and other publishing formats." : "The agent can browse X and LinkedIn. Posts and replies require approval. Discover controls automatic connection requests and follows. Each decision uses your OpenAI plan, credits or API billing.");
@@ -211,11 +213,6 @@
       tabButtons[key] = button(tabs, label, () => select(key), "tab");
     }
     select(selected);
-    button(bar, s.Paused ? "Resume agent" : "Pause agent", () => apply("pause"), s.Paused ? "primary" : "");
-    if (s.Paused) {
-      const warning = node(page, "p", "warning", "Paused. Scheduled checks and new sends are on hold.");
-      bar.after(warning);
-    }
 
     const c = config;
     const growth = s.Scout?.Growth;
@@ -250,7 +247,7 @@
       node(steps,"li",null,"Circle finds each signed-in profile in its own tab. Confirm any new accounts below.");
     } else {
       note(chrome,"Circle uses a separate Chrome window for LinkedIn and X. Discussions uses temporary background tabs to read public Reddit pages.");
-      navigatorInfo(chrome, c, s.Paused, s.Astra?.Busy);
+      navigatorInfo(chrome, c, s.Astra?.Busy);
     }
     const bridge = actions(chrome);
     button(bridge, "Show extension", async () => {
@@ -287,7 +284,7 @@
       }
       if (saved) node(card, "p", "identity", "Paired · " + saved);
       if (signed && signed !== saved && !connected) node(card, "p", "identity", "Detected · " + signed);
-      if (mismatch) node(card, "p", "warning", "Return to the paired profile in Chrome. Circle cannot act for this other account.");
+      if (signed && saved && signed !== saved) node(card, "p", "note", "The agent will interpret the currently visible profile before acting.");
       const controls = actions(card);
       let keep;
       async function command(Action, Enabled = false) {
@@ -368,7 +365,7 @@
         if (x && connected) {
           for (const source of ["following","followers"]) {
             button(row, "Import " + source, () => apply("readX", {Source:source}, "Checking X " + source + ". See Activity for coverage."))
-              .disabled = !!s.Paused || jobs.length > 0;
+              .disabled = jobs.length > 0;
           }
         }
         button(row, "Unpair "+site, () => {
@@ -401,7 +398,7 @@
       secret.value = "";
       await apply("connect", params);
     }, "primary");
-    connect.disabled = !!s.Paused || signingIn;
+    connect.disabled = signingIn;
     if (c.Email || signingIn) {
       const row = actions(gmail);
       button(row, "Refresh status", () => window.refresh(true));
@@ -491,7 +488,6 @@
       note(storage, "The service stores your contacts, drafts, feed, history and connected service credentials. Scheduled tasks continue when you close Circle. Browser tasks require this Mac and Chrome.");
       note(storage, "Your workspace is already online. The optional export below is separate from Railway volume backups. Check the backup schedule in Railway.");
       note(storage, "The backup option below is an additional encrypted export. Its status is separate from Railway volume backups.");
-      note(storage, "Pause the agent here to hold new sends and scheduled checks. Backups are separate from this workspace.");
     }
     window.renderBackup?.(panels.cloud,s,{section,node,note,button,field,actions});
     window.renderWatch?.(panels.cloud,s,{section,node,note,button,field,actions,toggle});

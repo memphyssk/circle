@@ -36,7 +36,7 @@
   }
  }
  window.queuePublications=state=>{
-  if(active||state.Paused)return;
+  if(active)return;
   const nextScope=state.Day+"."+state.Live;
   if(scope!==nextScope){failures.clear();scope=nextScope}
   const c=state.Cards.find(c=>c.Status==="review"&&c.Manual&&c.FormatID&&(!state.GiphyOnly||item(state,c)?.Format==="poll")&&!failures.has(token(c))&&item(state,c));
@@ -56,7 +56,7 @@
   });
  };
  const archived=c=>s.GiphyOnly&&c.FormatID&&item(s,c)?.Format!=="poll"&&item(s,c)?.Motion?.Provider!=="giphy";
- const status=c=>archived(c)?"This saved package needs a GIPHY meme before approval.":s.Paused?"Resume the agent to prepare this package.":failures.get(token(c))||pending.get(token(c))||"Waiting to prepare media…";
+ const status=c=>archived(c)?"This saved package needs a GIPHY meme before approval.":failures.get(token(c))||pending.get(token(c))||"Waiting to prepare media…";
  window.preparePublication=(root,it)=>{
   const c=s.Cards.find(c=>c.ID===it.CardID);
   if(!c)return;
@@ -66,7 +66,7 @@
   }
   const k=token(c),el=document.createElement("p");
   el.className="pubState";el.dataset.token=k;el.textContent=status(c);root.append(el);
-  if(!s.Paused&&failures.has(k)){
+  if(failures.has(k)){
    const b=document.createElement("button");b.type="button";b.className="btn";b.textContent="Retry preparation";
    b.onclick=()=>{b.remove();failures.delete(k);window.queuePublications(s)};root.append(b);
   }

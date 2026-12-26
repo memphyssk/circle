@@ -19,7 +19,7 @@
  const lead=m=>m.Initiatives?.find(g=>g.ID===m.Objectives.Lead);
  window.renderDailyStrategy=(root,s)=>{
   root.replaceChildren(); const m=s.Mission,v=m?.Objectives;
-  if(!v || !m.Ready || !m.Enabled || !v.Lead || s.Paused)return;
+  if(!v || !m.Ready || !m.Enabled || !v.Lead)return;
   const goal=lead(m);
   if(!goal)return;
   const row=add(root,"div","obj-brief");

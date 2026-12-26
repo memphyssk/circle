@@ -77,7 +77,7 @@
   label.append("Allow a LinkedIn note");
   note.onchange=()=>{settings.Note=note.checked;request(false)};
   build(foot,"small","","Automatic skips review. Each network has its own limit, separate from the 20 regular cards.");
-  const reason=s.Paused?"Agent paused":!enabled?"Network growth is off":s.Jobs?.includes("networkGrowth")?"Looking for matches…":
+  const reason=!enabled?"Network growth is off":s.Jobs?.includes("networkGrowth")?"Looking for matches…":
    !available&&atLimit?"Network growth limit reached":s.Jobs?.length?"Waiting for the current task to finish":"";
   const setup=available&&!reason&&c.NavigatorEnabled===false;
   if(setup)btn(foot,"Check Chrome and OpenAI",()=>window.openAccounts("openai"),"link");

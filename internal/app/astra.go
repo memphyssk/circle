@@ -53,7 +53,7 @@ func (a *Engine) astraToken(ctx context.Context, id string) (string, error) {
 	a.mu.Lock()
 	cfg := a.st.Settings.OpenAI
 	before, ok := cfg.Find(id)
-	ready := a.st.Live && !a.st.Paused && !a.busy["astra"] && cfg.Mode == "plan" && cfg.Active == id
+	ready := a.st.Live && !a.busy["astra"] && cfg.Mode == "plan" && cfg.Active == id
 	a.mu.Unlock()
 	if !ready {
 		return "", ErrStale
@@ -83,7 +83,7 @@ func (a *Engine) astraToken(ctx context.Context, id string) (string, error) {
 	if !next.HasPlan() {
 		return "", errors.New("Reauthorize ChatGPT plan usage in Accounts.")
 	}
-	if !a.st.Live || a.st.Paused || a.busy["astra"] || cur.Blocked != "" {
+	if !a.st.Live || a.busy["astra"] || cur.Blocked != "" {
 		return "", ErrStale
 	}
 	return next.Access, nil
