@@ -1064,23 +1064,11 @@ func (a *Engine) feedView() Object {
 // Compatibility helper for callers that still request one feed story. New
 // planning paths use feedStories so the connected agent receives candidates.
 func (a *Engine) feedStory(now time.Time) (editor.Story, bool) {
-	rows := a.feedStories(now)
-	if len(rows) == 0 {
-		return editor.Story{}, false
-	}
-	// Retain the old single-row shape for compatibility callers. Live planning
-	// uses feedStories and never consumes this projection as a recommendation.
-	for _, p := range a.feed.posts {
-		if p.URL != rows[0].URL {
-			continue
-		}
-		if topics := feedSearchTopics(p); len(topics) > 0 {
-			rows[0].Title = topics[0]
-		}
-		rows[0].Summary = editor.InsightText(p.Insight.Angle)
-		break
-	}
-	return rows[0], true
+	_ = a
+	_ = now
+	// The single-story projection is retained only for old callers. Current
+	// planning uses feedStories and lets the connected agent choose.
+	return editor.Story{}, false
 }
 
 // feedStories projects analyzed public posts into the editorial input without
