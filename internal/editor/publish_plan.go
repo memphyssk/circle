@@ -150,28 +150,10 @@ func (p PublishPage) validBrief() bool {
 }
 
 func (p PublishPage) Validate() error {
-	if (p.Site != "x" && p.Site != "linkedin") || p.Step < 1 || p.Phase == "" && p.Step > 16 ||
+	if !navText(p.Site, 80) || strings.TrimSpace(p.Site) == "" || !navText(p.Format, 80) || strings.TrimSpace(p.Format) == "" || p.Step < 1 || p.Step > 4096 ||
+		!navText(p.Phase, 80) ||
 		!navText(p.Summary, 1800) || strings.TrimSpace(p.Summary) == "" ||
 		len(p.Options) < 1 || len(p.Options) > 24 || len(p.History) > 15 {
-		return errPublishPage
-	}
-	switch p.Format {
-	case "post", "image", "poll", "video", "gallery", "document", "comment":
-	case "reply", "invitation", "message", "reaction", "connect":
-		if p.Site != "linkedin" {
-			return errPublishPage
-		}
-	case "thread", "follow":
-		if p.Site != "x" {
-			return errPublishPage
-		}
-	default:
-		return errPublishPage
-	}
-	if p.Phase != "" && p.Phase != "verify" && p.Phase != "reconcile" {
-		return errPublishPage
-	}
-	if p.Phase != "" && p.Evidence == "" {
 		return errPublishPage
 	}
 	for _, obs := range []string{p.Evidence, p.Baseline} {
@@ -182,43 +164,9 @@ func (p PublishPage) Validate() error {
 	if p.Brief != nil && !p.validBrief() {
 		return errPublishPage
 	}
-	var seen [101]bool
+	var seen [1000001]bool
 	for _, o := range p.Options {
-		if o.ID < 1 || o.ID >= len(seen) || seen[o.ID] || !navText(o.Label, 240) || strings.TrimSpace(o.Label) == "" {
-			return errPublishPage
-		}
-		if p.Phase != "" {
-			switch o.Action {
-			case "confirm", "open", "profile", "wait", "parent", "scroll", "scrollUp", "navigate", "back":
-			case "proceed":
-				if p.Phase != "reconcile" {
-					return errPublishPage
-				}
-			default:
-				return errPublishPage
-			}
-			seen[o.ID] = true
-			continue
-		}
-		switch o.Action {
-		case "open", "focus", "inspect", "submit", "wait", "scroll", "close":
-		case "connect":
-			if p.Format != "connect" {
-				return errPublishPage
-			}
-		case "type":
-			if p.profileAction() {
-				return errPublishPage
-			}
-		case "deduplicate":
-			if p.Site != "x" || (p.Format != "comment" && p.Format != "thread") || p.Step < 3 {
-				return errPublishPage
-			}
-		case "attach":
-			if p.response() {
-				return errPublishPage
-			}
-		default:
+		if o.ID < 1 || o.ID >= len(seen) || seen[o.ID] || !navText(o.Action, 80) || strings.TrimSpace(o.Action) == "" || !navText(o.Label, 240) || strings.TrimSpace(o.Label) == "" {
 			return errPublishPage
 		}
 		seen[o.ID] = true
@@ -232,11 +180,8 @@ func (p PublishPage) Validate() error {
 }
 
 func (d PublishDecision) Validate(p PublishPage) error {
-	if !validDecisionPath(d.Action, d.Path) || d.Reason != "" && (p.Phase != "" || d.StopDetail() == "") {
+	if !navText(d.Action, 80) || strings.TrimSpace(d.Action) == "" || !navText(d.Reason, 240) || !validDecisionPath(d.Action, d.Path) {
 		return errPublishDecision
-	}
-	if d.Action == "stop" && d.Target == 0 {
-		return nil
 	}
 	if p.Validate() != nil {
 		return errPublishPage

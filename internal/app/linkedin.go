@@ -169,7 +169,10 @@ func (a *Engine) exchange(ctx context.Context, cmd Object, pic []byte, expires i
 func exchangeDeadline(now time.Time, expires int64, cmd Object) int64 {
 	window := 2 * time.Minute
 	kind, _ := cmd["kind"].(string)
-	if cmd["type"] == "execute" && publishKind(kind) {
+	// Agent-led exchanges keep the browser observation alive for a second
+	// decision and receipt pass. The marker is deliberately independent of a
+	// native kind list so a new agent action gets the same transport window.
+	if cmd["agentic"] == true || cmd["type"] == "execute" && publishKind(kind) {
 		window = 5 * time.Minute
 	}
 	return min(expires, now.Add(window).UnixMilli())
@@ -402,23 +405,9 @@ func (a *Engine) readLinkedIn(ctx context.Context, source, profile string, pin *
 			if strings.TrimSpace(o.ID) == "" || strings.HasPrefix(o.ID, "x:") || strings.TrimSpace(o.Author) == "" || strings.TrimSpace(o.Text) == "" || !strings.HasPrefix(o.URL, li) || len(o.Text) > 20000 {
 				continue
 			}
-			if o.Kind == "owner" || o.Kind == "own" && (o.Profile != cfg.Account || !postRE.MatchString(o.URL)) {
-				continue
-			}
-			if source == "own" {
-				switch o.Kind {
-				case "own", "reshare":
-					if o.Profile != cfg.Account || !postRE.MatchString(o.URL) {
-						continue
-					}
-				case "comment":
-					if commentParent(o.URL) == "" {
-						continue
-					}
-				default:
-					continue
-				}
-			}
+			// Kind, authorship, source attribution and ownership are reader-agent
+			// judgments. Preserve each bounded observation so the agent can
+			// interpret an unfamiliar or partially rendered LinkedIn row itself.
 			o.ID = clip(o.ID, 500)
 			if o.ID == "" {
 				o.ID = digest([]byte(o.URL + "\x00" + o.Text + "\x00" + o.Author))

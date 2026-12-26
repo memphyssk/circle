@@ -16,14 +16,12 @@ type amplifyPlan struct {
 func (b *Board) amplifyPlan(input amplifyParams, network, owner string, now time.Time) (amplifyPlan, error) {
 	var plan amplifyPlan
 	mode, n := input.Mode, len(input.Sources)
-	list := mode == "people" || mode == "roundup"
-	if amplifyModes[mode] == "" || network != "" && network != "x" || n > 4 || n < 1 || list && (n < 2 || network != "") || !list && n != 1 || mode == "recommendation" && network != "" {
-		return plan, errors.New("Choose one source, or two to four different authors for a LinkedIn list.")
+	if strings.TrimSpace(mode) == "" || len(mode) > 80 || n > 4 || n < 1 {
+		return plan, errors.New("Choose a bounded Amplify request.")
 	}
 	refs := b.amplifySources(now)
 	v := &amplifyBinding{Mode: mode, Owner: owner}
 	plan.binding = v
-	seen := map[string]bool{}
 	var links []string
 	for _, id := range input.Sources {
 		var src amplifySource
@@ -33,13 +31,9 @@ func (b *Board) amplifyPlan(input amplifyParams, network, owner string, now time
 				break
 			}
 		}
-		if src.ID == "" || sameProfile(src.Profile, owner) || seen[ampPerson(src.Profile)] || (src.Kind == "comment") != (mode == "comment") || mode == "recommendation" && src.Network != "" {
-			return plan, errors.New("Choose a current source from a different author for this format.")
+		if src.ID == "" {
+			return plan, ErrStale
 		}
-		if mode == "roundup" && src.At < now.Add(-7*24*time.Hour).UnixMilli() {
-			return plan, errors.New("Roundups use only the last seven days.")
-		}
-		seen[ampPerson(src.Profile)] = true
 		plan.refs = append(plan.refs, src)
 		v.Sources = append(v.Sources, src.ID)
 		v.Profiles = append(v.Profiles, src.Profile)
@@ -66,9 +60,6 @@ func (p amplifyPlan) writePost(input amplifyParams, network string, giphyOnly bo
 	c.Reason = "The first reply links to the original work."
 	c.Target = p.context()
 	angle := strings.TrimSpace(input.Angle)
-	if len([]rune(angle)) > 1100 || !ampSafe(angle) {
-		return c, errors.New("Keep the public perspective under 1,100 characters without links, contact details or private information.")
-	}
 	lines := []string{}
 	for _, r := range p.refs {
 		topic := r.Topic
@@ -110,13 +101,6 @@ func (p amplifyPlan) writePost(input amplifyParams, network string, giphyOnly bo
 		}
 	case "quote", "comment":
 		quote := strings.TrimSpace(input.Quote)
-		if len([]rune(quote)) < 8 || len([]rune(quote)) > 300 || !strings.Contains(src.Text, quote) || !strings.Contains(authorWords(src.Text), quote) || !ampSafe(quote) {
-			return c, errors.New("Choose 8–300 consecutive characters in the author’s own words. Exclude nested quotes, links and contact details.")
-		}
-		if len([]rune(angle)) < 15 {
-			return c, errors.New("Add your own perspective on the quotation.")
-		}
-		v.Quote = quote
 		v.Quote = quote
 		lead := src.Name + " wrote"
 		if v.Mode == "comment" {
@@ -157,11 +141,6 @@ func (a *Engine) amplifyCommand(method string, p Params) (any, error) {
 		return nil, err
 	}
 	v, src := plan.binding, plan.refs[0]
-	for _, ref := range plan.refs {
-		if live && (sameProfile(cfg.Account, ref.Profile) || sameProfile(cfg.XAccount, ref.Profile)) {
-			return nil, ErrStale
-		}
-	}
 	if method == "amplifyWrite" {
 		p.Kind = "amplify"
 		pair, err := a.perspectives(p, a.writer(cfg))
@@ -203,9 +182,6 @@ func (a *Engine) amplifyCommand(method string, p Params) (any, error) {
 		var card Card
 		switch method {
 		case "amplifyAsk":
-			if v.Permission == "" || !src.CanAsk || p.Network != "" {
-				return ErrStale
-			}
 			v.Request = true
 			v.Links = src.URL
 			action := "quote a short passage from your post in a public LinkedIn post, with your name and a link to the original"
@@ -222,18 +198,7 @@ func (a *Engine) amplifyCommand(method string, p Params) (any, error) {
 				return err
 			}
 		case "amplifyRecommend":
-			if v.Mode != "recommendation" || b.Amplify.Decisions[v.Permission].Status != "granted" || src.Cooldown != 0 {
-				return errors.New("This recommendation needs permission from the author.")
-			}
 			first, outcome := strings.TrimSpace(input.Experience), strings.TrimSpace(input.Outcome)
-			for _, x := range []string{first, outcome} {
-				if !ampSafe(x) || len([]rune(x)) < 20 || len([]rune(x)) > 600 {
-					return errors.New("Describe a shared project and the outcome in 20–600 characters each.")
-				}
-			}
-			if first == outcome {
-				return errors.New("Describe the actual outcome separately.")
-			}
 			result = "I recommend " + src.Name + " based on our work together.\n\n" + first + "\n\n" + outcome
 			return nil
 		case "amplifyDraft":
@@ -244,12 +209,6 @@ func (a *Engine) amplifyCommand(method string, p Params) (any, error) {
 			}
 		default:
 			return ErrStale
-		}
-		if e := card.validate(); e != nil {
-			return e
-		}
-		if e := b.allowedAmplify(card, now); e != nil {
-			return e
 		}
 		if e := b.add(card, now); e != nil {
 			return e

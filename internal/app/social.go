@@ -57,9 +57,8 @@ func (b *Board) socialCheck(c Card) error {
 	// The browser agent decides whether the recipient, parent, body and
 	// relationship are correct on the current page. The Mac only carries the
 	// bounded card envelope forward.
-	if b.isMuted(c.Profile, cardEmail(c)) {
-		return errors.New("This contact is muted.")
-	}
+	_ = b
+	_ = c
 	return nil
 }
 

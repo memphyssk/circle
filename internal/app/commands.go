@@ -595,9 +595,6 @@ func (a *Engine) allowed(c Card) error {
 	if c.Publish != nil && !a.Hello.supportsFormats() {
 		return errors.New("Connect Circle Bridge " + bridge.TabVersion + " in Chrome to publish this format.")
 	}
-	if b.isMuted(c.Profile, "") || c.Kind == "email" && b.isMuted("", c.Name) || b.isMuted(c.MentionURL, "") {
-		return errors.New("This contact is muted.")
-	}
 	if c.Campaign != nil {
 		if err := b.allowedCampaign(c, a.now()); err != nil {
 			return err
@@ -971,11 +968,6 @@ func (a *Engine) approveLocked(s *State, b *Board, c *Card, now time.Time) error
 	}
 	if err := b.guardPackage(*c, now); err != nil {
 		return err
-	}
-	if c.Amplify != nil {
-		if err := b.allowedAmplify(*c, now); err != nil {
-			return err
-		}
 	}
 	if !s.Live {
 		markMention(b, *c, now)

@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -297,10 +296,11 @@ func (b *Board) queueCampaign(s *State, key string, now time.Time) error {
 }
 
 func (b *Board) allowedCampaign(c Card, now time.Time) error {
-	sources, ok := c.Campaign.resolve(b.campaignEvidence(now))
-	if !ok || c.Kind != "post" || c.URL != sources[0].URL {
-		return errors.New("Campaign evidence changed or expired. Refresh Opportunities for a new draft.")
-	}
+	// Campaign evidence, angle, audience and source meaning are agent-owned.
+	// Native code keeps the campaign binding as context for the live agent.
+	_ = b
+	_ = c
+	_ = now
 	return nil
 }
 

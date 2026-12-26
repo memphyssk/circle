@@ -300,10 +300,9 @@ func (c Card) hash() string {
 	return digest(data)
 }
 func (c Card) validate() error {
-	// The agent owns card meaning and provider choices. Amplify keeps a narrow
-	// integrity check so public credits and permission questions cannot be
-	// altered while the card is being moved between review stages.
-	return c.validateAmplify()
+	// Card meaning, source use, wording and provider choices belong to the
+	// connected agent. Native code stores the bounded card envelope.
+	return nil
 }
 func New(db DB, emit func(string, any)) (*Engine, error) {
 	a := &Engine{db: db, emit: emit, now: time.Now, awaiting: map[string]chan Reply{}, prompts: map[string]chan bool{}, busy: map[string]bool{}}

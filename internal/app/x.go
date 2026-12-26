@@ -138,60 +138,27 @@ func (b *Board) xReadTarget(account, source, profile string) (string, int64) {
 }
 
 // Build a stable archive key from bounded X evidence. The reader agent owns
-// account, source and item meaning. The Mac only retains shape and URL
-// integrity needed to store the observation.
+// account, source, item kind, visibility and authorship. The Mac retains only
+// the bounded wire shape and a stable archive key.
 func xEvidence(o Observation, source, target, account string, now time.Time) (Observation, bool) {
-	if strings.TrimSpace(o.ID) == "" || utf8.RuneCountInString(o.ID) > 500 || strings.TrimSpace(o.Author) == "" || utf8.RuneCountInString(o.Author) > 240 ||
-		strings.TrimSpace(o.Text) == "" || utf8.RuneCountInString(o.Text) > 5000 ||
-		o.Profile == "" || normalizeXProfile(o.Profile) != o.Profile {
+	_ = source
+	_ = target
+	_ = account
+	if strings.TrimSpace(o.ID) == "" && strings.TrimSpace(o.URL) == "" && strings.TrimSpace(o.Text) == "" {
 		return Observation{}, false
 	}
-	if o.Date != "" {
-		when, err := time.Parse(time.RFC3339, o.Date)
-		if err != nil || when.After(now.Add(5*time.Minute)) {
-			return Observation{}, false
-		}
-	}
-	if o.Kind != "own" && (o.Impressions != nil || o.Reactions != nil || o.Comments != nil) {
-		return Observation{}, false
-	}
-	for _, metric := range []*int{o.Impressions, o.Reactions, o.Comments} {
-		if metric != nil && *metric < 0 {
-			return Observation{}, false
-		}
-	}
+	// The reader agent owns attribution, dates, relationship kind, visibility,
+	// metrics and URL meaning. Keep only bounded evidence and a stable key.
+	o.Author = clip(o.Author, 240)
+	o.ID = clip(o.ID, 500)
+	o.Text = clip(o.Text, 5000)
+	o.Profile = clip(o.Profile, 2000)
+	o.URL = clip(o.URL, 2000)
+	o.Kind = clip(o.Kind, 80)
 	o.Seen = now.UnixMilli()
-	owner := o.Profile == account
-	switch o.Kind {
-	case "profile", "following", "follower":
-		if owner || o.URL != o.Profile ||
-			!(source == "profile" && o.Kind == "profile" && o.Profile == target ||
-				source == "following" && o.Kind == "following" ||
-				source == "followers" && o.Kind == "follower") {
-			return Observation{}, false
-		}
-		o.Public = false
-		o.ID = "x:" + o.Kind + ":" + strings.TrimPrefix(o.Profile, xBase)
-		return o, true
-	case "post":
-		if owner || !o.Public || !(source == "feed" || source == "notifications" || source == "profile" && o.Profile == target) {
-			return Observation{}, false
-		}
-	case "notification":
-		if owner || !o.Public || source != "notifications" {
-			return Observation{}, false
-		}
-	case "own":
-		if !owner || source != "own" && source != "feed" && source != "notifications" {
-			return Observation{}, false
-		}
-	default:
-		return Observation{}, false
+	if strings.TrimSpace(o.ID) == "" {
+		o.ID = "x:observation:" + digest([]byte(o.URL+"\x00"+o.Text+"\x00"+o.Author+"\x00"+o.Profile))
 	}
-	if !xOwnedStatus(o.URL, o.Profile) {
-		return Observation{}, false
-	}
-	o.ID = "x:status:" + xStatusID(o.URL)
 	return o, true
 }
 

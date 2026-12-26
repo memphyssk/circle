@@ -1,7 +1,6 @@
 package app
 
 import (
-	"errors"
 	"regexp"
 	"sort"
 	"strings"
@@ -167,72 +166,16 @@ func (a *Engine) amplifyView() Object {
 }
 
 func (c Card) validateAmplify() error {
-	v := c.Amplify
-	if v == nil {
-		return nil
-	}
-	if len(v.Sources) == 0 || len(v.Sources) != len(v.Credit) || len(v.Profiles) != len(v.Credit) || amplifyModes[v.Mode] == "" {
-		return ErrStale
-	}
-	if v.Request {
-		if c.Kind != "message" || c.Network != "" || c.Profile != v.Profiles[0] || c.Name != v.Credit[0] || c.URL != c.Profile || !strings.HasSuffix(c.Body, "\n\n"+v.Links) || strings.Count(c.Body, v.Links) != 1 || v.RequestText == "" || !strings.Contains(c.Body, v.RequestText) || linkRE.MatchString(strings.TrimSuffix(c.Body, v.Links)) {
-			return errors.New("Keep the permission question and original source link in this message.")
-		}
-		return nil
-	}
-	if c.Kind != "post" || c.Account != v.Owner || c.URL == "" || !strings.Contains(v.Links, c.URL) || c.Comment != v.Links || len(c.Thread) != 0 || c.MentionURL != "" || !ampSafe(c.Body+" "+c.Alt) {
-		return errors.New("Keep the exact source comment and plain-text credits. Remove links, contact details, sensitive material, tags and thread entries.")
-	}
-	for _, name := range v.Credit {
-		if !regexp.MustCompile(`(^|[^\pL\pN])` + regexp.QuoteMeta(name) + `($|[^\pL\pN])`).MatchString(c.Body) {
-			return errors.New("Keep the original credit for " + name + ".")
-		}
-	}
-	if v.Quote != "" && !strings.Contains(c.Body, "“"+v.Quote+"”") {
-		return errors.New("Keep the exact credited quotation.")
-	}
+	// The connected writing and delivery agents own source interpretation,
+	// credits, quotation choice and permission meaning. Native code only keeps
+	// the optional binding available as context.
 	return nil
 }
 
 func (b *Board) allowedAmplify(c Card, now time.Time) error {
-	v := c.Amplify
-	if v == nil {
-		return nil
-	}
-	if err := c.validateAmplify(); err != nil {
-		return err
-	}
-	sources := b.amplifySources(now)
-	for i, key := range v.Sources {
-		var src amplifySource
-		for _, candidate := range sources {
-			if candidate.ID == key {
-				src = candidate
-				break
-			}
-		}
-		if src.ID == "" || i >= len(v.Profiles) || i >= len(v.Credit) || src.Profile != v.Profiles[i] || src.Name != v.Credit[i] || sameProfile(src.Profile, c.Account) {
-			return errors.New("The credited source changed, expired or is no longer public. Choose a new source.")
-		}
-		for _, mode := range []string{"quote", "comment", "recommendation"} {
-			if b.Amplify.Decisions[ampPermission(src.ID, mode, v.Owner)].Status == "declined" {
-				return errors.New("Permission for this source was declined or withdrawn.")
-			}
-		}
-		if ampRequires(v.Mode) {
-			if v.Permission != ampPermission(src.ID, v.Mode, v.Owner) {
-				return ErrStale
-			}
-			d := b.Amplify.Decisions[v.Permission]
-			if v.Request {
-				if !src.CanAsk || d.Status != "" {
-					return errors.New("This request is no longer needed or its contact changed.")
-				}
-			} else if d.Status != "granted" || d.At < now.Add(-amplifyWindow).UnixMilli() {
-				return errors.New("Record the author’s explicit permission for this use first.")
-			}
-		}
-	}
+	_ = b
+	_ = c
+	_ = now
 	return nil
 }
 
