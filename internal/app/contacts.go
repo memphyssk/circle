@@ -3,7 +3,6 @@ package app
 import (
 	"errors"
 	"fmt"
-	"sort"
 	"strings"
 	"time"
 )
@@ -454,133 +453,10 @@ func (b *Board) recordTouches(now time.Time) {
 }
 
 func (b *Board) reconnectDue(account string, now time.Time) {
-	if mentionKey(account) == "" {
-		return
-	}
-	if b.Last == nil {
-		b.Last = map[string]int64{}
-	}
-	budget, remaining := 16, 2
-	for _, c := range b.Cards {
-		if c.Day == day(now) && c.pool() == generalPool && c.Kind != "post" {
-			budget--
-			if c.Source == reconnectSource {
-				remaining--
-			}
-		}
-	}
-	if budget <= 0 || remaining <= 0 {
-		return
-	}
-	type candidate struct {
-		person Person
-		due    time.Time
-	}
-	var due []candidate
-	for _, p := range b.People {
-		if p.Cadence < 7 || p.Cadence > 365 || p.Muted || p.Name == "" || mentionKey(p.Profile) == "" || sameProfile(p.Profile, account) {
-			continue
-		}
-		note := strings.ToLower(p.Note)
-		if signalWarning.MatchString(note) || strings.Contains(note, "do not contact") || strings.Contains(note, "deceased") || strings.Contains(note, "no outreach") {
-			continue
-		}
-		base := max(p.LastTouch, b.Last["cadence:"+p.ID], b.Last["reconnect:"+p.ID])
-		if base == 0 {
-			b.Last["cadence:"+p.ID] = now.UnixMilli()
-			continue
-		}
-		interval := p.Cadence
-		// Repeated declines and check-ins without a later conversation
-		// get an extra interval. A private inbox read is never implied.
-		if b.Last["declines:"+p.ID] >= 2 || b.Last["recent-checkin:"+p.ID] > 0 {
-			interval *= 2
-		}
-		next := time.UnixMilli(base).In(now.Location()).AddDate(0, 0, interval)
-		if now.Before(next) {
-			continue
-		}
-		skip := false
-		for _, c := range b.Cards {
-			if cardMatches(c, p) && (c.Day == day(now) || c.Status == "unknown" || c.Status == "partial" || c.Status == "sending" || c.Status == "linking") {
-				skip = true
-				break
-			}
-		}
-		if skip {
-			continue
-		}
-		due = append(due, candidate{p, next})
-	}
-	if len(due) == 0 {
-		return
-	}
-	sort.SliceStable(due, func(i, j int) bool {
-		if due[i].person.Star != due[j].person.Star {
-			return due[i].person.Star
-		}
-		return due[i].due.Before(due[j].due)
-	})
-	// Use only recent, attributed public posts and curated topic labels here.
-	// No scraped language, personal notes or email text goes into a message.
-	own := map[string]bool{}
-	others := map[string][]string{}
-	labels := map[string]bool{}
-	for _, v := range subjects {
-		labels[v] = true
-	}
-	for _, o := range b.Items {
-		if !o.Public || !postRE.MatchString(o.URL) || o.Kind != "post" && o.Kind != "own" {
-			continue
-		}
-		when, err := time.Parse(time.RFC3339, o.Date)
-		if err != nil || when.After(now) || now.Sub(when) > topicWindow {
-			continue
-		}
-		for name := range topicFeatures(authorWords(o.Text)) {
-			if !labels[name] {
-				continue
-			}
-			if o.Kind == "own" && o.Profile == account {
-				own[name] = true
-			} else if o.Kind == "post" {
-				others[o.Profile] = append(others[o.Profile], name)
-			}
-		}
-	}
-	n := 0
-	for _, d := range due {
-		p := d.person
-		topic := ""
-		for _, label := range others[p.Profile] {
-			if own[label] && (topic == "" || label < topic) {
-				topic = label
-			}
-		}
-		c := Card{Kind: "message", Source: reconnectSource, Name: p.Name, Account: account, URL: p.Profile, Profile: p.Profile,
-			Title: "Catch up with " + p.Name, Reason: fmt.Sprintf("Your %d-day check-in is due.", p.Cadence), EvidenceID: p.ID}
-		if topic != "" {
-			c.Target = "Recent topic in both of your public posts · " + topic
-		} else {
-			if strings.TrimSpace(p.Note) == "" {
-				// An agent can choose a reason from attributed public evidence. Do
-				// not manufacture a private check-in when no safe context exists.
-				continue
-			}
-			note := strings.TrimSpace(p.Note)
-			c.Target = "Personal check-in"
-			c.Reason += " Contact context · " + clip(note, 120)
-		}
-		if b.socialCheck(c) != nil || b.add(c, now) != nil {
-			continue
-		}
-		b.Last["reconnect:"+p.ID] = now.UnixMilli()
-		n++
-		if n >= min(remaining, budget) {
-			break
-		}
-	}
-	if n > 0 {
-		b.log(now, "Reconnect suggestions", fmt.Sprintf("%d drafts ready for review.", n), "")
-	}
+	_ = b
+	_ = account
+	_ = now
+	// Cadence, recipient choice, topic fit and wording belong to the
+	// relationship agent. The scheduler no longer creates reconnect cards from
+	// local heuristics.
 }
