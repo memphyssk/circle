@@ -182,18 +182,20 @@ func readDiscovery(text string, aliases map[string]Opportunity) (Discovery, erro
 		return Discovery{}, errDiscoveryOutput
 	}
 	result := Discovery{Picks: []OpportunityPick{}, Gaps: []Capability{}}
+	seen := map[string]bool{}
 	for _, row := range picks {
 		var p OpportunityPick
 		if !discoveryObject(row, map[string]any{"id": &p.ID, "step": &p.Step, "reason": &p.Reason, "boost": &p.Boost}) {
 			return Discovery{}, errDiscoveryOutput
 		}
 		op, ok := aliases[p.ID]
-		if !ok || !safeDiscovery(p.Reason, 220) || !safeDiscovery(p.Step, 200) || unsafePublicDirection(p.Step+" "+p.Reason, op, aliases) {
+		if !ok || seen[p.ID] || p.Boost < -10 || p.Boost > 15 || !safeDiscovery(p.Reason, 220) || !safeDiscovery(p.Step, 200) || unsafePublicDirection(p.Step+" "+p.Reason, op, aliases) {
 			return Discovery{}, errDiscoveryOutput
 		}
 		// Relevance, priority, wording and whether a suggestion is public belong
 		// to the connected planning agent. Native code only resolves the opaque
 		// observation alias.
+		seen[p.ID] = true
 		p.ID = op.ID
 		result.Picks = append(result.Picks, p)
 	}

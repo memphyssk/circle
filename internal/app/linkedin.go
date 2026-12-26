@@ -25,10 +25,8 @@ type Reply struct {
 }
 
 func (a *Engine) paired() bool {
-	// Account pairing is an agent decision from the current browser
-	// observation. This helper now means only that the bridge can carry a
-	// request.
-	return a.st.Live && !a.st.Paused && a.Hello.Installation != "" && a.Link != nil
+	cfg := a.st.Settings
+	return cfg.Account != "" && a.Hello.Installation != "" && cfg.Installation == a.Hello.Installation && cfg.Account == a.Hello.Account && a.Link != nil
 }
 func (a *Engine) Attach(l Sender) {
 	a.mu.Lock()
@@ -74,6 +72,21 @@ func (a *Engine) Incoming(raw json.RawMessage) {
 			r.Items = nil
 			r.Reddit = nil
 			a.Hello = r
+			// A positive X identity or installation change revokes queued X
+			// approvals before the next dispatch. An unavailable tab only
+			// suspends work and can reconnect without destroying the review.
+			cfg := a.st.Settings
+			if a.st.Live && cfg.XAccount != "" &&
+				(r.XAccount != "" && r.XAccount != cfg.XAccount || r.Installation != "" && r.Installation != cfg.XInstallation) {
+				if err := a.mutate(func(_ *State, b *Board) error {
+					expireApprovals(b, a.now(), "x")
+					return nil
+				}); err != nil {
+					a.st.Paused = true
+					expireApprovals(&a.st.Real, a.now(), "x")
+					a.emit("notice", "X account changed. Saving approvals failed. Delivery paused.")
+				}
+			}
 			a.changed()
 		}
 	case "result":
@@ -107,16 +120,18 @@ func (a *Engine) Disconnected() {
 // LinkedIn and X share one transport. Account identity, destination and
 // permission meaning are chosen by the connected agent. The caller holds mu.
 func (a *Engine) browserInstallation(cmd Object) string {
+	cfg := a.st.Settings
+	account, _ := cmd["account"].(string)
 	target, _ := cmd["url"].(string)
 	read := cmd["type"] == "read"
 	if !a.st.Live || a.st.Paused || (!read && cmd["type"] != "execute") {
 		return ""
 	}
 	switch {
-	case strings.HasPrefix(target, li) && a.Hello.Installation != "":
-		return a.Hello.Installation
-	case strings.HasPrefix(target, xBase) && a.Hello.Installation != "":
-		return a.Hello.Installation
+	case strings.HasPrefix(target, li) && account == cfg.Account && a.paired() && (read || cfg.Write):
+		return cfg.Installation
+	case strings.HasPrefix(target, xBase) && account == cfg.XAccount && a.xPaired() && (read || cfg.XWrite):
+		return cfg.XInstallation
 	}
 	return ""
 }
@@ -132,6 +147,12 @@ func (a *Engine) browserApproved(c *Card, link bool) bool {
 	now := a.now()
 	v := a.st.Real.card(c.ID)
 	if v == nil || v.Expires > 0 && v.Expires <= now.UnixMilli() {
+		return false
+	}
+	if v.Status != "approved" && v.Status != "sending" && v.Status != "linking" && v.Status != "retrying" {
+		return false
+	}
+	if v.Amplify != nil && a.st.Real.allowedAmplify(*v, now) != nil {
 		return false
 	}
 	// Account, destination, wording, media and receipt meaning belong to the
@@ -193,6 +214,12 @@ func (a *Engine) exchangeCard(ctx context.Context, cmd Object, pic []byte, expir
 	if len(pic) > 0 {
 		const size = 384 * 1024
 		for i := 0; i < len(pic); i += size {
+			a.mu.Lock()
+			stillApproved := a.browserApproved(c, link)
+			a.mu.Unlock()
+			if !stillApproved {
+				return Reply{}, errBrowserApproval
+			}
 			frame := Object{"type": "attachment", "id": key, "installation": installation, "account": account, "deadline": expires, "index": i / size, "count": (len(pic) + size - 1) / size, "chunk": base64.StdEncoding.EncodeToString(pic[i:min(len(pic), i+size)])}
 			if err := l.Send(frame); err != nil {
 				return Reply{}, err
@@ -267,9 +294,20 @@ func (a *Engine) readLinkedIn(ctx context.Context, source, profile string, pin *
 		target = cfg.Account + "recent-activity/all/"
 	case "profile":
 		target = profile
-		// Profile scope and freshness are selected by the reader agent from the
-		// live page. A saved star is context, never a native access gate.
-		if watch := a.allowFeedWatch(ctx, "linkedin", profile); watch {
+		watch := a.allowFeedWatch(ctx, "linkedin", profile)
+		if !watch {
+			for _, person := range b.People {
+				if sameProfile(person.Profile, profile) {
+					watch = true
+					break
+				}
+			}
+		}
+		if !watch {
+			a.mu.Unlock()
+			return errors.New("Profile read requires a saved relationship or a feed watch permit.")
+		}
+		if a.allowFeedWatch(ctx, "linkedin", profile) {
 			last = now.Add(-6 * 24 * time.Hour).UnixMilli()
 		}
 	default:
@@ -361,8 +399,25 @@ func (a *Engine) readLinkedIn(ctx context.Context, source, profile string, pin *
 		count := 0
 		for _, o := range r.Items {
 			o.Details = nil
-			if strings.TrimSpace(o.ID) == "" && strings.TrimSpace(o.Text) == "" && strings.TrimSpace(o.URL) == "" {
+			if strings.TrimSpace(o.ID) == "" || strings.HasPrefix(o.ID, "x:") || strings.TrimSpace(o.Author) == "" || strings.TrimSpace(o.Text) == "" || !strings.HasPrefix(o.URL, li) || len(o.Text) > 20000 {
 				continue
+			}
+			if o.Kind == "owner" || o.Kind == "own" && (o.Profile != cfg.Account || !postRE.MatchString(o.URL)) {
+				continue
+			}
+			if source == "own" {
+				switch o.Kind {
+				case "own", "reshare":
+					if o.Profile != cfg.Account || !postRE.MatchString(o.URL) {
+						continue
+					}
+				case "comment":
+					if commentParent(o.URL) == "" {
+						continue
+					}
+				default:
+					continue
+				}
 			}
 			o.ID = clip(o.ID, 500)
 			if o.ID == "" {
@@ -457,7 +512,7 @@ func (a *Engine) sendLinkedIn(ctx context.Context, c Card, link bool) (string, s
 		u = li + "feed/"
 		pic = c.Image
 	}
-	cmd := Object{"type": "execute", "account": c.Account, "approved": c.Approved, "kind": kind, "url": u, "body": body, "author": author, "targetText": target}
+	cmd := Object{"type": "execute", "account": c.Account, "approved": c.Approved, "kind": kind, "url": u, "body": body, "author": author, "targetText": target, "agentic": true, "judgment": true}
 	if isSocial(kind) || (kind == "comment" && !link && c.Profile != "") {
 		cmd["profile"] = c.Profile
 		cmd["approved"] = c.Approved

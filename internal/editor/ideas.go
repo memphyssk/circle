@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -120,6 +121,11 @@ func (a OpenAI) Plan(ctx context.Context, b IdeaBrief) ([]Idea, error) {
 			return nil, errIdeaInput
 		}
 		seen[p.ID] = true
+		for _, c := range p.Channels {
+			if c != "email" && c != "message" {
+				return nil, errIdeaInput
+			}
+		}
 		name := firstName(p.Name)
 		if p.Name != "" && name != p.Name {
 			p.Context = strings.ReplaceAll(p.Context, p.Name, name)
@@ -152,6 +158,7 @@ func (a OpenAI) Plan(ctx context.Context, b IdeaBrief) ([]Idea, error) {
 		return nil, errIdeaOutput
 	}
 	out := []Idea{}
+	used := map[string]bool{}
 	for _, row := range envelope["ideas"] {
 		v := Idea{}
 		fields := map[string]*string{"sourceID": &v.SourceID, "personID": &v.PersonID, "channel": &v.Channel, "subject": &v.Subject, "body": &v.Body, "reason": &v.Reason, "scenario": &v.Scenario}
@@ -165,12 +172,13 @@ func (a OpenAI) Plan(ctx context.Context, b IdeaBrief) ([]Idea, error) {
 			*target = *row[name]
 		}
 		index, ok := people[v.PersonID]
-		if !ok || sources[v.SourceID] == "" {
+		if !ok || used[v.PersonID] || sources[v.SourceID] == "" || !slices.Contains(b.People[index].Channels, v.Channel) || !validIdea(v, b.People[index].Name) {
 			return nil, errIdeaOutput
 		}
 		// Recipient fit, channel choice, wording, originality and salutation
 		// belong to the connected planning agent. Native code only resolves the
 		// opaque source and person aliases.
+		used[v.PersonID] = true
 		v.PersonID, v.SourceID = b.People[index].ID, sources[v.SourceID]
 		out = append(out, v)
 	}
@@ -178,14 +186,24 @@ func (a OpenAI) Plan(ctx context.Context, b IdeaBrief) ([]Idea, error) {
 }
 
 func validIdea(v Idea, name string) bool {
-	_ = name
-	return validIdeaField(v.Subject, 110, false) && validIdeaField(v.Reason, 340, false) &&
-		validIdeaField(v.Scenario, 150, false) && validIdeaField(v.Body, 800, true)
+	if v.Channel == "message" && v.Subject != "" || v.Channel == "email" && !validIdeaField(v.Subject, 110, false) {
+		return false
+	}
+	return validIdeaField(v.Reason, 340, false) && validIdeaField(v.Scenario, 150, false) &&
+		validIdeaField(v.Body, 800, true) && english(v.Body) && english(v.Reason) &&
+		ideaGreetingMatches(v.Body, name)
+}
+
+func ideaGreetingMatches(body, name string) bool {
+	if g := ideaGreeting.FindStringSubmatch(body); len(g) > 0 && !strings.EqualFold(strings.TrimSpace(g[1]), firstName(name)) {
+		return false
+	}
+	return true
 }
 
 func validIdeaField(s string, limit int, multiline bool) bool {
-	if !utf8.ValidString(s) || strings.TrimSpace(s) != s || utf8.RuneCountInString(s) > limit ||
-		ideaAddress.MatchString(s) || ideaMarkup.MatchString(s) {
+	if s == "" || !utf8.ValidString(s) || strings.TrimSpace(s) != s || utf8.RuneCountInString(s) > limit ||
+		!words.MatchString(s) || disallowed.MatchString(s) || ideaAddress.MatchString(s) || ideaMarkup.MatchString(s) {
 		return false
 	}
 	for _, r := range s {
@@ -193,6 +211,9 @@ func validIdeaField(s string, limit int, multiline bool) bool {
 			continue
 		}
 		if unicode.IsControl(r) || r == '\u2028' || r == '\u2029' || r == '\ufffd' {
+			return false
+		}
+		if !multiline && unicode.IsLetter(r) && !unicode.Is(unicode.Latin, r) {
 			return false
 		}
 	}

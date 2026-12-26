@@ -43,6 +43,9 @@ func (a *Engine) configureX(method string, p Params, now time.Time) error {
 		if strings.TrimSpace(p.Account) == "" {
 			p.Account = a.Hello.XAccount
 		}
+		if normalizeXProfile(p.Account) != p.Account || p.Account != a.Hello.XAccount {
+			return errors.New("Pair the X account currently shown in the managed tab.")
+		}
 		expireApprovals(b, now, "x")
 		if cfg.XAccount == "" && cfg.XPosts == 0 {
 			cfg.XPosts = 1
@@ -100,7 +103,8 @@ func (c Card) validateX() error {
 }
 
 func validXTarget(o Observation, account string) bool {
-	return o.ID != "" || o.URL != "" || o.Text != ""
+	return (o.Kind == "post" || o.Kind == "notification") && o.Public && xOwnedStatus(o.URL, o.Profile) && o.Profile != account &&
+		o.ID != "" && o.Author != "" && o.Text != ""
 }
 func (b *Board) xTargetMatches(c Card) bool {
 	// The archive is supporting context only. A live X agent must decide if

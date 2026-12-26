@@ -344,7 +344,11 @@ func (a *Engine) readActivityPage(ctx context.Context, cfg Config, profile, rout
 		}
 		return nil, false, ErrStale
 	}
-	if err != nil || r.Status != "ok" || len(r.Items) > 20 || !a.canReadActivity(cfg, profile, a.now()) {
+	observed := r.Account
+	if site == "x" && r.XAccount != "" {
+		observed = r.XAccount
+	}
+	if err != nil || r.Status != "ok" || observed != account || len(r.Items) > 20 || !a.canReadActivity(cfg, profile, a.now()) {
 		a.trace(site, "Research", "Public activity", "No new activity available", "info", "")
 		return nil, false, nil
 	}

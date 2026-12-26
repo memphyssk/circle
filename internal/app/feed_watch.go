@@ -31,7 +31,8 @@ func (a *Engine) feedWatchReady(ctx context.Context, now time.Time) bool {
 func (a *Engine) feedWatchTarget(row Object, links feedRelationships) (p feedWatchPermit, ok bool) {
 	p.site, _ = row["Site"].(string)
 	p.profile, _ = row["Profile"].(string)
-	if p.profile == "" {
+	count, _ := row["Count"].(int)
+	if count < 2 {
 		return p, false
 	}
 	if p.site != "linkedin" && p.site != "x" {
@@ -46,10 +47,10 @@ func (a *Engine) feedWatchTarget(row Object, links feedRelationships) (p feedWat
 		return p, false
 	}
 	person := links.person(key)
-	if person.self || person.muted || person.skip {
+	if person.star || person.self || person.connected || person.muted || person.skip {
 		return p, false
 	}
-	p.key = feedWatchPrefix + digest([]byte(key))
+	p.key = feedWatchPrefix + digest([]byte(person.alias))
 	return p, true
 }
 
@@ -73,11 +74,21 @@ func (a *Engine) allowFeedWatch(ctx context.Context, site, profile string) bool 
 		return false
 	}
 	now := a.now()
-	if !a.feedWatchReady(ctx, now) || !feedWatchToday(p.when, now) || a.st.Real.Last[p.key] != p.when {
+	expected := a.st.Settings.Installation
+	if p.site == "x" {
+		expected = a.st.Settings.XInstallation
+	}
+	if expected == "" || a.Hello.Installation != expected || !a.feedWatchReady(ctx, now) || !feedWatchToday(p.when, now) || a.st.Real.Last[p.key] != p.when {
 		return false
 	}
 	a.refreshFeedWatch()
-	return true
+	for _, row := range a.feed.discover {
+		if row["Site"] == site && row["Profile"] == profile {
+			current, eligible := a.feedWatchTarget(row, a.st.Real.feedRelationships())
+			return eligible && current.key == p.key && current.owner == p.owner
+		}
+	}
+	return false
 }
 
 func (a *Engine) reserveFeedWatch(ctx context.Context) (p feedWatchPermit, ok bool) {

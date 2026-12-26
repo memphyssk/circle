@@ -142,9 +142,12 @@ func assembleContact(base Person, parts map[string]contactOrigin) Person {
 }
 
 func contactMatchesRequest(p Params, saved Person) bool {
-	_ = p
-	_ = saved
-	return true
+	// The UI binds every identifier, including blanks. Older requests supplied
+	// only the channels they knew about.
+	all := p.Kind == "verified"
+	return (!all && p.Profile == "" || p.Profile == saved.Profile) &&
+		(!all && p.XProfile == "" || p.XProfile == saved.XProfile) &&
+		(!all && p.Email == "" || p.Email == saved.Email)
 }
 
 const reconnectSource = "Reconnect reminder"
@@ -285,7 +288,13 @@ func (b *Board) contactAction(method string, p Params, now time.Time) error {
 		}
 		y := b.People[j]
 		left, right := b.contactParts(x), b.contactParts(y)
+		if len(left) == 0 || len(right) == 0 {
+			return errors.New("Choose contacts with separate identities.")
+		}
 		for channel, part := range right {
+			if _, exists := left[channel]; exists {
+				return errors.New("These contacts already have identities on the same network. Check their profiles first.")
+			}
 			left[channel] = part
 		}
 		both := x
@@ -298,6 +307,12 @@ func (b *Board) contactAction(method string, p Params, now time.Time) error {
 		}
 		if y.Email != "" {
 			both.Email = y.Email
+		}
+		if both.Profile != "" && mentionKey(both.Profile) == "" || both.XProfile != "" && normalizeXProfile(both.XProfile) != both.XProfile {
+			return errors.New("Check the saved profile links before merging.")
+		}
+		if !contactMatchesRequest(p, both) {
+			return ErrStale
 		}
 		if err := b.invalidateContacts(now, x, y); err != nil {
 			return err
@@ -341,6 +356,9 @@ func (b *Board) contactAction(method string, p Params, now time.Time) error {
 	case "cadence":
 		if !contactMatchesRequest(p, x) {
 			return ErrStale
+		}
+		if p.Cadence != 0 && (p.Cadence < 7 || p.Cadence > 365 || mentionKey(x.Profile) == "") {
+			return errors.New("Use a LinkedIn profile and an interval from 7 to 365 days, or choose Off.")
 		}
 		if p.Muted && !x.Muted {
 			if err := b.invalidateContact(x, now); err != nil {
@@ -436,6 +454,9 @@ func (b *Board) recordTouches(now time.Time) {
 }
 
 func (b *Board) reconnectDue(account string, now time.Time) {
+	if mentionKey(account) == "" {
+		return
+	}
 	if b.Last == nil {
 		b.Last = map[string]int64{}
 	}
@@ -457,7 +478,11 @@ func (b *Board) reconnectDue(account string, now time.Time) {
 	}
 	var due []candidate
 	for _, p := range b.People {
-		if p.Cadence <= 0 {
+		if p.Cadence < 7 || p.Cadence > 365 || p.Muted || p.Name == "" || mentionKey(p.Profile) == "" || sameProfile(p.Profile, account) {
+			continue
+		}
+		note := strings.ToLower(p.Note)
+		if signalWarning.MatchString(note) || strings.Contains(note, "do not contact") || strings.Contains(note, "deceased") || strings.Contains(note, "no outreach") {
 			continue
 		}
 		base := max(p.LastTouch, b.Last["cadence:"+p.ID], b.Last["reconnect:"+p.ID])
@@ -473,6 +498,16 @@ func (b *Board) reconnectDue(account string, now time.Time) {
 		}
 		next := time.UnixMilli(base).In(now.Location()).AddDate(0, 0, interval)
 		if now.Before(next) {
+			continue
+		}
+		skip := false
+		for _, c := range b.Cards {
+			if cardMatches(c, p) && (c.Day == day(now) || c.Status == "unknown" || c.Status == "partial" || c.Status == "sending" || c.Status == "linking") {
+				skip = true
+				break
+			}
+		}
+		if skip {
 			continue
 		}
 		due = append(due, candidate{p, next})
@@ -495,7 +530,7 @@ func (b *Board) reconnectDue(account string, now time.Time) {
 		labels[v] = true
 	}
 	for _, o := range b.Items {
-		if o.Text == "" {
+		if !o.Public || !postRE.MatchString(o.URL) || o.Kind != "post" && o.Kind != "own" {
 			continue
 		}
 		when, err := time.Parse(time.RFC3339, o.Date)
@@ -528,6 +563,11 @@ func (b *Board) reconnectDue(account string, now time.Time) {
 			c.Target = "Recent topic in both of your public posts · " + topic
 			c.Body = "What’s changed in how you think about " + topic + " lately? I’d love to hear your take."
 		} else {
+			if strings.TrimSpace(p.Note) == "" {
+				// An agent can choose a reason from attributed public evidence. Do
+				// not manufacture a private check-in when no safe context exists.
+				continue
+			}
 			note := strings.TrimSpace(p.Note)
 			c.Target = "Personal check-in"
 			c.Reason += " Contact context · " + clip(note, 120)

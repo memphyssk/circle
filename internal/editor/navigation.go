@@ -141,7 +141,7 @@ func (p NavPage) actions() []string {
 	// Keep a few natural aliases in the schema. The browser adapter normalizes
 	// them after the agent responds, so an otherwise valid agent turn is not
 	// discarded merely because it used a readable action name.
-	return []string{"scrollDown", "scrollUp", "scroll", "wait", "back", "home", "navigate", "open", "inspect", "scan", "continueFeed", "continue", "done", "finish", "complete", "self", "target", "stop"}
+	return []string{"scrollDown", "scrollUp", "scroll", "wait", "back", "home", "navigate", "open", "inspect", "scan", "continueFeed", "continue", "done", "finish", "complete", "self", "stop"}
 }
 
 func (d NavDecision) Validate(p NavPage) error {
@@ -178,7 +178,7 @@ func decisionSchema(actions []string, ids []int) map[string]any {
 	required := []string{"action", "target"}
 	props := object{
 		"action": object{"type": "string", "enum": actions},
-		"target": object{"type": "integer", "description": "The target chosen by the agent in the live page. Use 0 for a page-level action."},
+		"target": object{"type": "integer", "enum": ids, "description": "The target chosen by the agent in the live page. Use 0 for a page-level action."},
 	}
 	if slices.Contains(actions, "navigate") {
 		required = append(required, "path")
@@ -220,10 +220,8 @@ func (a OpenAI) Navigate(ctx context.Context, page NavPage) (NavDecision, error)
 		return NavDecision{}, errNavPage
 	}
 	ids := []int{0}
-	if page.Goal != "continueFeed" {
-		for _, c := range page.Controls {
-			ids = append(ids, c.ID)
-		}
+	for _, c := range page.Controls {
+		ids = append(ids, c.ID)
 	}
 	schema := decisionSchema(page.actions(), ids)
 	guidance := navGuidance

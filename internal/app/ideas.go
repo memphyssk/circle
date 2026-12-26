@@ -38,12 +38,22 @@ type ideaPerson struct {
 func (s ideaSource) fingerprint() string { return relKey(s.Channel, s.URL, s.Text, s.Title, s.author) }
 func (b *Board) ideaSources(now time.Time) []ideaSource {
 	var result []ideaSource
+	muted := map[string]bool{}
+	for _, p := range b.People {
+		if p.Muted {
+			muted[relIdentity(p.XProfile)] = true
+			muted[relIdentity(p.Profile)] = true
+		}
+	}
 	seen := map[string]bool{}
 	for _, o := range b.Items {
-		if len(o.ID) > 256 || o.ID == "" || o.Text == "" || seen[o.URL] {
+		if len(o.ID) > 256 || o.ID == "" || !o.Public || o.Kind != "post" || o.Text == "" || o.Profile == "" || muted[relIdentity(o.Profile)] || seen[o.URL] {
 			continue
 		}
 		x := xOwnedStatus(o.URL, o.Profile)
+		if !x && (!postRE.MatchString(o.URL) || mentionKey(o.Profile) == "") {
+			continue
+		}
 		t, err := time.Parse(time.RFC3339, o.Date)
 		if err != nil || t.After(now) || now.Sub(t) > 14*24*time.Hour {
 			continue

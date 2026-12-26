@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Investigation contains only a public brief and candidate sources. The caller
@@ -209,14 +211,38 @@ func (a OpenAI) PlanInvestigation(ctx context.Context, b Investigation) (SearchP
 	if !discoveryObject([]byte(answer), obj{"queries": &out.Queries, "links": &out.Links, "urls": &out.URLs}) || len(out.Queries) > 4 || len(out.Links) > 6 || len(out.URLs) > 3 || !citationIndexes(out.Links, len(v.Links)) {
 		return SearchPlan{}, errInvestigationOutput
 	}
-	// Query wording, ordering and duplication are agent decisions. Native code
-	// keeps bounded strings and validates only that direct URLs are safe to
-	// hand to the research transport.
+	seen := map[string]bool{}
+	for _, q := range v.Queries {
+		seen[strings.ToLower(q)] = true
+	}
+	fresh := out.Queries[:0]
+	for _, q := range out.Queries {
+		q, e := CleanResearchQuery(q)
+		if e != nil || a.investigationText(q, 140) != q || discoveryControl.MatchString(q) {
+			return SearchPlan{}, errInvestigationOutput
+		}
+		if !seen[strings.ToLower(q)] {
+			fresh = append(fresh, q)
+			seen[strings.ToLower(q)] = true
+		}
+	}
+	out.Queries = fresh
+	seen = map[string]bool{}
+	for _, s := range b.Sources {
+		seen[newsKey(s.URL)] = true
+	}
+	direct := out.URLs[:0]
 	for _, raw := range out.URLs {
 		if a.investigationURL(raw) == nil {
 			return SearchPlan{}, errInvestigationOutput
 		}
+		key := newsKey(raw)
+		if !seen[key] {
+			direct = append(direct, raw)
+			seen[key] = true
+		}
 	}
+	out.URLs = direct
 	return out, nil
 }
 
@@ -315,9 +341,12 @@ func (a OpenAI) SynthesizeInvestigation(ctx context.Context, b Investigation) ([
 		if slices.ContainsFunc(f.Sources, func(id int) bool { return v.Sources[id-1].Excerpt == "" }) {
 			continue
 		}
-		// Evidence quality, attribution, duplication and interpretation belong
-		// to the connected research agent. Native code only resolves source
-		// references before returning the observation.
+		if !utf8.ValidString(f.Text) || strings.IndexFunc(f.Text, unicode.IsControl) >= 0 || strings.IndexFunc(f.Text, unicode.IsLetter) < 0 || a.investigationText(f.Text, 500) != f.Text || researchLink.MatchString(f.Text) || discoveryControl.MatchString(f.Text) || planningControl.MatchString(f.Text) {
+			return nil, errInvestigationOutput
+		}
+		if (f.Kind == "persona" || f.Kind == "connection" || f.Kind == "engagement") && !v.attributed(b, f, party, proof) {
+			continue
+		}
 		out = append(out, f)
 	}
 	return out, nil

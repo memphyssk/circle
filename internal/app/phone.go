@@ -139,7 +139,7 @@ func (a *Engine) onPhone(session *phoneSession, req companion.Request) (any, err
 		return Object{"Day": today, "Cards": cards, "Cloud": a.st.Settings.hasWriter(), "Revising": revising}, nil
 	}
 	c := a.st.Real.card(req.ID)
-	if c == nil || c.ID == "" || c.ID == a.revising || !phoneKind(*c) || req.Rev != c.Rev || req.Day != today || c.Day != today || c.Status != "review" {
+	if c == nil || c.ID == "" || c.ID == a.revising || !phoneKind(*c) || c.directEditOnly() || req.Rev != c.Rev || req.Day != today || c.Day != today || c.Status != "review" {
 		a.mu.Unlock()
 		return nil, ErrStale
 	}

@@ -273,7 +273,7 @@ func readFeedInsight(text string, in FeedInput) (FeedInsight, error) {
 			return FeedInsight{}, errFeedTopic
 		}
 	}
-	if v.Summary == "" {
+	if v.Summary == "" || len(in.Articles) == 0 && v.Article != "" || len(in.Images) == 0 && in.Caption == "" && v.Media != "" {
 		return FeedInsight{}, errFeedSupport
 	}
 	return v, nil

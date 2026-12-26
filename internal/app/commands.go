@@ -322,6 +322,9 @@ func (a *Engine) Handle(method string, p Params) (any, error) {
 			if p.Account == "" {
 				p.Account = a.Hello.Account
 			}
+			if !profileRE.MatchString(p.Account) || p.Account != a.Hello.Account {
+				return errors.New("Pair the LinkedIn account currently shown in the managed tab.")
+			}
 			expireApprovals(b, now, "linkedin")
 			if b.sampleOwnerChanged(p.Account) {
 				b.resetOwner()
@@ -440,8 +443,11 @@ func (a *Engine) Handle(method string, p Params) (any, error) {
 				return errors.New("Wait for the revised preview.")
 			}
 			c := b.card(p.ID)
-			if c == nil {
+			if c == nil || c.Rev != p.Rev {
 				return ErrStale
+			}
+			if (method == "manual" || method == "edit") && c.FormatID != "" {
+				return errors.New("Open Formats to review this package.")
 			}
 			if method == "retryDelivery" {
 				return a.queueRetry(b, c, p, now)
@@ -458,6 +464,9 @@ func (a *Engine) Handle(method string, p Params) (any, error) {
 				return nil
 			}
 			if method == "reconcile" {
+				if !c.needsDeliveryCheck() {
+					return ErrStale
+				}
 				c.Status = "closed"
 				c.Result = "Dismissed from Review."
 				b.log(now, "Dismissed", c.Title, c.Permalink)
@@ -476,9 +485,12 @@ func (a *Engine) Handle(method string, p Params) (any, error) {
 				b.log(now, "Approval canceled", c.Title, "")
 				return nil
 			}
+			if c.Status != "review" || c.Day != day(now) {
+				return ErrStale
+			}
 			switch method {
 			case "removeReferral":
-				if p.phone != nil || p.telegram != nil {
+				if c.Referral == nil || p.phone != nil || p.telegram != nil {
 					return ErrStale
 				}
 				c.removeReferral()
@@ -496,6 +508,9 @@ func (a *Engine) Handle(method string, p Params) (any, error) {
 				c.PreviousBody, c.PreviousComment = c.Body, c.Comment
 				c.Feedback = clip(p.Feedback, 1500)
 				c.Body = strings.TrimSpace(p.Body)
+				if c.Referral != nil && !strings.Contains(c.Body, "@") {
+					c.Referral = nil
+				}
 				if c.newMail() && p.Title != "" {
 					c.Title = strings.TrimSpace(p.Title)
 				}
@@ -564,15 +579,56 @@ func expireApprovals(b *Board, t time.Time, channel string) {
 }
 func (a *Engine) allowed(c Card) error {
 	// The connected agent owns account, target, wording, audience and action
-	// meaning. Native code keeps only the transport capability checks needed to
-	// open the provider session.
+	// meaning. Native code keeps transport capability and privacy checks.
+	if a.giphyOnly && c.Permalink == "" {
+		if err := a.st.board().giphyApproval(c); err != nil {
+			return err
+		}
+	}
 	if publishKind(c.Kind) && (c.Network == "x" || c.Network == "") {
 		if err := a.publisherReady(); err != nil {
 			return err
 		}
 	}
+	cfg := a.st.Settings
+	b := a.st.board()
 	if c.Publish != nil && !a.Hello.supportsFormats() {
 		return errors.New("Connect Circle Bridge " + bridge.TabVersion + " in Chrome to publish this format.")
+	}
+	if b.isMuted(c.Profile, "") || c.Kind == "email" && b.isMuted("", c.Name) || b.isMuted(c.MentionURL, "") {
+		return errors.New("This contact is muted.")
+	}
+	if c.Campaign != nil {
+		if err := b.allowedCampaign(c, a.now()); err != nil {
+			return err
+		}
+	}
+	if c.Network == "threads" {
+		return cfg.Threads.allowed(c)
+	}
+	if c.Network == "x" {
+		if !cfg.XWrite || !a.xPaired() || c.Account != cfg.XAccount {
+			return errors.New("Pair this X account and allow approved X actions in Settings.")
+		}
+		return a.allowedX(c)
+	}
+	if c.Network != "" {
+		return ErrStale
+	}
+	if c.Kind == "email" {
+		if c.newMail() && cfg.Gmail.CanSend && cfg.Email == c.Account {
+			return nil
+		}
+		if c.Mail == nil || !cfg.Gmail.CanSend || cfg.Email != c.Account || c.Mail.Account != cfg.Email || !c.Mail.CanReply {
+			return errors.New("Connect the correct Gmail account with sending enabled and check the thread.")
+		}
+		return nil
+	}
+	if c.Kind != "post" && c.Kind != "comment" && !isSocial(c.Kind) {
+		return errors.New("This card has no supported delivery method.")
+	}
+	if !cfg.Write || !a.paired() || c.Account != cfg.Account {
+		return errors.New("Pair this LinkedIn account and allow approved actions in Settings.")
 	}
 	return nil
 }
@@ -915,6 +971,11 @@ func (a *Engine) approveLocked(s *State, b *Board, c *Card, now time.Time) error
 	}
 	if err := b.guardPackage(*c, now); err != nil {
 		return err
+	}
+	if c.Amplify != nil {
+		if err := b.allowedAmplify(*c, now); err != nil {
+			return err
+		}
 	}
 	if !s.Live {
 		markMention(b, *c, now)

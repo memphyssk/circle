@@ -300,10 +300,10 @@ func (c Card) hash() string {
 	return digest(data)
 }
 func (c Card) validate() error {
-	// The agent owns card meaning and all provider-specific constraints. This
-	// hook remains for the persistence API, but it deliberately performs no
-	// semantic or content validation.
-	return nil
+	// The agent owns card meaning and provider choices. Amplify keeps a narrow
+	// integrity check so public credits and permission questions cannot be
+	// altered while the card is being moved between review stages.
+	return c.validateAmplify()
 }
 func New(db DB, emit func(string, any)) (*Engine, error) {
 	a := &Engine{db: db, emit: emit, now: time.Now, awaiting: map[string]chan Reply{}, prompts: map[string]chan bool{}, busy: map[string]bool{}}

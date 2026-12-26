@@ -471,33 +471,39 @@ func (a OpenAI) structuredInput(ctx context.Context, name, guidance string, raw 
 func checkDraft(d Draft, b Brief) error { return validateCopy(d, b, true) }
 
 func validateCopy(d Draft, b Brief, requireVisual bool) error {
-	// The agent owns copy quality, route, originality, tone and media meaning.
-	// Keep deliverability bounds and prompt/secret containment in native code.
-	if strings.TrimSpace(d.Body) == "" {
-		return ErrNoContribution
+	parts := []string{d.Title, d.Punchline, d.ImagePrompt, d.Alt, d.Reason}
+	if b.Network == "threads" {
+		if !ThreadsValid(d.Body) {
+			return ErrThreadsText
+		}
+	} else if b.Network == "x" {
+		if !XValid(d.Body) {
+			return errors.New("use English text within 280 weighted characters on X, without links or mentions")
+		}
+	} else {
+		limit := 1100
+		if b.post() {
+			limit = 3000
+		}
+		if !english(d.Body) || utf8.RuneCountInString(d.Body) > limit {
+			return errors.New("the draft needs a shorter, supported response in English")
+		}
+		parts = append(parts, d.Body)
 	}
-	limit := 1100
-	if b.post() {
-		limit = 3000
+	if strings.TrimSpace(d.Reason) == "" || utf8.RuneCountInString(d.Reason) > 600 {
+		return errors.New("a short explanation of this draft is missing")
 	}
-	if utf8.RuneCountInString(d.Body) > limit {
-		return errors.New("the draft exceeds the transport limit for this surface")
-	}
-	for _, value := range []string{d.Body, d.Title, d.Punchline, d.ImagePrompt, d.Alt, d.Reason} {
-		if planningSecret.MatchString(value) || researchCommand.MatchString(value) {
-			return errors.New("the draft contains an unsafe instruction or secret")
+	for _, value := range parts {
+		if disallowed.MatchString(value) || planningSecret.MatchString(value) || researchCommand.MatchString(value) {
+			return errors.New("the draft contains a link, tag or unsupported formatting")
 		}
 	}
-	if requireVisual && b.post() && b.Network != "threads" && !aDraftVisualOK(d) {
-		return errors.New("the visual brief is incomplete")
+	if requireVisual && b.post() && b.Network != "threads" {
+		if !validVisual(d) || !english(d.Alt) || utf8.RuneCountInString(d.Alt) > 300 {
+			return errors.New("the post needs a complete visual brief and English alt text")
+		}
 	}
 	return nil
-}
-
-func aDraftVisualOK(d Draft) bool {
-	return strings.TrimSpace(d.Title) != "" && utf8.RuneCountInString(d.Title) <= 64 &&
-		utf8.RuneCountInString(d.Punchline) <= 120 && utf8.RuneCountInString(d.ImagePrompt) <= 1800 &&
-		utf8.RuneCountInString(d.Alt) <= 500
 }
 
 // Cover shorter complete replies and questions in addition to long passages.
@@ -542,8 +548,15 @@ func repeated(text string, sources []string) bool {
 }
 
 func validVisual(d Draft) bool {
-	return aDraftVisualOK(d) && strings.TrimSpace(d.Title) != "" && strings.TrimSpace(d.ImagePrompt) != "" &&
-		!planningSecret.MatchString(d.ImagePrompt) && !researchCommand.MatchString(d.ImagePrompt)
+	for _, part := range []struct {
+		s   string
+		max int
+	}{{d.Title, 30}, {d.Punchline, 48}, {d.ImagePrompt, 1200}} {
+		if strings.TrimSpace(part.s) == "" || utf8.RuneCountInString(part.s) > part.max || disallowed.MatchString(part.s) {
+			return false
+		}
+	}
+	return true
 }
 
 // Image uses only the chosen public visual brief. The post body, source,

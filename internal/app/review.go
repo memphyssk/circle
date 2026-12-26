@@ -195,7 +195,7 @@ func (a *Engine) sendThread(ctx context.Context, c Card) (string, string) {
 		if !link {
 			body = c.Thread[i]
 		}
-		cmd := Object{"type": "execute", "kind": "comment", "account": c.Account, "url": parent, "targetText": previous, "author": c.Account, "profile": c.Account, "approved": c.Approved, "body": body}
+		cmd := Object{"type": "execute", "kind": "comment", "account": c.Account, "url": parent, "targetText": previous, "author": c.Account, "profile": c.Account, "approved": c.Approved, "body": body, "agentic": true, "judgment": true}
 		if !link {
 			cmd["thread"] = true
 		}

@@ -86,7 +86,7 @@ func examples(b Brief) []string {
 	seen := map[string]bool{}
 	for _, s := range b.Samples {
 		s = clip(strings.TrimSpace(s), 1500)
-		if seen[s] {
+		if seen[s] || !english(s) {
 			continue
 		}
 		seen[s] = true

@@ -23,8 +23,11 @@ type directionWriter interface {
 func (a *Engine) revisionReady(p Params) error {
 	b := a.st.board()
 	c := b.card(p.ID)
-	if c == nil || a.st.Paused || p.Live != a.st.Live {
+	if c == nil || c.Rev != p.Rev || c.Status != "review" || c.Day != day(a.now()) || a.st.Paused || p.Live != a.st.Live {
 		return ErrStale
+	}
+	if c.directEditOnly() {
+		return errors.New("Open the associated workspace to revise this package.")
 	}
 	// Revision meaning and wording belong to the connected agent.
 	if p.phone != nil && (p.phone != a.Phone || !p.phone.valid()) {
