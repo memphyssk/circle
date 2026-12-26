@@ -56,6 +56,9 @@ const PageAgent = (() => {
   async function picture(ctx, tab, token) {
     // Requires an explicit user grant. Never capture the last focused window.
     // Check both sides of the asynchronous browser call and discard on races.
+    // Agent-led navigation can still run when a caller did not request feed
+    // evidence. Keep that path alive while avoiding an unsolicited screenshot.
+    if (ctx.feed && ctx.job?.captureFeed === false) return '';
     if (!await vision() || !await ownWindow(tab.windowId)) return '';
     if (!tab.active && ctx.feed) return '';
     if (!tab.active) await chrome.tabs.update(tab.id,{active:true});
@@ -109,7 +112,7 @@ const PageAgent = (() => {
     } finally { image.close(); }
   }
   async function feedFrame(job,url,box) {
-    if (!job.feed || job.write || !job.managed || !job.dispatched || !enabled ||
+    if (!job.feed || job.captureFeed === false || job.write || !job.managed || !job.dispatched || !enabled ||
         job!==active || !matchesTab(job,url) || !isFeed(job.site,url) ||
         !box || typeof OffscreenCanvas==='undefined' || typeof createImageBitmap!=='function') return '';
     const epoch=paintEpoch;
@@ -438,22 +441,6 @@ const PageAgent = (() => {
   }
   async function read(job,goal) {
     if (!enabled || !welcomed || job.write) requestError('The navigation agent is unavailable.');
-    // A feed job can start from any settled same-origin managed surface. Pass
-    // that document straight to the reader so a slow provider turn cannot
-    // turn a ready observation into a navigation failure. The reader agent
-    // owns the interpretation of the current lane and can request navigation
-    // later if the visible surface calls for it.
-    if (job.feed) {
-      const current=await chrome.tabs.get(job.tabId).catch(()=>null);
-      if (current && eligible(current,job.site) && current.status==='complete' && !current.pendingUrl) {
-        const surface=await askTab(current,'feedSurface');
-        if (surface?.state==='ready' && B.isID(surface.document)) {
-          job.feedDocument=surface.document;
-          job.feedGeneration=generation;
-          return;
-        }
-      }
-    }
     const result=await loop(job.site,job.slot,job,goal);
     if (result!=='done') {
       // Preserve the agent loop outcome as bounded evidence so a failed X

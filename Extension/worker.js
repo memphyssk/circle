@@ -1014,6 +1014,10 @@ async function prepareManaged(job,cmd) {
 
 async function run(job, cmd, media) {
   check(job);
+  // Keep the active task lease through agent-led navigation and feed
+  // observation. The page agent must be able to request its first decision
+  // before the final content read is dispatched.
+  job.dispatched = true;
   const tab=await prepareManaged(job,cmd);
   const send = payload => chrome.tabs.sendMessage(tab.id, payload, {frameId:0});
   let ready = job.feed;
@@ -1044,7 +1048,6 @@ async function run(job, cmd, media) {
     if(prior)return prior;
     check(job);
   }
-  job.dispatched = true;
   // Only release the extraction tool after a fresh scan decision. The
   // extraction destination remains bound to the task during collection.
   const dispatched=job.feed ? {...cmd,feed:{...job.plan,guided:true}} : cmd;
@@ -1060,7 +1063,7 @@ async function run(job, cmd, media) {
     // A site may replace the document immediately after the final click.
     if(!(job.unlocked || job.guide?.beganConnect))throw e;
   } finally {job.dispatched=false;}
-  if(job.unlocked || job.guide.beganConnect){
+  if(job.unlocked || job.guide?.beganConnect){
     check(job);
     return verifyDelivery(job,cmd,'verify');
   }
@@ -1102,7 +1105,7 @@ async function run(job, cmd, media) {
         extra.previews.pop();
     }
     return {...extra,status, items:(job.feed || job.engagement) && status!=='ok'?[]:items, reason:B.clip(result.reason, 240),
-      ...(job.feed ? feedScan(job.site,result.scan) : {})};
+      ...(job.captureFeed ? feedScan(job.site,result.scan) : {})};
   }
   const status=typeof result.status==='string'?result.status:'unknown';
   // The publishing agent owns the meaning of status, URL and receipt. Keep
@@ -1167,7 +1170,8 @@ async function receive(cmd, channel) {
   const job = {id:cmd.id, channel, account:cmd.account, deadline:cmd.deadline, api, route:api.route(cmd),
     engagement:cmd.type==='read' && cmd.source==='engagement' ? cmd : null,
     ownerSource:api === B && cmd.type === 'read' && ['owner','own'].includes(cmd.source) ? cmd.source : '',
-    feed,plan,progressStep:0,
+    feed, captureFeed:Boolean(feed && cmd.feed && typeof cmd.feed==='object' && !Array.isArray(cmd.feed)),
+    plan:feed ? cmd.feed || {lane:'home',deep:false,known:[]} : null,progressStep:0,
     ownPosts:cmd.source==='own',kind:cmd.kind,write:cmd.type === 'execute',managed:welcomed,site:api===X?'x':'linkedin'};
   if (format) job.guide={installation,format,step:0};
   active = job;
