@@ -253,9 +253,10 @@ const PageAgent = (() => {
   }
   async function loop(site,slot,job,goal) {
     const ctx={site,slot,job,channel:port,generation,owner:job?.account || '',
-      // Give one agent turn enough time for the signed-in ChatGPT relay while
-      // preserving a short transport tail for the reader to return its scan.
-      until:Math.min(Date.now()+165000,job ? job.deadline-15000 : Infinity),trail:[]};
+      // Give route and feed decisions enough time for the signed-in ChatGPT
+      // relay to answer across several observations. The worker still uses
+      // the caller's deadline as the hard bound and never invents a route.
+      until:Math.min(Date.now()+300000,job ? job.deadline-15000 : Infinity),trail:[]};
     const history=[],api=service(site);
     // Let the agent use the time available for this job, keeping recent context.
     for(let step=1;Date.now()<ctx.until;step++) {
@@ -272,7 +273,17 @@ const PageAgent = (() => {
         const view=await inspect(site,slot,tab,true);
         if (view.state==='ready') ctx.owner=view.account;
       }
-      const frame=await askTab(tab,'observePage',goal);
+      // A provider SPA can expose the new route before its content script
+      // listener is ready. Reobserve the same managed tab for navigation
+      // reads before treating the missing snapshot as a stop. The agent still
+      // chooses every route and control once a live observation is available.
+      let frame=await askTab(tab,'observePage',goal);
+      if (!frame && job && !job.feed) {
+        for (let retry=0; retry<4 && Date.now()<ctx.until && !frame; retry++) {
+          await sleep(350);
+          frame=await askTab(tab,'observePage',goal);
+        }
+      }
       if(job?.feed && !frame)failFeed('script','Navigation snapshot did not answer.');
       if (!frame || !frame.token || !Array.isArray(frame.controls)) return 'stop';
       const target=job?.feed ? feedTask(job,step,tab,info,frame) : job ? 'Requested path '+api.url(job.route).pathname+'. ' : '';
