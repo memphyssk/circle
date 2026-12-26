@@ -319,6 +319,37 @@ async function askTab(tab, op, goal, documentId) {
   } catch { return null; }
   finally { globalThis.clearTimeout?.(timer); }
 }
+// Existing tabs can outlive an extension reload and keep a page without the
+// current content-script listener. This is a transport repair only. It does
+// not choose a route, lane, account or feed result for the agent.
+async function ensureManagedScript(job, tab) {
+  for (let attempt=0; attempt<3; attempt++) {
+    check(job);
+    const current=(await getSlot(job.site)).tab;
+    if (!current || current.id!==tab.id || current.windowId!==job.windowId ||
+        !eligible(current,job.site)) requestError('The managed tab changed while reconnecting.');
+    if (current.status==='complete' && !current.pendingUrl) {
+      const probe=await askTab(current,'identity');
+      if (probe && typeof probe==='object') return current;
+    }
+    if (attempt===0) {
+      await chrome.tabs.reload(tab.id);
+      delete job.slot.confirmed;
+    }
+    for (let wait=0; wait<24; wait++) {
+      check(job);
+      const live=(await getSlot(job.site)).tab;
+      if (!live || live.id!==tab.id || live.windowId!==job.windowId || !eligible(live,job.site))
+        requestError('The managed tab changed while reconnecting.');
+      if (live.status==='complete' && !live.pendingUrl) {
+        const probe=await askTab(live,'identity');
+        if (probe && typeof probe==='object') return live;
+      }
+      await sleep(250);
+    }
+  }
+  requestError('The managed page script did not reconnect.');
+}
 const loginPath = (site, url) =>
   /^\/(?:authwall|login|uas\/login|checkpoint|challenge|i\/flow)(?:\/|$)/i.test(service(site).url(url)?.pathname || '');
 const report = (state, account='') => ({state,account});
@@ -963,6 +994,7 @@ async function prepareManaged(job,cmd) {
         !eligible(current.tab,site)) failFeed('tab');
     tab=current.tab;
     job.feedIdentityProof=false;
+    tab=await ensureManagedScript(job,tab);
   } else {
     if (!eligible(tab,site)) requestError('The agent tab is reconnecting.');
     const view = await inspect(site,slot,tab,true);
@@ -1007,6 +1039,14 @@ async function prepareManaged(job,cmd) {
       if (!job.feed) throw e;
       job.feedNavigationReason=B.clip(e?.message||'Navigation observation interrupted.',210);
     }
+    // A provider SPA can replace the top document after the agent-selected
+    // route. Rebind the current managed document before dispatching the read
+    // so Notifications, My posts and Profile use the same transport recovery
+    // as the network feed.
+    const rebound=(await getSlot(site)).tab;
+    if (!rebound || rebound.id!==job.tabId || rebound.windowId!==job.windowId)
+      requestError('The managed tab changed after navigation.');
+    tab=await ensureManagedScript(job,rebound);
     if (job.feed) return tab;
   } else {
     // The exact approved post link is the starting point for the publisher.
@@ -1196,7 +1236,7 @@ async function receive(cmd, channel) {
       step:output.scan?.seen,
       pixels:output.scan?.batches
     };
-    if (job.write && output.status !== 'confirmed') resultMetrics.issue = B.clip(output.reason,220);
+    if (outcome!=='done' && output.reason) resultMetrics.issue = B.clip(output.reason,220);
     liveLog(job,'result',job.write?'execute':'read',outcome,job.route,resultMetrics);
     active = null;
     post(channel, output);
