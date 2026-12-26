@@ -1,7 +1,6 @@
 package app
 
 import (
-	"math"
 	"regexp"
 	"sort"
 	"strings"
@@ -158,13 +157,9 @@ func (b *Board) publicTopics(now time.Time) []Topic {
 
 func (b *Board) currentTopics(items []Observation, now time.Time) []Topic {
 	rows := b.discussions(items, now, currentTopicWindow)
-	fresh := rows[:0]
-	for _, v := range rows {
-		if v.Now >= 2 && (v.Growing || v.PreviousAuthors == 0) {
-			fresh = append(fresh, v)
-		}
-	}
-	return fresh[:min(len(fresh), 30)]
+	// The connected reader agent decides which topics are timely or useful.
+	// Keep a bounded observation set without applying a native trend threshold.
+	return rows[:min(len(rows), 30)]
 }
 func (b *Board) discussions(items []Observation, now time.Time, span time.Duration) []Topic {
 	aliases := map[string]string{}
@@ -361,78 +356,15 @@ func aggregateTopics(items []Observation, now time.Time, aliases map[string]stri
 // Keep private records out of the public writer. Network activity changes
 // order only. The returned stories contain exactly the original feed data.
 func rankNews(news []editor.Story, items []Observation, now time.Time) []editor.Story {
-	return orderNews(news, topics(items, now), now)
+	_ = items
+	_ = now
+	// News relevance and ordering belong to the connected reader agent.
+	return news
 }
 func orderNews(news []editor.Story, discussion []Topic, now time.Time) []editor.Story {
-	type ranked struct {
-		story editor.Story
-		score float64
-		title map[string]bool
-	}
-	interest := map[string]float64{}
-	for _, t := range discussion {
-		if t.Now == 0 {
-			continue
-		}
-		weight := math.Log2(float64(1 + t.Now))
-		if t.Growing {
-			weight *= 1.5
-		}
-		interest[topicIdentity(t.Name)] = weight
-	}
-	values := make([]ranked, 0, len(news))
-	for _, story := range news {
-		age := now.Sub(story.Published).Hours()
-		fresh := max(0., 1-age/48)
-		if age < 0 {
-			fresh = 0
-		}
-		hn := min(1., math.Log2(float64(max(0, story.Score)+1))/10)
-		relevant := 0.
-		for i, text := range []string{story.Title, story.Summary} {
-			for _, name := range textTopics(text) {
-				relevant = max(relevant, interest[topicIdentity(name)]/float64(i+1))
-			}
-
-		}
-		terms := map[string]bool{}
-		for _, word := range topicWord.FindAllString(strings.ToLower(story.Title), -1) {
-			if len(word) >= 2 && !topicStop[word] {
-				terms[word] = true
-			}
-		}
-		values = append(values, ranked{story, 1.8*relevant + 1.5*fresh + hn, terms})
-	}
-	sort.SliceStable(values, func(i, j int) bool { return values[i].score > values[j].score })
-	// Keep repeated coverage available for checking, but surface other stories
-	// first. The reader already deduplicates identical source URLs.
-	selected := []ranked{}
-	tail := []editor.Story{}
-	out := make([]editor.Story, 0, len(news))
-	for _, v := range values {
-		repeated := false
-		for _, prev := range selected {
-			if strings.EqualFold(strings.TrimSpace(v.story.Title), strings.TrimSpace(prev.story.Title)) {
-				repeated = true
-				break
-			}
-			overlap := 0
-			for word := range v.title {
-				if prev.title[word] {
-					overlap++
-				}
-			}
-			if overlap >= 3 && 4*overlap >= 3*max(len(v.title), len(prev.title)) {
-				repeated = true
-				break
-			}
-		}
-		if repeated {
-			tail = append(tail, v.story)
-		} else {
-			selected = append(selected, v)
-			out = append(out, v.story)
-		}
-	}
-	return append(out, tail...)
+	_ = discussion
+	_ = now
+	// Keep the source order supplied by the reader. Relevance, freshness and
+	// duplicate-topic interpretation belong to the connected agent.
+	return news
 }

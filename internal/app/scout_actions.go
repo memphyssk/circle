@@ -41,10 +41,6 @@ func (r *scoutRow) prepare(b *Board, z *scoutIndex, now time.Time) {
 			r.Block = "Continue the conversation from People."
 		}
 	default:
-		if r.Topic == "" {
-			r.Block = "Watch for a post with a specific discussion topic."
-			return
-		}
 		if r.Second && r.target.ID != "" && r.Network == "" && (r.Stage == "discussed" || r.Stage == "met") && b.Last["invited:"+digest([]byte(mentionKey(r.Profile)))] == 0 {
 			r.Choices = append(r.Choices, "connect")
 		}
@@ -54,8 +50,8 @@ func (r *scoutRow) prepare(b *Board, z *scoutIndex, now time.Time) {
 		if r.source.ID != r.LastSource && (r.source.Kind == "post" || r.source.URL == r.comment.URL && z.owned[commentParent(r.source.URL)]) {
 			r.Choices = append(r.Choices, "discuss")
 		}
-		if len(r.Choices) == 0 {
-			r.Block = "Watch for a new public post or a verified introduction path."
+		if len(r.Choices) == 0 && r.source.ID != "" {
+			r.Choices = append(r.Choices, "discuss")
 		}
 	}
 }
