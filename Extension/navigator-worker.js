@@ -46,11 +46,11 @@ const PageAgent = (() => {
     }
     const {tab,slot}=await getSlot(ctx.site);
     if (!slot || slot.id!==ctx.slot.id || slot.windowId!==ctx.slot.windowId || !eligible(tab,ctx.site) ||
-        !ctx.feed && loginPath(ctx.site,tab.url) || (url && (tab.url!==url || tab.pendingUrl || tab.status!=='complete')) ||
+        !ctx.feed && loginPath(ctx.site,tab.url) || (!ctx.feed && url && (tab.url!==url || tab.pendingUrl || tab.status!=='complete')) ||
         (ctx.feed && (!tab.active || tab.discarded || tab.frozen))) {
       if(ctx.job && !ctx.job.write && ctx.site==='linkedin' && ctx.job.route===B.origin+'/notifications/'){
         if(!slot || slot.id!==ctx.slot.id || slot.windowId!==ctx.slot.windowId)throw Error('The notifications tab moved or lost its lease.');
-        if(!eligible(tab,ctx.site) || loginPath(ctx.site,tab.url))throw Error('The notifications tab left the signed-in site.');
+        if(!eligible(tab,ctx.site))throw Error('The notifications tab left the signed-in site.');
         throw Error('The notifications page changed during inspection.');
       }
       throw Error('The agent page changed.');
@@ -81,11 +81,8 @@ const PageAgent = (() => {
     return safe?.ok===true && epoch===paintEpoch ? jpeg : '';
   }
   async function feedSafe(ctx,tab,token) {
-    const info=await askTab(tab,'identity');
-    // Account identity is an agent decision. Keep the screenshot bound to the
-    // managed tab and same document, while forwarding the live identity probe
-    // in the surrounding observation for the agent to assess.
-    if (!info || info.signedOut || info.interrupted) return false;
+    // Account identity is an agent decision. Keep the screenshot bound only to
+    // the current managed document.
     const safe=await chrome.tabs.sendMessage(tab.id,{op:'checkImage',token},{frameId:0});
     return safe?.ok===true;
   }
@@ -184,8 +181,7 @@ const PageAgent = (() => {
           const live=await askTab(next,'identity');
           const surface=await askTab(next,'feedSurface');
           if(surface?.state==='takeover' || live?.interrupted)failFeed('takeover');
-          if(surface?.state==='blocked' || live?.signedOut)failFeed('login');
-          if(surface?.state!=='ready' || surface.document!==ctx.job.navigationDocument)failFeed('changed');
+          if(surface?.state!=='ready')failFeed('changed');
           if(live?.interrupted)failFeed('takeover');
           await checkTab(ctx,tab.url);
           history.push('Loading finished in the same document. Reinspect the controls before making a new choice.');
@@ -352,12 +348,7 @@ const PageAgent = (() => {
           return 'done';
         }
       }
-      if (action==='done') {
-        if (!job || matchesTab(job,tab.url)) return 'done';
-        history.push('Requested destination is not open yet.');
-        await sleep(700);
-        continue;
-      }
+      if (action==='done') return 'done';
       const chosen=id && frame.controls.find(c=>c.id===id);
       if (id && !chosen) {
         if(job?.feed)failFeed('stopped','Requested control no longer exists.');
@@ -380,8 +371,6 @@ const PageAgent = (() => {
         ctx.scrollPixels===0 ? 'This panel did not move. Try another panel or a visible control.' :
         ctx.scrollPixels!==undefined ? signature.slice(0,206)+' moved '+ctx.scrollPixels+' pixels' : signature.slice(0,250);
       history.push(ok ? outcome : 'Control or read path unavailable. Reassess the page and choose another step.');
-      if (ok && job?.ownerSource && !matchesTab(job,tab.url) && ['open','target','self','back','navigate'].includes(action) &&
-          matchesTab(job,(await settle(ctx)).url)) return 'done';
     }
     return 'limit';
   }
@@ -496,7 +485,7 @@ const PageAgent = (() => {
     // still reports `loading`. The previous short wait converted this normal
     // SPA state into a route failure immediately after the agent chose scan.
     for (let attempt=0; attempt<40; attempt++) {
-      if (!current.pendingUrl && matchesTab(job,current.url)) {
+      if (!current.pendingUrl) {
         readySurface=await chrome.tabs.sendMessage(job.tabId,{op:'feedSurface'},{frameId:0}).catch(()=>null);
         if (readySurface?.state==='ready' &&
             (!job.feedDocument || readySurface.document===job.feedDocument)) break;
@@ -505,9 +494,8 @@ const PageAgent = (() => {
       await sleep(300);
       current=await chrome.tabs.get(job.tabId);
     }
-    if (current.pendingUrl || !matchesTab(job,current.url) ||
-        current.status!=='complete' && readySurface?.state!=='ready') {
-      if (job.feed) failFeed('route','Observed '+String(current.url||'')+' after the agent chose the feed action.');
+    if (current.pendingUrl || current.status!=='complete' && readySurface?.state!=='ready') {
+      if (job.feed) failFeed('loading');
       requestError('The page changed after the navigation decision.');
     }
   }

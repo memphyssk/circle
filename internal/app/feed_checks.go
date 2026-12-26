@@ -88,31 +88,9 @@ func resumableFeed(stop string) bool {
 	return false
 }
 func feedReasonCode(s string) string {
-	s = strings.TrimSpace(strings.TrimPrefix(s, "Missing post links. "))
-	switch strings.ToLower(s) {
-	case "agent finished", "post window reached", "continued window reached", "end of feed", "known or older posts":
-		return "ok"
-	case "agent stopped":
-		return "stopped"
-	case "time limit":
-		return "time_limit"
-	case "item limit":
-		return "item_limit"
-	case "size limit":
-		return "size_limit"
-	case "batch limit":
-		return "batch_limit"
-	case "scroll stalled":
-		return "stall"
-	case "no new entries":
-		return "no_new"
-	case "lane changed":
-		return "lane_changed"
-	case "profile check":
-		return "profile"
-	}
-	// These codes describe transport or page availability. Semantic feed
-	// interpretation stays with the agent and is never inferred from text.
+	s = strings.TrimSpace(s)
+	// Only explicit transport markers are classified by the service. Feed
+	// meaning, completion and coverage remain the agent's observation.
 	for _, code := range []string{"bridge", "busy", "loading", "tab", "script", "takeover", "paused", "storage", "login", "account", "changed", "route", "dialog", "reader", "timeout"} {
 		if strings.Contains(strings.ToLower(s), "[feed."+code+"]") {
 			return code
@@ -126,7 +104,7 @@ func feedReasonText(code string) string {
 	case "agent", "decision":
 		return "The feed agent reported an unresolved observation."
 	case "stopped":
-		return "The agent stopped this feed scan. See Agent → Log."
+		return "The feed agent stopped this scan."
 	case "login":
 		return "Chrome showed a sign-in or verification page."
 	case "account":
@@ -151,8 +129,6 @@ func feedReasonText(code string) string {
 		return "The browser was busy with another task."
 	case "storage":
 		return "The feed archive could not be updated."
-	case "empty":
-		return "No posts were available in this view."
 	}
 	return "The feed agent reported an unresolved observation."
 }
@@ -177,12 +153,9 @@ func (a *Engine) describeScan(s *feedScan, b *feedScan, trace feedTrace, now tim
 		s.Seen = feedBound(b.Seen)
 		s.Known = min(feedBound(b.Known), s.Seen)
 	}
-	s.Code = feedReasonCode(s.Stop)
-	if !s.Failed && s.Code == "other" && b != nil && !s.Partial {
-		s.Code = "ok"
-	}
-	if !s.Failed && s.Lane != "profile" && s.Seen == 0 && s.Returned == 0 && s.Code == "end" {
-		s.Code = "empty"
+	s.Code = "agent"
+	if b != nil && b.Code != "" {
+		s.Code = clip(b.Code, 40)
 	}
 }
 func (a *Engine) recordFeedFailure(site string, cfg Config, req feedRequest, r Reply, trace feedTrace, cause error) {
@@ -435,9 +408,9 @@ func scanReport(s feedScan) (scanHealth, bool) {
 	if v != bridge.TabVersion {
 		v = "0.14.0"
 	}
-	code := feedReasonCode(s.Stop)
-	if (code == "other" && s.Code == "ok") || (code == "end" && s.Code == "empty") {
-		code = s.Code
+	code := s.Code
+	if code == "" {
+		code = "agent"
 	}
 	return scanHealth{v, s.Site, s.Lane, safeFeedLane(s.Site, s.Actual), safeFeedTab(s.Tab), code, s.Deep, s.Partial, s.Failed || s.Version == "" && s.Partial && s.Batches == 0, s.Resumed, feedBound(s.ElapsedMs), feedBound(s.ReadMs), feedBound(s.Seen), feedBound(s.Known), feedBound(s.Fresh), feedBound(s.Skipped), feedBound(s.Returned), feedBound(s.Eligible), feedBound(s.New), feedBound(s.Batches)}, true
 }

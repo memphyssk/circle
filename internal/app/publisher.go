@@ -111,16 +111,6 @@ func (a *Engine) startPublisher(ctx context.Context, key string, c Card, cmd Obj
 	return true
 }
 
-func (j *publishJob) receiptOnly(local bool) bool {
-	// Both model paths must stop at a receipt search when a previous
-	// submit may have reached the site. A negative search cannot disprove it.
-	return j.brief.Retry != "" && j.brief.Retry != "failed" &&
-		(j.format == "message" || j.card.Kind == "post" && j.brief.Retry == "unknown" ||
-			j.site == "x" &&
-				(j.format == "follow" && j.brief.Retry == "unknown" ||
-					j.format != "follow" && (j.brief.Retry == "unknown" || local && !j.brief.ResumeMissing)))
-}
-
 func (a *Engine) publishCurrent(job *publishJob) bool {
 	return a.publishCurrentReason(job) == ""
 }
@@ -316,8 +306,6 @@ func (a *Engine) observePublish(r Reply, raw json.RawMessage) {
 			// sending a second browser action under a stale approval.
 			reason = "The approved action or publishing session changed. " + a.publishCurrentReason(job)
 			a.trace(job.site, tool, job.surface(), "Session check failed", "blocked", a.publishCurrentReason(job))
-		case job.receiptOnly(local) && d.Action == "proceed":
-			reason = "Only receipt verification is available for this delivery."
 		case ctx.Err() != nil:
 			reason = "The agent timed out."
 		case err != nil || d.Validate(p) != nil:

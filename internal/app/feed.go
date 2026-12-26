@@ -440,9 +440,6 @@ func (a *Engine) recordTimedFeed(site string, req feedRequest, r Reply, now time
 	scan := feedScan{Site: site, Lane: req.Lane, Owner: owner, When: when, Deep: req.Deep, Stop: "No coverage report", Seen: len(r.Items), Partial: true}
 	if s := r.Scan; s != nil {
 		scan.Batches, scan.Seen, scan.Known, scan.Stop, scan.Partial = max(0, s.Batches), max(0, s.Seen), max(0, s.Known), clip(s.Stop, 100), s.Partial
-		if req.Lane != "profile" {
-			scan.Window = feedWindow(site, req.Deep)
-		}
 		if site == "linkedin" {
 			scan.Unlinked = max(len(r.Previews), feedBound(s.Unlinked))
 		}

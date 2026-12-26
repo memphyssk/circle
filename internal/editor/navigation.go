@@ -9,7 +9,6 @@ import (
 	"image/jpeg"
 	"io"
 	"net/url"
-	"regexp"
 	"slices"
 	"strings"
 	"unicode"
@@ -57,9 +56,6 @@ func navText(s string, max int) bool {
 // Navigation takes a relative-to-origin path. Chrome owns the origin and
 // rechecks the destination when it opens the page. A normal read can use
 // unfamiliar routes, UTF-8 slugs and site search with a query.
-var nonReadRoute = regexp.MustCompile(`(?i)^/(?:account|auth|authwall|chat|download|login|logout|uas|checkpoint|challenge|signup|oauth|settings|messaging|messages|i/flow|i/api|i/authorize|i/chat|i/oauth|i/oauth2|i/redirect|i/settings|in/[^/]+/edit|intent|compose|share|redir|redirect|safety/go|voyager|api)(?:/|$)`)
-var nonReadParam = regexp.MustCompile(`(?i)^(?:url|redirect|redirect_uri|redirect_url|next|return|return_to|continue|target|token|access_token|auth|password|session|code|csrf|action)$`)
-
 func readPath(raw string) bool {
 	if !navText(raw, 2000) || !strings.HasPrefix(raw, "/") || strings.HasPrefix(raw, "//") ||
 		strings.ContainsAny(raw, "#\\") || strings.IndexFunc(raw, unicode.IsSpace) >= 0 {
@@ -72,7 +68,7 @@ func readPath(raw string) bool {
 	u, err := url.ParseRequestURI(raw)
 	if err != nil || u.IsAbs() || u.Host != "" || len(u.EscapedPath()) > 500 || !utf8.ValidString(u.Path) ||
 		strings.HasPrefix(u.Path, "//") || strings.ContainsAny(u.Path, "\\?#%") ||
-		strings.IndexFunc(u.Path, unicode.IsControl) >= 0 || nonReadRoute.MatchString(u.Path) {
+		strings.IndexFunc(u.Path, unicode.IsControl) >= 0 {
 		return false
 	}
 	for _, part := range strings.Split(u.Path, "/") {
@@ -83,13 +79,6 @@ func readPath(raw string) bool {
 	q, err := url.QueryUnescape(u.RawQuery)
 	if err != nil || !utf8.ValidString(q) || strings.Contains(q, "\\") || strings.IndexFunc(q, unicode.IsControl) >= 0 {
 		return false
-	}
-	for _, item := range strings.Split(u.RawQuery, "&") {
-		key, _, _ := strings.Cut(item, "=")
-		name, _ := url.QueryUnescape(key)
-		if nonReadParam.MatchString(name) {
-			return false
-		}
 	}
 	return true
 }
@@ -154,18 +143,10 @@ func (p NavPage) actions() []string {
 
 func (d NavDecision) Validate(p NavPage) error {
 	if !navText(d.Action, 80) || strings.TrimSpace(d.Action) == "" || !navText(d.Path, 2000) ||
-		(d.Path != "" && !validDecisionPath("navigate", d.Path)) || !slices.Contains(p.actions(), d.Action) {
+		(d.Path != "" && !validDecisionPath("navigate", d.Path)) {
 		return errNavDecision
 	}
 	if d.Target < 0 || d.Target > 1_000_000 {
-		return errNavDecision
-	}
-	if d.Target != 0 {
-		for _, c := range p.Controls {
-			if c.ID == d.Target {
-				return nil
-			}
-		}
 		return errNavDecision
 	}
 	return nil

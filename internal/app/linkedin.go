@@ -255,15 +255,8 @@ func (a *Engine) exchangeCard(ctx context.Context, cmd Object, pic []byte, expir
 			a.mu.Unlock()
 			return Reply{}, errBrowserApproval
 		}
-		if c.ReceiptChecks > 0 && c.Status == "retrying" && c.RetryFrom == "unknown" && (link || a.publisher.phase != "reconcile" || !a.publisher.receiptOnly(a.localBrowser())) {
-			a.mu.Unlock()
-			return Reply{}, errBrowserApproval
-		}
 		if a.publisher.phase == "reconcile" {
 			cmd["reconcile"] = true
-			if a.publisher.receiptOnly(a.localBrowser()) {
-				cmd["verifyOnly"] = true
-			}
 		}
 		// The retry marker is part of the agent brief and is only reused when
 		// the persisted receipt chain still points at this exact card.

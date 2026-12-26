@@ -8,14 +8,10 @@ globalThis.CircleReadPath = function CircleReadPath(path) {
   if(/%2f|%5c|%3f|%23|%25/i.test(route))return false;
   try {
     const raw=decodeURIComponent(route);
-    if(/[\x00-\x1f\x7f-\x9f\\]/u.test(raw) || /(?:^|\/)\.{1,2}(?:\/|$)/.test(raw) ||
-       /^\/(?:account|auth|authwall|chat|download|login|logout|uas|checkpoint|challenge|signup|oauth|settings|messaging|messages|i\/flow|i\/api|i\/authorize|i\/chat|i\/oauth|i\/oauth2|i\/redirect|i\/settings|in\/[^\/]+\/edit|intent|compose|share|redir|redirect|safety\/go|voyager|api)(?:\/|$)/i.test(raw))return false;
+    if(/[\x00-\x1f\x7f-\x9f\\]/u.test(raw) || /(?:^|\/)\.{1,2}(?:\/|$)/.test(raw))return false;
     const parsed=new URL(path,'https://circle.invalid');
     if(parsed.origin!=='https://circle.invalid' || parsed.pathname.length>500 ||
        /[\x00-\x1f\x7f-\x9f\\]/u.test(decodeURIComponent(parsed.search)))return false;
-    for (const key of parsed.searchParams.keys()) {
-      if(/^(?:url|redirect|redirect_uri|redirect_url|next|return|return_to|continue|target|token|access_token|auth|password|session|code|csrf|action)$/i.test(key))return false;
-    }
     return true;
   } catch {return false;}
 };

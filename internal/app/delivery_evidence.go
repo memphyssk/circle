@@ -59,7 +59,7 @@ func (j *publishJob) validEvidence(p editor.PublishPage) bool {
 		Own             []json.RawMessage
 		Pending, Direct bool
 	}
-	if json.Unmarshal([]byte(p.Evidence), &view) != nil || view.Own == nil || len(view.Own) > 8 || len(view.Draft) == 0 {
+	if json.Unmarshal([]byte(p.Evidence), &view) != nil || len(view.Own) > 8 {
 		return false
 	}
 	// Draft wording, profile state, recipient identity, media and receipt

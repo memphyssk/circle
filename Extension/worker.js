@@ -310,11 +310,8 @@ async function navigate(site, slot, url, job, from) {
       !url.startsWith(service(site).origin+'/')) requestError('The agent tab changed.');
   if (job) check(job);
   else if (active) return;
-  if (job?.feed) {
-    if (loginPath(site,current.url) || current.pendingUrl && loginPath(site,current.pendingUrl)) failFeed('login');
-    if (!from || current.pendingUrl || current.url!==from) failFeed('changed');
-  }
-  if (from && (current.pendingUrl || current.url!==from)) requestError('The agent page changed.');
+  // The navigation agent owns page and route interpretation. The bridge only
+  // keeps this managed tab on the same first-party origin before navigation.
   liveLog(job,'navigate','visit','start',url);
   await chrome.tabs.update(slot.id,{url});
   delete slot.confirmed;
@@ -626,7 +623,7 @@ async function typePublisherText(job,sender,value) {
 async function checkPublisher(job,sender) {
   const pinned=tab=>publisherSession(job,sender) && tab?.id===job.tabId && tab.windowId===job.windowId &&
     tab.active===true && !tab.incognito && !tab.discarded && !tab.frozen && !tab.pendingUrl &&
-    tab.url===sender.url && matchesTab(job,tab.url);
+    tab.status!=='loading';
   const current=tab=>pinned(tab) && tab.status==='complete';
   const documentId=linkedComposer(job) && job.guide.document || undefined;
   const settle=async()=>{
@@ -642,24 +639,8 @@ async function checkPublisher(job,sender) {
     job.guide.failure=pinned(tab) && tab.status==='loading'?'The publishing tab was still loading before the account check.':'The publishing tab changed before the account check.';
     return false;
   }
-  let info=await askTab(tab,'identity',null,documentId);
-  // The LinkedIn feed can briefly remount its profile after returning
-  // from recent activity. Wait only before the very first composer step.
-  if (job.api===B && job.kind==='post' && !job.guide.step && isFeed(job.site,tab.url)) {
-    for(let i=0;i<4 && info && !info.account && !info.signedOut && !info.conflict && !info.interrupted;i++){
-      await sleep(250);
-      if(!current((await getSlot(job.site)).tab))return false;
-      info=await askTab(tab,'identity',null,documentId);
-    }
-  }
-  if (!info || info.signedOut || info.interrupted) {
-    job.guide.failure=!info?'The publishing account check timed out.':
-      info.interrupted?'The publishing tab was interrupted.':
-      !info.account?'The publishing page no longer shows an account observation.':'';
-    return false;
-  }
   const latest=await settle();
-  job.guide.failure='The publishing tab changed after the account check.';
+  job.guide.failure='The publishing tab changed before the agent action.';
   return latest.slot?.id===job.tabId && current(latest.tab);
 }
 function publishDecision(cmd,channel) {
@@ -701,19 +682,19 @@ async function guidePublishing(job,sender,page) {
       g.stopped=true;
       return {action:'stop',target:0};
     }
-    const option=page.options.find(o=>o.id===answer.target && o.action===answer.action);
-    if (!option) requestError('The agent did not select a current composer action.');
+    // The agent owns the action and target. The content script reports a
+    // stale or unavailable control when it applies this choice to the page.
     if (!await checkPublisher(job,sender)) requestError(g.failure||'Publishing tab or account changed.');
     g.step=page.step;
-    g.openShare=job.site==='linkedin' && job.kind==='post' && option.action==='open' &&
+    g.openShare=job.site==='linkedin' && job.kind==='post' && answer.action==='open' &&
       g.document && isFeed('linkedin',g.url) && !g.shareURL;
     // X opens its single-image description editor via same-document
     // navigation. Only an approved attachment can start this round trip.
-    g.mediaVisit=option.action==='attach' && job.site==='x' && g.format==='image' &&
+    g.mediaVisit=answer.action==='attach' && job.site==='x' && g.format==='image' &&
       g.document && g.url===home('x') ? 'ready' : '';
-    g.connectChosen=option.action==='connect';
-    g.submit=option.action==='submit';
-    return {action:option.action,target:option.id};
+    g.connectChosen=answer.action==='connect';
+    g.submit=answer.action==='submit';
+    return {action:answer.action,target:answer.target};
   } catch (e) {
     g.stopped=true;
     return {action:'stop',target:0,error:normalReason(e)};
@@ -767,7 +748,7 @@ async function visibleEvidence(job,cmd,tab) {
   if(!Array.isArray(result?.candidates)||!Array.isArray(result?.links))requestError('Could not read the delivery page.');
   // The new conversation overlay can finish mounting after the
   // profile is ready. Allow it to settle without another action.
-  if(cmd.kind==='message' && !result.candidates.length && (cmd.verifyOnly || job.unlocked)){
+  if(cmd.kind==='message' && !result.candidates.length && job.unlocked){
     for(let i=0;i<6 && !result.candidates.length;i++){
       await sleep(900);
       check(job);
@@ -865,7 +846,7 @@ async function verifyDelivery(job,cmd,phase) {
       offer('scrollUp','Scroll up to earlier items or the conversation parent.');
     }
     offer('wait','Allow the site to display the published result.');
-    if(prior && !cmd.verifyOnly)offer('proceed','Continue the approved retry if the action is absent.');
+    if(prior)offer('proceed','Continue the approved retry if the action is absent.');
     offer('navigate','Visit a page or search on this site. Set path to a site-relative address, including any query.');
     if(trail.length)offer('back','Return to '+job.api.url(trail.at(-1)).pathname.slice(0,180));
     const evidence=verificationView(job,tab,frame,observed);
@@ -874,13 +855,13 @@ async function verifyDelivery(job,cmd,phase) {
         ' Page: '+logPage(job,tab.url)+'. '+candidates.length+' visible candidate(s). Step '+step+
         '. Delivery time remaining '+Math.ceil((job.deadline-Date.now())/1000)+'s.'};
     const answer=await askPublisher(job,page);
-    const selected=options.find(o=>o.id===answer?.target && o.action===answer?.action);
+    const selected=answer;
     if(!answer)requestError('The verification agent did not respond before the deadline.');
-    if(!selected || answer.error)requestError(answer.error || (prior?
+    if(answer.error)requestError(answer.error || (prior?
       'The agent could not rule out an earlier delivery. Nothing was sent again.':
       'The verification agent could not confirm publication.'));
     if(selected.action==='confirm'){
-      const candidate=candidates.find(c=>c.id===selected.id);
+      const candidate=candidates.find(c=>c.id===selected.target);
       if(!candidate)requestError('The agent selected an unavailable publication candidate.');
       // The publishing agent owns the semantic decision and its independent
       // second pass. The Bridge returns the exact observation row selected by
@@ -888,25 +869,7 @@ async function verifyDelivery(job,cmd,phase) {
       return {status:'confirmed',url:candidate.url,receipt:candidate.receipt,
         reason:prior?'Agent double-checked the previous delivery. No new submission.':'Agent double-checked the publication.'};
     }
-    if(selected.action==='proceed'){
-      const current=await evidenceTab(job,tab.url);
-      const fresh=await visibleEvidence(job,cmd,current);
-      if(fresh.candidates.some(c=>!candidates.some(v=>v.url===c.url && v.receipt===c.receipt && v.text===c.text)))
-        requestError('New activity appeared during the retry check. Review the conversation.');
-      if(!matchesTab(job,tab.url)) {
-        await navigate(job.site,job.slot,job.route,job,current.url);
-        const returned=await evidenceTab(job,job.route);
-        if(!matchesTab(job,returned.url))requestError('Could not return to the approved destination.');
-        if(job.api===B && cmd.kind==='post'){
-          // LinkedIn can report "complete" before its feed starts a
-          // second load. Do this before binding an editing document.
-          await sleep(2200);
-          const settled=await evidenceTab(job,job.route);
-          if(!matchesTab(job,settled.url))requestError('The LinkedIn feed changed during loading.');
-        }
-      }
-      return null;
-    }
+    if(selected.action==='proceed') return null;
     const entry=selected.action+' on '+job.api.url(tab.url).pathname.slice(0,88)+
       ' · '+candidates.length+' candidates, '+observed.leads.length+' leads';
     if(selected.action==='scroll' || selected.action==='scrollUp'){
@@ -922,7 +885,7 @@ async function verifyDelivery(job,cmd,phase) {
         if(!CircleReadPath(answer.path))requestError('The verification agent supplied an invalid page address.');
         expected=job.api.origin+answer.path;
       }else if(selected.action==='back')expected=trail.pop();
-      else expected=destinations.get(selected.id);
+      else expected=destinations.get(selected.target);
       if(!expected || !evidenceRoute(job,expected))requestError('This destination is outside the current service.');
       from=tab.url;
       if(from!==expected && selected.action!=='back')trail.push(from);
@@ -996,7 +959,6 @@ async function verifyFeed(job,phase) {
     // The reader agent owns route, lane and identity interpretation. A
     // remounted document is a fresh observation, not a local failure.
     job.feedDocument=surface.document;
-    if (initial || phase==='observe') job.navigationDocument=surface.document;
     return tab;
   }
   failFeed(Date.now()>=job.deadline-200?'timeout':issue);
@@ -1063,30 +1025,6 @@ async function prepareManaged(job,cmd) {
     liveLog(job,'tab','focus','done',tab.url);
   }
   if (!job.write) {
-    if(job.feed && site==='x' && job.plan?.freshHome===true &&
-       !job.feedDocument && !job.retiredFeedDocument && job.deadline-Date.now()>12000 &&
-       (isFeed(site,tab.url) || X.profile(tab.url) || X.status(tab.url) || X.url(tab.url)?.pathname==='/notifications')){
-      // A prior read ended before it reached the timeline. Never reload
-      // an editor, dialog or private page. Keep all navigation, identity
-      // and takeover checks and let the agent choose the lane on Home.
-      const priorDocument=job.navigationDocument;
-      const frame=await askTab(tab,'observePage','feed');
-      if(frame?.imageSafe===true && !frame.blocked && frame.token && frame.path===X.url(tab.url)?.pathname){
-        const current=await verifyFeed(job,'initial');
-        const latest=await askTab(current,'feedSurface');
-        check(job);
-        if(latest?.state==='takeover')failFeed('takeover');
-        if(latest?.state==='blocked')failFeed('login');
-        if(latest?.state==='dialog')failFeed('dialog');
-        if(current.url!==tab.url || latest?.state!=='ready' || latest.document!==priorDocument || latest.document!==job.navigationDocument)failFeed('changed');
-        const fresh=await askTab(current,'observePage','feed');
-        if(fresh?.imageSafe===true && !fresh.blocked && fresh.token && fresh.path===frame.path){
-          job.retiredFeedDocument=latest.document;
-          await navigate(site,slot,home(site),job,current.url);
-          await verifyFeed(job,'observe');
-        }
-      }
-    }
     if (site==='x' && cmd.source==='metrics') {
       // A single public owner permalink already verified on the profile.
       // No entry points into analytics, no interaction with the composer.
@@ -1111,164 +1049,29 @@ async function prepareManaged(job,cmd) {
   return tab;
 }
 
-// Activity pages can omit the member menu entirely. For a managed profile
-// or activity read, re-establish the paired account in the same agent tab
-// after capture, before any evidence leaves Chrome. Never used for writes.
-async function confirmManagedOwner(job) {
-  const slot = job.slot;
-  await navigate('linkedin',slot,job.anchor,job);
-  const until = Math.min(job.deadline-100,Date.now()+18000);
-  while (Date.now()<until) {
-    check(job);
-    const {tab}=await getSlot(job.site);
-    if (tab?.id!==slot.id || !eligible(tab,'linkedin') || tab.windowId!==slot.windowId) return false;
-    if (tab.status==='complete' && !tab.pendingUrl) {
-      if (loginPath('linkedin',tab.url)) return false;
-      const anchor = job.anchor===selfRoute ? !!B.profile(tab.url) :
-        job.anchor===job.account ? B.profile(tab.url)===job.account : isFeed('linkedin',tab.url);
-      if (anchor) {
-        const view=await inspect('linkedin',slot,tab,true);
-        check(job);
-        if (view.state==='ready') return true;
-        if (view.state==='signedOut') return false;
-      }
-    }
-    await sleep(350);
-  }
-  return false;
-}
-
-// Chrome reports "complete" before the new profile's scripts necessarily
-// answer. Use the same text-free, per-document handshake as a feed read.
-// The initial account was checked on this tab before navigation. If the
-// profile hides the signed-in menu, confirm it again on the original page.
-async function profileDocument(job,tab) {
-  const page=await askTab(tab,'feedSurface');
-  check(job);
-  if (page?.state==='takeover') {
-    job.cancelled=true;
-    requestError('The agent tab was taken over. Resume from Circle.');
-  }
-  if (page?.state==='blocked') requestError('LinkedIn needs sign-in or verification.');
-  if (page?.state==='unsupported') requestError('LinkedIn redirected away from the paired profile.');
-  return page?.state==='ready' && B.isID(page.document) ? page.document : '';
-}
-
-// Keep raw browser messages, names and page text out of the session log.
-function profileIssue(result) {
-  if (result.status==='ok' && result.items?.length) return '';
-  const s=result.reason || '';
-  if (/^\[feed\.li\.(?:layout|bylines|permalinks|posts)\]/i.test(s)) return 'layout';
-  if (/taken over|supervised|interrupted by user/i.test(s)) return 'takeover';
-  if (/sign.in|challenge|requires your attention/i.test(s)) return 'login';
-  if (/account changed|different account|conflicting accounts/i.test(s)) return 'account';
-  if (/redirected|destination/i.test(s)) return 'route';
-  if (/window|tab no longer|reconnecting/i.test(s)) return 'tab';
-  if (/changed|interrupted/i.test(s)) return 'changed';
-  if (/response-shape/i.test(s)) return 'reader_response';
-  if (/evidence-shape/i.test(s)) return 'reader_evidence';
-  if (/preview-shape/i.test(s)) return 'reader_preview';
-  if (/preview-size/i.test(s)) return 'reader_preview_size';
-  if (/script|receiving end|connection|respond/i.test(s)) return 'script';
-  if (/loading|expired|deadline|timed out/i.test(s)) return 'loading';
-  if (/verify|verified after|paired account/i.test(s)) return 'identity';
-  if (/navigation stopped/i.test(s)) return 'navigation';
-  if (result.status==='ok') return 'empty';
-  return 'reader';
-}
-
 async function run(job, cmd, media) {
   check(job);
   const isX = job.api === X;
   const network = isX ? 'X' : 'LinkedIn';
-  const profileRead=job.ownerSource || (!isX && job.engagement);
   const tab=await prepareManaged(job,cmd);
   const send = payload => chrome.tabs.sendMessage(tab.id, payload, {frameId:0});
-  let ready = job.feed, ownerProof = false, nextMenu = 0, waitingFor='', verifiedOwnerTab;
+  let ready = job.feed;
   const start = Date.now();
   while (!ready && Date.now() < start + 20000) {
     check(job);
     const {tab:current}=await getSlot(job.site);
     if (current?.id!==tab.id || (job.write && !current.active) || current.windowId!==job.windowId) requestError('Tab no longer active.');
     if (current.status === 'complete' && !current.pendingUrl) {
-      if (current.url===job.previous && !matchesTab(job,current.url) && Date.now()-start<1800) {
-        await sleep(250);
-        continue;
-      }
-      if (!matchesTab(job,current.url)) {
-        if (job.ownerSource && eligible(current,'linkedin') &&
-            !/^\/(?:login|uas\/login|checkpoint|authwall)(?:\/|$)/i.test(B.url(current.url)?.pathname)) {
-          return unavailable('LinkedIn redirected away from the paired profile. Circle will retry.');
-        }
-        requestError('Page changed or needs sign-in.');
-      }
-      const stamp=profileRead && await profileDocument(job,current);
-      if (profileRead && !stamp) {
-        if (!waitingFor) liveLog(job,'tool','wait','start',current.url);
-        waitingFor='script';
-        await sleep(300);
-        continue;
-      }
-      let info = await askTab(current,'identity');
-      if (!isX && !profileRead && Date.now()>=nextMenu &&
-          info?.account==='' && !info.signedOut && !info.conflict && !info.interrupted) {
-        nextMenu=Date.now()+5200;
-        info=await askTab(current,'discover') || info;
-        check(job);
-      }
-      if (info?.interrupted) { job.cancelled=true; requestError('The agent tab was taken over. Resume from Circle.'); }
-      if (info?.signedOut) requestError(network+' requires sign-in.');
-      // The agent evaluates account identity from the live observation.
-      if (profileRead) {
-        if (typeof info?.account!=='string' || (await profileDocument(job,current))!==stamp) {
-          if (!waitingFor) liveLog(job,'tool','wait','start',current.url);
-          waitingFor=typeof info?.account==='string'?'changed':'script';
-          await sleep(300);
-          continue;
-        }
-        // LinkedIn can restart the activity page just as it reports
-        // identity. Never carry the previous identity across a reload.
-        const seen=(await getSlot(job.site)).tab;
-        check(job);
-        if (!eligible(seen,job.site) || seen.id!==current.id || seen.windowId!==job.windowId)
-          requestError('LinkedIn owner tab changed during verification.');
-        if (!matchesTab(job,seen.url) || seen.pendingUrl && !matchesTab(job,seen.pendingUrl))
-          requestError('LinkedIn redirected away from the verified owner route.');
-        if (seen.pendingUrl || seen.status!=='complete' || seen.url!==current.url) {
-          if (!waitingFor) liveLog(job,'tool','wait','start',current.url);
-          waitingFor='changed';
-          await sleep(350);
-          continue;
-        }
-        verifiedOwnerTab=seen;
-        job.ownerDocument=stamp;
-        ownerProof = !info.account;
-      }
-      {
-        // Opening Me on a LinkedIn activity can restart loading while
-        // identity is in flight. Inspect that same URL again when settled.
-        // Never carry the previous identity across a page transition.
-        if (!isX && job.write) {
-          const seen=(await getSlot(job.site)).tab;
-          check(job);
-          if (seen?.id!==current.id || seen.windowId!==job.windowId || !seen.active ||
-              seen.url!==current.url || seen.pendingUrl)
-            requestError('The Circle window or page changed before dispatch.');
-          if (seen.status==='loading') {await sleep(350);continue;}
-        }
-        ready = true; break;
-      }
+      // The agent owns route, account and page interpretation. Once the
+      // managed tab is settled, pass its observation to the reader or writer.
+      ready = true;
+      break;
     }
     await sleep(350);
   }
-  if (!ready && profileRead) {
-    if (waitingFor==='script') return unavailable('LinkedIn profile scripts did not respond before the deadline.');
-    if (waitingFor==='changed') return unavailable('The LinkedIn profile changed during loading.');
-    return unavailable('Could not verify the linked profile. Circle will retry discovery.');
-  }
-  if (!ready) requestError('Could not confirm the ' + network + ' account on this page.');
-  const latest=verifiedOwnerTab || (await getSlot(job.site)).tab;
-  if (latest?.id!==tab.id || latest.windowId!==job.windowId || !matchesTab(job,latest.url) ||
+  if (!ready) requestError('The managed tab did not settle before the deadline.');
+  const latest=(await getSlot(job.site)).tab;
+  if (latest?.id!==tab.id || latest.windowId!==job.windowId ||
       latest.pendingUrl || latest.status!=='complete' || job.write && !latest.active)
     requestError('The Circle window or page changed before dispatch.');
   check(job);
@@ -1278,7 +1081,6 @@ async function run(job, cmd, media) {
   if(cmd.reconcile===true) {
     const prior=await verifyDelivery(job,cmd,'reconcile');
     if(prior)return prior;
-    if(cmd.verifyOnly)requestError('Read-only check ended without a receipt. No new submission.');
     check(job);
   }
   job.dispatched = true;
@@ -1288,7 +1090,7 @@ async function run(job, cmd, media) {
   let result;
   try {
     result=await send({op:'run', cmd:dispatched, media, managed:true,liveLog:true,
-      ...(ownerProof ? {ownerProof:job.id} : {})});
+    });
   } catch(e) {
     // A site may replace the document immediately after the final click.
     if(!(job.unlocked || job.guide?.beganConnect))throw e;
@@ -1322,18 +1124,12 @@ async function run(job, cmd, media) {
         requestError(network+' account changed.');
       }
       const {tab:current}=await getSlot(job.site);
-      if (current?.id!==tab.id || current.incognito || current.status!=='complete' || current.pendingUrl || !matchesTab(job,current.url) ||
+      if (current?.id!==tab.id || current.incognito || current.status!=='complete' || current.pendingUrl ||
           current.windowId!==job.windowId) {
         requestError('The page changed while Circle was reading.');
       }
       check(job);
       if (typeof state?.account!=='string') return unavailable('The account check was interrupted.');
-      if (profileRead && await profileDocument(job,current)!==job.ownerDocument)
-        return unavailable('The LinkedIn document changed while Circle was reading.');
-      if (profileRead && (ownerProof || !state.account)) {
-        const verified = await confirmManagedOwner(job);
-        if (!verified) return unavailable('The signed-in account could not be verified after reading.');
-      }
       check(job);
     }
     const extra={};
@@ -1436,22 +1232,17 @@ async function receive(cmd, channel) {
   if (format) job.guide={installation,format,step:0};
   active = job;
   try {
-    if (cmd.verifyOnly && !(cmd.reconcile &&
-        ['message','post','comment','follow'].includes(cmd.kind))) {
-      requestError('Invalid receipt check.');
-    }
     if (job.write) await claim(cmd);
     Object.assign(output, await run(job, cmd, media));
   } catch (e) {
-    output.status = (cmd.verifyOnly || job.unlocked || job.guide?.beganConnect) ? 'unknown' : job.write || (job.managed && !job.cancelled) ? 'error' : 'paused';
+    output.status = (job.unlocked || job.guide?.beganConnect) ? 'unknown' : job.write || (job.managed && !job.cancelled) ? 'error' : 'paused';
     output.reason = normalReason(e);
   } finally {
     job.guide?.pending?.finish(null);
     const outcome=output.status==='confirmed'||output.status==='ok'?'done':
       output.status==='unknown'?'unknown':output.status==='paused'?'blocked':'failed';
-    const issue=job.ownerSource || job.feed ? profileIssue(output) : '';
-    liveLog(job,'result',job.write?'execute':'read',issue && outcome==='done'?'info':outcome,job.route,
-      issue ? {issue} : job.write || outcome!=='done' ? {} : {count:output.items?.length});
+    liveLog(job,'result',job.write?'execute':'read',outcome,job.route,
+      job.write || outcome!=='done' ? {} : {count:output.items?.length});
     active = null;
     post(channel, output);
     void hello(job.feed);

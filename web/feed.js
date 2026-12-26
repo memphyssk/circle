@@ -229,30 +229,7 @@
  }
  function stopText(r) {
   const reason=String(r.Stop||"").trim();
-  const labels=new Map([
-   ["time limit","This pass reached its reading time limit."],
-   ["item limit","This pass reached its entry limit."],
-   ["size limit","This pass reached its data limit."],
-   ["batch limit","This pass reached its scroll limit."],
-   ["known or older posts","Recent batches contained only older or previously seen posts."],
-   ["post window reached","Reached the target number of distinct post links."],
-   ["continued window reached","Reached the target across passes. Repeated links count once."],
-   ["end of feed","Reached the end of the available feed."],
-   ["scroll stalled","The page stopped loading more posts."],
-   ["no new entries","No more entries loaded."],
-   ["agent finished","The agent finished the scan."],
-   ["agent stopped","The agent stopped this scan."],
-   ["agent unavailable","Waiting for a new navigation decision."],
-   ["lane changed","The site switched feed views during the scan."]
-  ]);
-  const raw=reason.replace(/^Lane unavailable · /,"");
-  const missing=raw.startsWith("Missing post links. ");
-  const detail=raw.replace(/^Missing post links\. /,"");
-  const fallback=detail.startsWith("lane fallback, ");
-  const stop=fallback?detail.slice("lane fallback, ".length):detail;
-  return (fallback||raw!==reason?"The requested view was unavailable. ":"")+
-    (missing&&!r.Unlinked?"Some entries are read-only excerpts without verified post links. ":"")+(labels.get(stop)||stop)+
-    (r.Unlinked?" "+count(r.Unlinked)+" without verified links. "+count(Math.min(40,r.Unlinked))+" saved for reading only.":"");
+  return reason || "The feed agent did not provide a stop reason.";
  }
  function duration(ms){
   return ms>0 ? (ms<1000 ? count(ms)+" ms" : count(Math.round(ms/100)/10)+" s") : "";
@@ -262,7 +239,7 @@
   const open=ui.openScans.has(key);
   const title=lanes.get(r.Lane)||r.Lane;
   const actual=lanes.get(r.Actual)||r.Actual;
-  const stopped=r.Failed || (r.Partial&&!r.Batches&&!r.Seen&&!r.Code);
+  const stopped=!!r.Failed;
   const label=stopped?"Stopped":r.Partial?"Partial":"";
   // A 0.14.0 archive has no timing or eligibility fields. Zero in those
   // imported records is missing data, not evidence that the site was empty.
@@ -273,9 +250,7 @@
    ["Requested view",title],["Visible view",actual],["Tab state",r.Tab],
    ["Total time",duration(r.ElapsedMs)],["Reading time",duration(r.ReadMs)],
    ["Reading batches",r.Batches?count(r.Batches):""],
-   ["Verified links / target",r.Window?count(r.Covered||r.Seen)+" / "+count(r.Window):""],
-   ["Adaptive depth",r.Adaptive?"Up to 120 · "+count(Math.max(0,r.Seen-80))+" extra links":""],
-   ["Carried forward",r.Carried?plural(r.Carried,"archived post"):""],
+   ["Adaptive depth",r.Adaptive?"Agent-selected":""],
    ["Added to sample",r.Carried?plural(r.Covered-r.Carried,"distinct link"):""],
    ["Unlinked excerpts",r.Unlinked?count(r.Unlinked):""],
    ["Entries returned",count(r.Returned)],["Eligible posts",count(r.Eligible)],["Newly archived",count(r.New)],

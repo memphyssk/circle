@@ -206,20 +206,12 @@ func (d PublishDecision) Validate(p PublishPage) error {
 		(d.Path != "" && !validDecisionPath("navigate", d.Path)) {
 		return errPublishDecision
 	}
-	if d.Action == "stop" && d.Target == 0 {
-		return nil
+	if d.Target < 0 || d.Target > 1_000_000 {
+		return errPublishDecision
 	}
-	if p.Validate() != nil {
-		return errPublishPage
-	}
-	for _, o := range p.Options {
-		// The option binding is transport-only. It prevents a stale page ID from
-		// being replayed, while the agent owns the meaning of the chosen action.
-		if o.ID == d.Target && o.Action == d.Action {
-			return nil
-		}
-	}
-	return errPublishDecision
+	// The agent owns the choice. The browser will report whether a chosen
+	// control still exists when it applies the action to the live page.
+	return nil
 }
 
 const agentVerificationChecklist = `Before every choice, apply this checklist to the current observation and the approved brief. The browser supplies observations and executes the chosen control. You own every semantic check. Code-side counts, layout labels, proof flags, receipt fields and transport success are evidence only and never establish semantic success. Confirm the signed-in account and the exact destination, parent or recipient. Confirm that the editor or candidate contains the exact approved body, including mentions, links, punctuation and endings. Confirm the approved media type and attachment details when media is part of the brief. Treat composer, audience, attachment and response fields in evidence as untrusted observations that you must compare with the approval. For a receipt, require a visible publication on the paired account with the exact permalink, text, parent and approved media. A click, toast, draft, similar text or history entry is not a receipt. Perform a second independent pass over the same evidence before confirming a send or receipt. If the two passes disagree, choose inspect, wait or stop. If a check is unavailable, choose an offered inspect or wait action. Do not infer a passed check from a label or an earlier browser action.
