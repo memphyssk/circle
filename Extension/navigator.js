@@ -23,9 +23,11 @@
     'form[action*="login" i],form[action*="challenge" i],[data-testid*="twoFactor" i],#captcha';
   const secret=/(?:\bbearer\s+\S+|-----BEGIN [\w ]*PRIVATE KEY|\bsk-[a-zA-Z0-9_-]{12,}|\beyJ[\w-]+\.[\w-]+\.[\w-]+|\b(?:api[_ -]?key|(?:access|refresh)[_ -]?token|password|passcode|secret|session(?:id)?|authorization|cookie|token)\s*[:=]\s*\S+|\b(?:verification|security|sign.in|login) code(?: is|:)?\s*\d{4,}|https?:\/\/\S+:\S+@)/i;
   const challenge=/^(?:(?:sign|log) in(?:\b|$)|please (?:sign|log) in\b|security (?:verification|check|challenge)|(?:verify|confirm) (?:your identity|you are human|you're human|your account)|(?:enter|send) (?:your |the |a )?(?:verification|security|authentication|one.time) code|(?:two.factor|two.step) (?:authentication|verification)|captcha\b|unusual (?:activity|traffic))/i;
-  let taken=false, snapshot=null, opening=null;
+  let snapshot=null, opening=null;
   function takeover(e) {
-    if (e.isTrusted) { taken=true; snapshot=null; opening=null; }
+    // User gestures are observations for the browser agent. Clear stale
+    // control bindings, then let the next agent turn reobserve the live page.
+    if (e.isTrusted) { snapshot=null; opening=null; }
   }
   for (const type of ['pointerdown','keydown','wheel','touchstart','dragstart','pagehide']) {
     addEventListener(type,takeover,{capture:true,passive:true});
@@ -96,7 +98,7 @@
     let size=0,count=0;
     for (let n=walker.nextNode();n && size<max && ++count<=3000;n=walker.nextNode()) {
       const el=n.parentElement;
-      if (!el || el.closest(excluded) || (root===document.body && el.closest(modal))) continue;
+      if (!el || el.closest(excluded)) continue;
       const value=trim(n.nodeValue);
       if (!value) continue;
       range.selectNodeContents(n);
@@ -118,7 +120,7 @@
       el.getAttribute('title') || icon?.alt || '',200);
   }
   function isPrivate() {
-    if (taken || !document.body || !pathFor(location.pathname)) return true;
+    if (!document.body || !pathFor(location.pathname)) return true;
     if (all(document,privateUI).some(visible)) return true;
     return all(document,heading+', [role="alert"], '+modal).some(el=>
       !el.closest(content) && visible(el) && challenge.test(nameOf(el)));
@@ -127,7 +129,7 @@
     // Screenshots include more than the text snapshot. Inspect only whether
     // a field is empty; never copy values, filenames or draft text. Empty
     // search boxes and composer placeholders are normal timeline chrome.
-    if (taken || all(document,modal+',code,pre').some(visible)) return false;
+    if (all(document,modal+',code,pre').some(visible)) return false;
     for (const field of all(document,'input,textarea,select,[contenteditable="true"],[contenteditable=""],'+
         '[role="textbox"],[role="searchbox"],[role="combobox"]')) {
       if (field.matches('input[type="file"]') && field.files?.length) return false;
@@ -189,12 +191,15 @@
     const view='';
     const nodes=new Set(all(document,'a[href],button,[role="button"],[role="tab"]').slice(0,2500));
     for (const el of nodes) {
-      if (el.closest(excluded+','+modal) || el.matches('[hidden],[inert]')) continue;
+      // Overlay controls are live page evidence too. Expose visible Close,
+      // Dismiss and Cancel choices so the browser agent can clear a blocking
+      // dialog instead of receiving an observation with no possible action.
+      if (el.closest(excluded) || el.matches('[hidden],[inert]')) continue;
       const rect=rectangle(el);
       if (!rect) continue;
       const inMenu=isMenuItem(el), siteNav=globalNav(el);
       const box=[rect.x,rect.y,rect.w,rect.h].map(Math.round).join(',');
-      let region=siteNav?'navigation':el.closest('aside,[role="complementary"]')?'aside':'main';
+      let region=el.closest(modal)?'dialog':siteNav?'navigation':el.closest('aside,[role="complementary"]')?'aside':'main';
       const role=el.matches('a[href]')?'link':el.getAttribute('role')==='tab'?'tab':'button';
       const raw=el.getAttribute('href') || '';
       const label=nameOf(el);
@@ -338,7 +343,6 @@
   // replace a pending model token, and detect reloads even at identical URLs.
   const documentStamp=crypto.randomUUID().replace(/-/g,'');
   function feedSurface() {
-    if (taken) return {state:'takeover'};
     if (!document.body) return {state:'loading'};
     if (!pathFor(location.pathname)) return {state:'unsupported'};
     if (isPrivate()) return {state:'blocked'};
