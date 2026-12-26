@@ -41,28 +41,10 @@ func (d PublishDecision) StopDetail() string {
 // the second decision gets a smaller set still bound to the same view. It
 // cannot type, open a composer, submit, or accept a receipt.
 func (d PublishDecision) SecondLook(p PublishPage) (PublishPage, bool) {
-	if d.Action != "stop" || d.Target != 0 || p.Site != "x" || p.Phase != "" ||
-		p.profileAction() || p.Step >= 16 || p.secondLook != "" {
-		return PublishPage{}, false
-	}
-	switch d.Reason {
-	case "", "loading", "control_unavailable", "draft_unreadable", "context_unclear":
-	default:
-		return PublishPage{}, false
-	}
-	var readOnly []PublishOption
-	for _, o := range p.Options {
-		switch o.Action {
-		case "inspect", "wait", "scroll":
-			readOnly = append(readOnly, o)
-		}
-	}
-	p.Options = readOnly
-	p.secondLook = d.StopDetail()
-	if p.secondLook == "" {
-		p.secondLook = "The earlier stop gave no reason. Check for any conflict before choosing a read. If blocked, identify the specific cause."
-	}
-	return p, len(readOnly) > 0
+	// Retained for source compatibility with older callers. The current
+	// observation is always sent back to the agent as-is. Any re-observation
+	// is chosen by that agent from the options already present on the page.
+	return PublishPage{}, false
 }
 
 // Only return a known description to the trace. Raw browser errors may

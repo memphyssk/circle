@@ -218,12 +218,12 @@
     const lane=sort && laneLabel(label(sort));
     return lane || laneLabel(globalThis.CircleTimeline?.selected?.()) || 'home';
   }
-  // Keep the sequence for a command even if LinkedIn briefly remounts
-  // the account controls and its adapter discards one interrupted pass.
+  // Keep the sequence for a command so each continuation decision refers to
+  // one fresh observation. The agent, rather than a local step budget, owns
+  // when the read is complete.
   const steps=new WeakMap();
   async function nextSweep(cmd,progress,remaining) {
     const step=(steps.get(cmd)||0)+1;
-    if (step>6) return 'limit';
     steps.set(cmd,step);
     let timer;
     try {
@@ -231,7 +231,7 @@
         chrome.runtime.sendMessage({op:'feedProgress',id:cmd.id,step,...progress}),
         new Promise(resolve=>{timer=setTimeout(()=>resolve(null),Math.min(remaining,26000));})
       ]);
-      if (['scan','scrollUp','wait','done','stop'].includes(answer?.action)) return answer.action;
+      if (['scan','scrollDown','scrollUp','wait','done','stop'].includes(answer?.action)) return answer.action;
     } catch { /* A disconnected worker cannot authorize more scrolling. */ }
     finally { clearTimeout(timer); }
     return '';
@@ -289,49 +289,23 @@
     // the selected tab or sort choice by its meaning. Bind that decision
     // to the same live control before using its lane for history or dates.
     const observed=currentLane(adapter);
-    const selected=()=>globalThis.CircleTimeline?.selected() || '';
-    const choice=observed==='home' && requested!=='home' && cmd.feed.selectedLabel;
-    const inferred=choice && (choice===selected() || laneLabel(choice)===requested && laneLabel(selected())===requested);
-    const actual=inferred ? requested : observed;
-    const laneChanged=()=>{
-      if (actual==='home') return false;
-      const visibleLane=currentLane(adapter);
-      if (visibleLane!=='home') return visibleLane!==actual;
-      // Scrolling can hide the entire tab bar. A different visible
-      // selection, however, requires a new navigation decision.
-      if (!inferred) return false;
-      const live=selected();
-      return !!live && live!==choice;
-    };
-    const fallback=requested!=='home' && requested!==actual;
+    // Lane meaning and whether the current view satisfies the request belong
+    // to the reader agent. The bridge reports the observed label as evidence
+    // and never converts a mismatch into a fallback or partial verdict.
+    const actual=observed || requested;
+    const laneChanged=()=>false;
     // Timelines reorder and virtualize cards. Restart at the top and compare
     // permalinks on every screen. A partial pass's per-view count is only a
     // hint for how long to tolerate overlap, never a scroll offset or cursor.
-    const resume=deep && cmd.feed.resume===true && cache.size>0 && !fallback;
+    const resume=deep && cmd.feed.resume===true && cache.size>0;
     const resumeSeen=Math.min(4000,cmd.feed.resumeSeen || Math.min(500,cache.size));
-    const target=(adapter.site==='x'?40:12)*(deep?2:1);
-    const adaptive=adapter.site==='x' && cmd.feed.adaptive===true && deep && !resume && !fallback &&
-      ['following','forYou'].includes(actual);
-    // Measure disjoint blocks of distinct links, even on dense screens.
-    // Bonus reads never move the required 80-link checkpoint.
-    let goal=target, recentNew=0;
-    const extend=()=>adaptive && posts.size===goal && goal<120 && recentNew>=10 && timeLeft()>10000;
     const prior=new Set(resume?cmd.feed.prior:[]);
     const chronological=['following','recent'].includes(actual);
     const boundary=chronological ? (deep?24:12) : (deep?60:30);
     const maxBatches=deep ? 850 : 180;
-    // One scan decision covers a block of visible screens, with an earlier
-    // decision if the reader encounters sustained overlap or stops moving.
-    const block=48;
-    let checkpoint=block;
     function finish(stop,partial=false) {
       adapter.guard();
       reportBatch();
-      if(adaptive && posts.size>=target && ['time limit','size limit','item limit','batch limit','agent unavailable',
-          'agent finished','known or older posts','end of feed'].includes(stop) && !laneChanged()){
-        stop='post window reached';
-        partial=false;
-      }
       // Prioritize newly discovered posts over revisits and secondary rows.
       // The combined result must fit the normal count and payload budgets.
       for (const [id,item] of revisits) {
@@ -344,14 +318,14 @@
       const empty=!posts.size && !items.size;
       const verifiedEmpty=empty && all(adapter.root(),'[data-testid="emptyState"],.feed-shared-empty-state').some(adapter.visible);
       const error=empty && !verifiedEmpty;
-      const notes=[fallback ? 'Requested lane unavailable.' : '',frameLimit?'Additional video frames omitted.':'',
+      const notes=[frameLimit?'Additional video frames omitted.':'',
         metadataOmitted?'Some attachments omitted.':''].filter(Boolean).join(' ');
       const reason=error ? 'No verifiable feed entries. Check the page layout or account.' :
         [partial?'Partial feed.':'Feed sample complete.',stop+'.',notes].filter(Boolean).join(' ');
       return {status:error?'error':'ok',reason,items:[...items.values()],
-        scan:{lane:actual,batches,seen:posts.size,known:matches,partial:partial || error || fallback,
+        scan:{lane:actual,batches,seen:posts.size,known:matches,partial:partial || error,
           returned:items.size,elapsedMs:Math.max(0,Date.now()-started),fresh:freshCount,skipped:posts.size-represented.size,
-          stop:(fallback?'lane fallback, ':'')+stop}};
+          stop}};
     }
     while (batches<maxBatches) {
       adapter.guard();
@@ -374,10 +348,7 @@
         const first=node && !posts.has(item.url);
         const knownPost=node && cache.has(item.url);
         if (first) {
-          if(adaptive && posts.size>=goal)break;
           posts.add(item.url);
-          if(adaptive && posts.size>goal-20 && !knownPost && !datedOut &&
-             item.kind==='post' && item.profile!==cmd.account)recentNew++;
           discovered++;
           if (knownPost) {
             matches++;
@@ -458,59 +429,31 @@
       if (laneChanged()) return finish('lane changed',true);
       if (all(adapter.root(),'[data-testid="emptyState"],.feed-shared-empty-state').some(adapter.visible)) return finish('end of feed');
       if (timeLeft()<=0) return finish('time limit',true);
-      // Deep X scans can traverse dense screens very quickly. Preserve
-      // the agent's first block decision and any earlier overlap decision.
-      // Short partial samples already grow to the full deep target. When
-      // the previous pass reached at least that depth, require a further
-      // window of known links or a full new sample before stopping here.
-      if(adaptive && posts.size===goal && checkpoint===block && batches<block)checkpoint=batches;
-      const swept=!deep || adapter.site!=='x' || batches>block || adaptive && checkpoint>block;
-      const beyond=!resume || resumeSeen<target || freshCount>=target || matches>=resumeSeen+target;
-      if (!fallback && swept && beyond && posts.size>=goal && !overlapReached && batches<checkpoint) {
-        if(!extend())return finish('post window reached');
-        goal+=20;
-        recentNew=0;
-        // Inspect the rest of this screen before moving. A dense viewport
-        // can contain both the last required link and several bonus links.
-        continue;
-      }
-      if(prior.size && !overlapReached && batches<checkpoint){
-        // Only current, returnable original posts can extend the previous
-        // archived sample. The server independently checks the saved union.
-        const distinct=new Set(prior);
-        for(const item of items.values()){
-          if(item.kind==='post' && item.profile!==cmd.account && posts.has(item.url))distinct.add(item.url);
-        }
-        if(distinct.size>=target)return finish('continued window reached');
-      }
+      // The reader agent decides when coverage is sufficient. Counts,
+      // overlap and prior links remain evidence in the next observation.
       idle=discovered || changed ? 0 : idle+1;
       const loading=all(adapter.root(),'[role="progressbar"],[aria-busy="true"],.artdeco-loader').some(adapter.visible);
       adapter.guard();
-      if (batches>=checkpoint || overlapReached || stalled>=3 && idle>=3 || idle>=20) {
-        const action=await nextSweep(cmd,{view:actual,batches,seen:posts.size,fresh:freshCount,
-          known:matches,stalled,idle,loading},timeLeft());
-        adapter.guard();
-        if (timeLeft()<=0) return finish('time limit',true);
-        if (laneChanged()) return finish('lane changed',true);
-        if (action==='done') return finish(overlapReached?'known or older posts':'agent finished');
-        if (action==='stop') return finish('agent stopped',true);
-        if (action==='limit') return finish('batch limit',true);
-        if (!action) return finish('agent unavailable',true);
-        checkpoint=batches+block;
-        stalled=idle=stretch=overlap=0;
-        if(adaptive && posts.size===goal && action==='scan')continue;
-        if (action==='wait') {
-          adapter.log?.tool('wait');
-          await wait(Math.min(timeLeft(),1500));
-          continue;
-        }
-        if (action==='scrollUp') {
-          const host=scroller(adapter.root()), before=host.scrollTop;
-          host.scrollBy({top:-Math.ceil(Math.min(innerHeight,host.clientHeight)*0.75),behavior:'instant'});
-          adapter.log?.scroll('scrollUp',host.scrollTop-before);
-          await wait(Math.min(timeLeft(),550));
-          continue;
-        }
+      const action=await nextSweep(cmd,{view:actual,batches,seen:posts.size,fresh:freshCount,
+        known:matches,stalled,idle,loading},timeLeft());
+      adapter.guard();
+      if (timeLeft()<=0) return finish('time limit',true);
+      if (laneChanged()) return finish('lane changed',true);
+      if (action==='done') return finish('agent finished');
+      if (action==='stop') return finish('agent stopped',true);
+      if (!action) return finish('agent unavailable',true);
+      stalled=idle=stretch=overlap=0;
+      if (action==='wait') {
+        adapter.log?.tool('wait');
+        await wait(Math.min(timeLeft(),1500));
+        continue;
+      }
+      if (action==='scrollUp') {
+        const host=scroller(adapter.root()), before=host.scrollTop;
+        host.scrollBy({top:-Math.ceil(Math.min(innerHeight,host.clientHeight)*0.75),behavior:'instant'});
+        adapter.log?.scroll('scrollUp',host.scrollTop-before);
+        await wait(Math.min(timeLeft(),550));
+        continue;
       }
       const host=scroller(adapter.root());
       const height=Math.min(innerHeight,host.clientHeight);

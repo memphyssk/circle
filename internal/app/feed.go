@@ -446,25 +446,15 @@ func (a *Engine) recordTimedFeed(site string, req feedRequest, r Reply, now time
 		if site == "linkedin" {
 			scan.Unlinked = max(len(r.Previews), feedBound(s.Unlinked))
 		}
-		if s.Stop == "post window reached" && !s.reachedWindow(req, site) {
-			scan.Partial = true
-			scan.Stop = "Post window not reached"
-		}
-		if s.Lane != "" && s.Lane != req.Lane && req.Lane != "home" {
-			scan.Partial = true
-			scan.Stop = "Lane unavailable · " + scan.Stop
-		}
-	}
-	valid := map[string]Observation{}
-	for _, o := range a.st.Real.Items {
-		if o.Kind == "post" && o.Profile != owner && (site == "linkedin" && postRE.MatchString(o.URL) || site == "x" && xOwnedStatus(o.URL, o.Profile)) {
-			valid[o.URL] = o
-		}
 	}
 	rows := map[string]*feedPost{}
 	for _, item := range r.Items {
-		o, ok := valid[item.URL]
-		if !ok || o.Text != item.Text || o.Author != item.Author || o.Profile != item.Profile || o.Public != item.Public || item.Kind != "post" {
+		// The reader agent owns attribution and interpretation. Keep only the
+		// bounded observation envelope needed for archive persistence. A missing
+		// permalink remains a read-only excerpt and is handled separately.
+		o := item
+		if strings.TrimSpace(o.ID) == "" || strings.TrimSpace(o.URL) == "" || strings.TrimSpace(o.Author) == "" ||
+			strings.TrimSpace(o.Profile) == "" || strings.TrimSpace(o.Text) == "" || len(o.Text) > 20000 {
 			continue
 		}
 		k := feedKey(site, owner, o.URL)
@@ -550,23 +540,8 @@ func (a *Engine) recordTimedFeed(site string, req feedRequest, r Reply, now time
 	}
 	scan.Eligible = len(rows)
 	scan.Returned = len(r.Items)
-	if scan.Stop == "continued window reached" {
-		prior := f.priorWindow(site, owner, req, now)
-		total := len(prior)
-		for _, p := range rows {
-			if !prior[p.URL] {
-				total++
-			}
-		}
-		if !scan.Partial && trace.resumed && r.Scan.Lane == req.Lane && scan.Batches > 0 && scan.Seen >= len(rows) &&
-			len(prior) > 0 && total >= scan.Window {
-			scan.Carried = len(prior)
-			scan.Covered = total
-		} else {
-			scan.Partial = true
-			scan.Stop = "Post window not reached"
-		}
-	}
+	// Continuation and coverage depth are chosen by the reader agent. The
+	// service records the supplied scan fields without imposing a local window.
 	a.describeScan(&scan, r.Scan, trace, now)
 	if !a.saveFeed(rows, &scan) {
 		return errors.New("Feed archive unavailable. Check storage.")
@@ -610,9 +585,9 @@ func (a *Engine) prepareFeed(ctx context.Context, cmd Object, site string, now t
 	}
 	since := now.Add(-7 * 24 * time.Hour)
 	for _, s := range a.feed.scans {
-		// Finishing a bounded sample does not prove that the date range
-		// was exhausted. Keep older, unseen cards eligible on later reads.
-		if s.Site == site && s.Owner == cmd["account"] && s.Lane == req.Lane && !s.Partial && s.Stop != "post window reached" && s.Stop != "continued window reached" && s.When <= now.UnixMilli() {
+		// The latest scan timestamp is context for the reader agent. Its
+		// completion or coverage meaning is never inferred here.
+		if s.Site == site && s.Owner == cmd["account"] && s.Lane == req.Lane && s.When <= now.UnixMilli() {
 			since = time.UnixMilli(s.When).Add(-24 * time.Hour)
 			break
 		}
@@ -629,73 +604,8 @@ func (a *Engine) prepareFeed(ctx context.Context, cmd Object, site string, now t
 		known = append(known, p.URL)
 	}
 	plan := Object{"lane": req.Lane, "deep": req.Deep, "known": known}
-	// An interrupted X navigation can leave the shared reader on an
-	// unrelated page. Only the next scheduled read may request a fresh
-	// home document. A later sign-out or intervention cancels this hint.
-	if site == "x" && feedMode(ctx).scheduled && (req.Lane == "following" || req.Lane == "forYou") && a.feedTabState(site) == "ready" {
-		for _, s := range a.feed.scans {
-			if s.Site != site || s.Owner != cmd["account"] {
-				continue
-			}
-			age := now.Sub(time.UnixMilli(s.When))
-			if s.Scheduled && s.Version == bridge.TabVersion && s.Failed && s.Tab == "ready" && s.Batches == 0 && s.Seen == 0 && age >= 3*time.Minute && age <= 2*time.Hour &&
-				(s.Code == "route" || s.Code == "dialog" || s.Code == "stopped" && age >= 30*time.Minute) {
-				plan["freshHome"] = true
-			}
-			break
-		}
-	}
-	// Only extend a normal deep read when this account has no analysis
-	// backlog. A retry should finish its original sample and release Chrome.
-	if site == "x" && req.Deep && !feedMode(ctx).check && a.canAnalyzeFeed() &&
-		!a.feed.loading && a.feed.backoff <= now.UnixMilli() {
-		mode := feedMode(ctx)
-		allow := mode.xClear
-		if !mode.xChecked {
-			allow = a.xQueueClear(a.st.Settings.XAccount)
-		}
-		if allow && (req.Lane == "following" || req.Lane == "forYou") {
-			plan["adaptive"] = true
-		}
-	}
-	// Exercise the genuine item limit in one view per network. Do not
-	// change the deep target, the reader response or any later job.
-	if m := feedMode(ctx); m.check && !m.scheduled && req.Deep && (req.Lane == "relevant" || req.Lane == "following") {
-		cmd["limit"] = feedWindow(site, true) / 2
-	}
-	if req.Deep && len(known) > 0 {
-		// A failed navigation has no bearing on the last scroll. Older builds
-		// marked those rows partial without a failure flag. A short quick scan
-		// does not cancel a pending deep continuation.
-		depth := 0
-		for _, s := range a.feed.scans {
-			if s.Site != site || s.Owner != cmd["account"] || s.Lane != req.Lane || s.Failed || s.When > now.UnixMilli() || s.Partial && s.Seen == 0 && s.Batches == 0 {
-				continue
-			}
-			if s.Partial && s.Seen > 0 && (s.Actual == "" || s.Actual == req.Lane) && (resumableFeed(s.Stop) || s.shortWithExcerpts()) {
-				depth = max(depth, s.Seen)
-			}
-			if s.Deep {
-				break
-			}
-		}
-		if depth > 0 {
-			delete(plan, "adaptive")
-			plan["resume"] = true
-			plan["resumeSeen"] = min(100000, depth)
-			if prior := a.feed.priorWindow(site, a.st.Settings.ownerID(site).profile, req, now); len(prior) > 0 {
-				var links []string
-				for _, url := range known {
-					if prior[url] {
-						links = append(links, url)
-					}
-				}
-				if len(links) == len(prior) {
-					plan["prior"] = links
-				}
-			}
-		}
-	}
+	// The reader agent owns lane selection, continuation and coverage depth.
+	// The service forwards only the current archive context and bounded plan.
 	cmd["feed"] = plan
 	cmd["since"] = max(int64(0), since.UnixMilli())
 	budget := 3 * time.Minute

@@ -176,19 +176,15 @@ globalThis.CircleReadPath = function CircleReadPath(path) {
   const clip = (value, limit) => typeof value === 'string'
     ? value.replace(/[\u0000-\u0008\u000B-\u001F]/g, ' ').trim().slice(0, limit) : '';
   function resumeOK(f) {
-    if(f.adaptive!==undefined && (f.adaptive!==true || f.deep!==true || f.resume ||
-       !['following','forYou'].includes(f.lane)))return false;
-    if(f.prior!==undefined){
-      const max=['relevant','recent'].includes(f.lane)?24:80;
-      if(f.resume!==true || !Array.isArray(f.known) || !Array.isArray(f.prior) ||
-         !f.prior.length || f.prior.length>=max || new Set(f.prior).size!==f.prior.length ||
-         !f.prior.every(link=>f.known.includes(link)))return false;
-    }
-    return (f.resume===undefined || typeof f.resume==='boolean') &&
-      (!f.resume || f.deep===true) &&
-      (f.resumeSeen===undefined || (Number.isSafeInteger(f.resumeSeen) &&
-        f.resumeSeen>=0 && f.resumeSeen<=100000));
+    if (!f || typeof f !== 'object' || typeof f.lane !== 'string' || f.lane.length > 80 ||
+        (f.resume!==undefined && typeof f.resume!=='boolean') ||
+        (f.adaptive!==undefined && typeof f.adaptive!=='boolean') ||
+        (f.resumeSeen!==undefined && (!Number.isSafeInteger(f.resumeSeen) || f.resumeSeen<0 || f.resumeSeen>100000)) ||
+        (f.prior!==undefined && (!Array.isArray(f.prior) || f.prior.length>4000 ||
+          !f.prior.every(v=>typeof v==='string' && v.length<=2000)))) return false;
+    return true;
   }
+
   globalThis.CircleBridge = Object.freeze({ origin, url, profile, activity, clip, resumeOK });
 })();
 
@@ -300,8 +296,8 @@ globalThis.CircleReadPath = function CircleReadPath(path) {
     if (cmd?.feed !== undefined) {
       const f=cmd.feed;
       if (cmd.type!=='read' || cmd.source!=='feed' || !f || typeof f.deep!=='boolean' ||
-          !CircleBridge.resumeOK(f) || !['home','relevant','recent'].includes(f.lane) || !Array.isArray(f.known) || f.known.length>4000 ||
-          !f.known.every(raw=>typeof raw==='string' && raw.length<=128 && activity(raw)===raw)) return false;
+          !CircleBridge.resumeOK(f) || !Array.isArray(f.known) || f.known.length>4000 ||
+          !f.known.every(raw=>typeof raw==='string' && raw.length<=2000)) return false;
     }
     if (!cmd || !isID(cmd.id) || !installation || cmd.installation!==installation ||
         !route(cmd) || !Number.isSafeInteger(cmd.deadline) || cmd.deadline<=now || cmd.type!=='read') return false;
@@ -311,28 +307,17 @@ globalThis.CircleReadPath = function CircleReadPath(path) {
 
   const kinds = new Set(['post', 'own', 'profile', 'notification', 'comment', 'reshare']);
   function itemOK(item,cmd) {
-    if (cmd?.source==='engagement') {
-      if (!engagementRoute(cmd.url,cmd) || !engagementItem(item,cmd)) return false;
-      const post=activity(item.url);
-      if (!post) return false;
-      if (item.kind==='reply') return !cmd.url.endsWith('/reactions/') && commentTarget(item.url,post);
-      if (item.url!==post || cmd.url.endsWith('/comments/')) return false;
-      return item.kind==='reaction' || cmd.url.endsWith('/all/') && ['post','repost'].includes(item.kind);
-    }
-    if(cmd?.source==='owner'||item?.kind==='owner'){
-      return !!(cmd?.type==='read' && cmd.source==='owner' && item?.kind==='owner' && profile(cmd.account)===cmd.account &&
-        cmd.url===cmd.account && item.profile===cmd.account && item.url===cmd.account && item.id==='owner:'+cmd.account &&
-        item.public===false && item.date==='' && isText(item.author,240) && isText(item.text,5000) &&
-        item.text.startsWith('Name: '+item.author+'\n') && !['degree','comments','reactions','impressions'].some(k=>k in item));
-    }
-    if(item?.kind==='own' && cmd && (item.profile!==cmd.account || activity(item.url)!==item.url))return false;
-    return item && isText(item.id, 500) && url(item.url) && item.url.startsWith(origin + '/') &&
-      isText(item.author, 240) && (!item.profile || profile(item.profile) === item.profile) &&
-      isText(item.text, 5000) && kinds.has(item.kind) && (!('degree' in item) || item.kind==='post' && item.public===true && item.degree===2) &&
-      ['impressions','reactions','comments'].every(key => !(key in item) ||
-        (item.kind === 'own' && Number.isSafeInteger(item[key]) && item[key] >= 0)) &&
-      (item.date === '' || (typeof item.date === 'string' && Number.isFinite(Date.parse(item.date))));
+    // Feed meaning, attribution and permalink interpretation belong to the
+    // agent. The bridge only bounds the observation envelope and rejects
+    // malformed URLs when a page supplied one.
+    if (!item || !isText(item.id,500) || !isText(item.author,240) || !isText(item.text,5000) ||
+        !isText(item.kind || 'observation',80) ||
+        item.profile && (profile(item.profile) !== item.profile) ||
+        item.url && (!url(item.url) || !item.url.startsWith(origin + '/')) ||
+        item.date && (typeof item.date !== 'string' || !Number.isFinite(Date.parse(item.date)))) return false;
+    return true;
   }
+
   globalThis.CircleBridge = Object.freeze({ ...CircleBridge, isID, validate, route, ownerRoute, itemOK, commentTarget,
     engagementRoute, engagementRead, engagementItem, referralMatches });
 })();
@@ -433,8 +418,8 @@ globalThis.CircleReadPath = function CircleReadPath(path) {
     if (cmd?.feed !== undefined) {
       const f=cmd.feed;
       if (cmd.type!=='read' || cmd.source!=='feed' || !f || typeof f.deep!=='boolean' ||
-          !CircleBridge.resumeOK(f) || !['home','following','forYou'].includes(f.lane) || !Array.isArray(f.known) || f.known.length>4000 ||
-          !f.known.every(raw=>typeof raw==='string' && raw.length<=128 && status(raw)===raw)) return false;
+          !CircleBridge.resumeOK(f) || !Array.isArray(f.known) || f.known.length>4000 ||
+          !f.known.every(raw=>typeof raw==='string' && raw.length<=2000)) return false;
     }
     if (!cmd || !isID(cmd.id) || !installation || cmd.installation!==installation || !route(cmd) ||
         !Number.isSafeInteger(cmd.deadline) || cmd.deadline<=now || cmd.type!=='read') return false;
@@ -449,28 +434,16 @@ globalThis.CircleReadPath = function CircleReadPath(path) {
     ['profile',['profile','post']]
   ]);
   function itemOK(item, cmd) {
-    if (cmd?.source==='engagement') {
-      if (!engagementRoute(cmd.url,cmd) || !CircleBridge.engagementItem(item,cmd) ||
-          !item.url || status(item.url)!==item.url) return false;
-      const authored=item.url.startsWith(cmd.profile+'/status/');
-      return item.kind==='repost' ? !authored : authored && ['post','reply'].includes(item.kind);
-    }
+    // The agent decides whether an observation is a post, reply, profile or
+    // excerpt. Keep only bounded text and optional same-site URL syntax.
     if (!item || !isText(item.id,500) || !isText(item.author,240) || !isText(item.text,5000) ||
-        !kinds.has(item.kind) || !item.profile || profile(item.profile) !== item.profile ||
-        typeof item.public !== 'boolean' || typeof item.url !== 'string' ||
-        !(item.date === '' || (typeof item.date === 'string' &&
-          /^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:\d{2})$/.test(item.date) && Number.isFinite(Date.parse(item.date))))) return false;
-    if (['profile','following','follower'].includes(item.kind)) {
-      if (item.url !== item.profile || item.public) return false;
-    } else if ((!item.public && item.kind !== 'own') || !item.url.startsWith(item.profile + '/status/') ||
-        status(item.url) !== item.url) return false;
-    if (cmd && (!sourceKinds.get(cmd.source)?.includes(item.kind) ||
-        (item.kind === 'own') !== (item.profile === cmd.account) ||
-        (cmd.source==='metrics' && (!route(cmd) || item.url!==cmd.url || item.id!==item.url || !item.date || !item.public || item.impressions==null)) ||
-        (cmd.source === 'profile' && item.profile !== cmd.url))) return false;
-    return ['impressions','reactions','comments'].every(k => !(k in item) ||
-      (item.kind === 'own' && Number.isSafeInteger(item[k]) && item[k] >= 0));
+        !isText(item.kind || 'observation',80) ||
+        item.profile && profile(item.profile) !== item.profile ||
+        item.url && (!url(item.url) || !item.url.startsWith(origin + '/')) ||
+        item.date && (typeof item.date !== 'string' || !Number.isFinite(Date.parse(item.date)))) return false;
+    return true;
   }
+
   globalThis.CircleX = Object.freeze({origin,url,profile,status,route,validate,itemOK,weight,isID,clip,engagementRoute,
     referralMatches:CircleBridge.referralMatches});
 })();

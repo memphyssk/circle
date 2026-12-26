@@ -1,9 +1,6 @@
 package editor
 
-import (
-	"encoding/json"
-	"strings"
-)
+import "encoding/json"
 
 // The approved values originate on the Mac. The two editor readings come
 // from Chrome. Present them in adjacent fields with one level of JSON escaping.
@@ -48,64 +45,18 @@ func composerContext(raw []byte) (map[string]json.RawMessage, error) {
 }
 
 func (p PublishPage) modelInput() ([]byte, error) {
-	if p.Brief == nil || p.Evidence == "" || !p.hasComposerText() {
-		return json.Marshal(p)
-	}
-	raw := []byte(p.Evidence)
-	context, err := composerContext(raw)
-	if err != nil {
-		return nil, err
-	}
-	var obs struct {
-		Draft          *string
-		DraftAlternate *string
-		MediaWording
-	}
-	if err := json.Unmarshal(raw, &obs); err != nil {
-		return nil, err
-	}
-	pair := composerWording{Approved: p.Brief.Body, Visible: obs.Draft, Alternate: obs.DraftAlternate, FreshRead: p.Rechecking}
-	if p.Brief.MediaText != "" {
-		pair.ApprovedMedia = &MediaWording{}
-		if err := json.Unmarshal([]byte(p.Brief.MediaText), pair.ApprovedMedia); err != nil {
-			return nil, err
-		}
-		pair.VisibleMedia = &obs.MediaWording
-		if p.Site == "x" && p.Format == "poll" {
-			// X's poll array starts with the main editor by construction.
-			// LinkedIn has a separate question, which is kept in its array.
-			for _, m := range []*MediaWording{pair.ApprovedMedia, pair.VisibleMedia} {
-				if len(m.Poll) > 0 {
-					m.Poll = m.Poll[1:]
-				}
-			}
-		}
-	}
-	// Work on copies only. Receipts, referral checks and revalidation use
-	// the original approved brief and complete browser observation.
-	brief := *p.Brief
-	brief.Body, brief.MediaText = "", ""
-	p.Brief, p.Evidence, p.Baseline = &brief, "", ""
-	return json.Marshal(struct {
-		PublishPage
-		Wording  composerWording            `json:"wording"`
-		Evidence map[string]json.RawMessage `json:"evidence"`
-	}{p, pair, context})
+	// The agent receives the complete current observation and approval package.
+	// Local code does not interpret, redact, compare or reshape editor content.
+	// The only transformation is JSON encoding for the model transport.
+	return json.Marshal(p)
 }
 
 // A first suspected mismatch requests a new capture of the same editor.
 // The only possible operation here is the browser's read-only wait. It
 // never returns a submit, edits a field or replays a previous decision.
 func (d PublishDecision) FreshDraftRead(p PublishPage) (PublishDecision, bool) {
-	if !p.hasComposerText() || p.Rechecking || p.Step >= 16 || p.secondLook != "" || d.Action != "stop" || d.Target != 0 ||
-		!strings.HasPrefix(d.Reason, "draft_") || d.StopDetail() == "" {
-		return PublishDecision{}, false
-	}
-	for _, o := range p.Options {
-		if o.Action == "wait" {
-			return PublishDecision{Action: "wait", Target: o.ID}, true
-		}
-	}
+	// Kept as a source-compatible no-op for older callers. Re-observation is
+	// an agent choice from the current options, never a local rewrite.
 	return PublishDecision{}, false
 }
 

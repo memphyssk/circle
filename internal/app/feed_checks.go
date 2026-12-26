@@ -71,20 +71,14 @@ func safeFeedTab(s string) string {
 	return "unknown"
 }
 func safeFeedLane(site, s string) string {
-	switch s {
-	case "home", "profile":
-		return s
-	case "following", "forYou":
-		if site == "x" {
-			return s
-		}
-	case "relevant", "recent":
-		if site == "linkedin" {
-			return s
-		}
+	_ = site
+	s = strings.TrimSpace(s)
+	if s == "" || len(s) > 80 {
+		return "unknown"
 	}
-	return "unknown"
+	return s
 }
+
 func resumableFeed(stop string) bool {
 	stop = strings.TrimPrefix(stop, "Missing post links. ")
 	switch stop {
@@ -94,23 +88,12 @@ func resumableFeed(stop string) bool {
 	return false
 }
 func feedReasonCode(s string) string {
-	if rest, ok := strings.CutPrefix(s, "Missing post links. "); ok {
-		if !strings.HasPrefix(rest, "lane fallback, ") && !resumableFeed(rest) {
-			return "layout_permalinks"
-		}
-		s = rest
-	}
+	s = strings.TrimSpace(strings.TrimPrefix(s, "Missing post links. "))
 	switch strings.ToLower(s) {
-	case "agent finished", "post window reached", "continued window reached":
+	case "agent finished", "post window reached", "continued window reached", "end of feed", "known or older posts":
 		return "ok"
 	case "agent stopped":
 		return "stopped"
-	case "agent unavailable":
-		return "decision"
-	case "end of feed":
-		return "end"
-	case "known or older posts":
-		return "known"
 	case "time limit":
 		return "time_limit"
 	case "item limit":
@@ -128,74 +111,20 @@ func feedReasonCode(s string) string {
 	case "profile check":
 		return "profile"
 	}
-	s = strings.ToLower(s)
-	if strings.Contains(s, "lane fallback") || strings.Contains(s, "lane unavailable") {
-		return "fallback"
-	}
-	if strings.Contains(s, "[feed.li.identity]") {
-		return "identity"
-	}
-	if strings.Contains(s, "[feed.li.layout]") {
-		var root, cards, bylines, links, posts int
-		if _, tail, ok := strings.Cut(s, " root="); ok {
-			if n, _ := fmt.Sscanf(tail, "%d cards=%d bylines=%d links=%d posts=%d", &root, &cards, &bylines, &links, &posts); n == 5 {
-				switch {
-				case root == 0:
-					return "layout_root"
-				case cards == 0:
-					return "layout_cards"
-				case bylines == 0:
-					return "layout_bylines"
-				case links == 0:
-					return "layout_permalinks"
-				case posts == 0:
-					return "layout_posts"
-				}
-			}
-		}
-	}
-	if strings.Contains(s, "[feed.li.layout]") || strings.Contains(s, "no verifiable feed") {
-		return "layout"
-	}
-	for _, code := range []string{"agent", "decision", "stopped", "identity", "loading", "route", "dialog", "login", "script", "takeover", "changed", "tab", "reader", "timeout", "account", "layout", "bridge", "busy", "unverified", "storage", "paused", "empty"} {
-		if strings.Contains(s, "[feed."+code+"]") {
+	// These codes describe transport or page availability. Semantic feed
+	// interpretation stays with the agent and is never inferred from text.
+	for _, code := range []string{"bridge", "busy", "loading", "tab", "script", "takeover", "paused", "storage", "login", "account", "changed", "route", "dialog", "reader", "timeout"} {
+		if strings.Contains(strings.ToLower(s), "[feed."+code+"]") {
 			return code
 		}
 	}
-	switch {
-	case strings.Contains(s, "browser navigation stopped"):
-		return "unverified"
-	case strings.Contains(s, "agent page changed") || strings.Contains(s, "page changed"):
-		return "changed"
-	case strings.Contains(s, "taken over"):
-		return "takeover"
-	case strings.Contains(s, "requires sign-in"):
-		return "login"
-	case strings.Contains(s, "chrome is unavailable") || strings.Contains(s, "connection or acting"):
-		return "bridge"
-	case strings.Contains(s, "account changed"):
-		return "account"
-	case strings.Contains(s, "could not verify") || strings.Contains(s, "could not confirm") || strings.Contains(s, "identity"):
-		return "identity"
-	case strings.Contains(s, "paused") || strings.Contains(s, "interrupted"):
-		return "paused"
-	case strings.Contains(s, "no verifiable"):
-		return "unverified"
-	case strings.Contains(s, "busy"):
-		return "busy"
-	case strings.Contains(s, "did not return") || strings.Contains(s, "deadline"):
-		return "timeout"
-	case strings.Contains(s, "archive unavailable"):
-		return "storage"
-	}
-	return "other"
+	return "agent"
 }
+
 func feedReasonText(code string) string {
 	switch code {
-	case "agent":
-		return "Connect OpenAI in Accounts to let the agent navigate."
-	case "decision":
-		return "The navigation agent did not return a usable decision."
+	case "agent", "decision":
+		return "The feed agent reported an unresolved observation."
 	case "stopped":
 		return "The agent stopped this feed scan. See Agent → Log."
 	case "login":
@@ -214,18 +143,6 @@ func feedReasonText(code string) string {
 		return "The scan was interrupted. Check the managed tab."
 	case "script":
 		return "The page reader did not respond."
-	case "layout_root":
-		return "The reader could not locate the feed area."
-	case "layout_cards":
-		return "The feed opened but no post cards were visible."
-	case "layout_bylines":
-		return "Post cards were visible but their authors could not be verified."
-	case "layout_permalinks":
-		return "Post authors were visible but post links could not be verified."
-	case "layout_posts":
-		return "Post links were found but the post content could not be verified."
-	case "layout":
-		return "No verified post cards were found on the page."
 	case "timeout":
 		return "The browser check timed out."
 	case "bridge":
@@ -236,11 +153,10 @@ func feedReasonText(code string) string {
 		return "The feed archive could not be updated."
 	case "empty":
 		return "No posts were available in this view."
-	case "fallback":
-		return "The requested sort was unavailable."
 	}
-	return "The reader stopped. See Coverage for details."
+	return "The feed agent reported an unresolved observation."
 }
+
 func feedBound(n int) int { return max(0, min(1000000, n)) }
 func (a *Engine) describeScan(s *feedScan, b *feedScan, trace feedTrace, now time.Time) {
 	s.Version = bridge.TabVersion
@@ -397,10 +313,6 @@ func (a *Engine) scanFeedsFor(ctx context.Context, deep bool, only string, auto 
 		if x.due {
 			x = a.timelinePlan("x", now)
 		}
-	} else if deep && only == "linkedin" && li.due {
-		li.retry = a.unfinishedViews(only, a.now())
-	} else if deep && only == "x" && x.due {
-		x.retry = a.unfinishedViews(only, a.now())
 	}
 	cfg := a.st.Settings
 	a.mu.Unlock()
@@ -420,14 +332,7 @@ func (a *Engine) scanFeedsFor(ctx context.Context, deep bool, only string, auto 
 		if !plan.due {
 			return
 		}
-		depth := plan.deep
-		if plan.retry != nil {
-			var ok bool
-			if depth, ok = plan.retry[name]; !ok {
-				return
-			}
-		}
-		queue = append(queue, lane{site, name, depth})
+		queue = append(queue, lane{site, name, plan.deep})
 	}
 	add(li, "linkedin", "relevant")
 	add(x, "x", "following")
@@ -480,7 +385,7 @@ func (a *Engine) scanFeedsFor(ctx context.Context, deep bool, only string, auto 
 			halted[l.site] = true
 		}
 	}
-	if good > 0 && only == "" && (li.due && li.deep && li.retry == nil || x.due && x.deep && x.retry == nil) && !a.deferWeekly(ctx) {
+	if good > 0 && only == "" && (li.due && li.deep || x.due && x.deep) && !a.deferWeekly(ctx) {
 		a.watchFeed(ctx)
 	}
 	// All timeline problems are recorded in Coverage. A scheduled
@@ -553,18 +458,6 @@ func (a *Engine) feedDiagnostics(totals map[string]*feedNetwork) string {
 			n.LastNew = feedBound(s.New)
 			n.Partial = s.Partial
 			n.Status = clip(s.Stop, 120)
-			if s.Stop == "post window reached" && !s.Partial {
-				n.Status = fmt.Sprintf("Sample reached · %d verified post links", s.Seen)
-				if s.Unlinked > 0 {
-					n.Status += fmt.Sprintf(" · %d without links", s.Unlinked)
-				}
-			}
-			if s.Covered > 0 && !s.Partial {
-				n.Status = fmt.Sprintf("Sample reached · %d distinct links across passes", s.Covered)
-				if s.Unlinked > 0 {
-					n.Status += fmt.Sprintf(" · %d without links", s.Unlinked)
-				}
-			}
 			if r.Failed {
 				n.Status = feedReasonText(s.Code)
 			}

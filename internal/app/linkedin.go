@@ -409,9 +409,10 @@ func (a *Engine) readLinkedIn(ctx context.Context, source, profile string, pin *
 	}
 	err = a.mutate(func(s *State, b *Board) error {
 		if len(r.Previews) > 0 {
-			continuation := r.Scan != nil && trace.resumed && r.Scan.Lane == req.Lane && r.Scan.Stop == "continued window reached"
-			window := (r.Scan.reachedWindow(req, "linkedin") || continuation) && r.Scan.Unlinked <= 1000000 && min(40, r.Scan.Unlinked) == len(r.Previews)
-			if req.Lane == "" || source != "feed" || r.Status != "ok" || s.Paused || r.Scan == nil || (!r.Scan.Partial && !window) || !a.paired() {
+			// The reader agent owns completion and permalink interpretation.
+			// Save bounded excerpts whenever the managed read completed. The
+			// bridge does not require a local window, stop phrase or Embed proof.
+			if req.Lane == "" || source != "feed" || r.Status != "ok" || s.Paused || r.Scan == nil || !a.paired() {
 				return ErrStale
 			}
 			if err := b.savePreviews(cfg.Account, r.Previews, now); err != nil {

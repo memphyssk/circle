@@ -122,27 +122,12 @@ func navImage(s string) bool {
 }
 
 func (p NavPage) Validate() error {
-	switch p.Goal {
-	case "identity", "owner", "own", "feed", "notifications", "profile", "engagement", "following", "followers":
-	case "continueFeed":
-		if !p.OnTimeline() || p.Step > 6 {
-			return errNavPage
-		}
-	default:
-		return errNavPage
-	}
-	if (p.Site != "linkedin" && p.Site != "x") || p.Step < 1 ||
-		strings.Contains(p.Path, "?") || !readPath(p.Path) || !navText(p.Summary, 6000) || len(p.Controls) > 80 || len(p.History) > 15 {
+	if !navText(p.Site, 80) || !navText(p.Goal, 80) || p.Step < 1 || p.Step > 4096 ||
+		!readPath(p.Path) || !navText(p.Summary, 6000) || len(p.Controls) > 80 || len(p.History) > 15 {
 		return errNavPage
 	}
 	ids := make(map[int]bool, len(p.Controls))
 	for _, c := range p.Controls {
-		if c.Region == "feed" && (p.Goal != "feed" || !p.OnTimeline()) {
-			return errNavPage
-		}
-		if c.Selected && (c.Region != "feed" || c.Path != "" || (c.Role != "button" && c.Role != "tab")) {
-			return errNavPage
-		}
 		if c.ID < 1 || c.ID > 1_000_000 || ids[c.ID] || !navText(c.Role, 32) || !navText(c.Label, 200) ||
 			(c.Path != "" && !readPath(c.Path)) || !navText(c.Region, 80) || !navText(c.Box, 64) {
 			return errNavPage
@@ -161,44 +146,26 @@ func (p NavPage) Validate() error {
 }
 
 func (p NavPage) actions() []string {
-	if p.Goal == "continueFeed" {
-		return []string{"scan", "scrollUp", "wait", "done", "stop"}
-	}
-	actions := []string{"scrollDown", "scrollUp", "wait", "back", "home", "navigate", "stop"}
-	if p.Goal == "feed" {
-		if p.OnTimeline() {
-			actions = append(actions, "scan")
-		}
-	} else {
-		actions = append(actions, "done")
-		if p.Site == "linkedin" {
-			actions = append(actions, "self")
-		}
-		if p.Goal != "identity" {
-			actions = append(actions, "target")
-		}
-	}
-	if len(p.Controls) != 0 {
-		actions = append(actions, "open", "inspect")
-	}
-	return actions
+	// The observation advertises context only. The agent owns the route,
+	// surface, lane and continuation choice. This vocabulary is mechanical
+	// browser transport, shared by every goal and network.
+	return []string{"scrollDown", "scrollUp", "wait", "back", "home", "navigate", "open", "inspect", "scan", "done", "self", "target", "stop"}
 }
 
 func (d NavDecision) Validate(p NavPage) error {
-	if !slices.Contains(p.actions(), d.Action) || !validDecisionPath(d.Action, d.Path) {
+	if !navText(d.Action, 80) || strings.TrimSpace(d.Action) == "" || !navText(d.Path, 2000) ||
+		(d.Path != "" && !validDecisionPath("navigate", d.Path)) || !slices.Contains(p.actions(), d.Action) {
 		return errNavDecision
 	}
-	if d.Action == "open" || d.Action == "inspect" || d.Target != 0 &&
-		(d.Action == "scrollUp" || d.Action == "scrollDown" || d.Action == "scan") {
-		for _, c := range p.Controls {
-			if d.Target > 0 && d.Target == c.ID && (d.Action != "scan" ||
-				p.Goal == "feed" && p.OnTimeline() && c.Region == "feed" && c.Selected) {
-				return nil
-			}
-		}
+	if d.Target < 0 || d.Target > 1_000_000 {
 		return errNavDecision
 	}
 	if d.Target != 0 {
+		for _, c := range p.Controls {
+			if c.ID == d.Target {
+				return nil
+			}
+		}
 		return errNavDecision
 	}
 	return nil

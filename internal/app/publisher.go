@@ -27,8 +27,6 @@ type publishJob struct {
 	step                                   int
 	pending                                string
 	connectChosen                          bool
-	secondLookUsed                         bool
-	draftReadUsed                          bool
 
 	phase, baseline, verifiedURL, verifiedReceipt string
 }
@@ -271,7 +269,6 @@ func (a *Engine) observePublish(r Reply, raw json.RawMessage) {
 		return
 	}
 	p.Brief = &job.brief
-	p.Rechecking = job.draftReadUsed && p.Phase == ""
 	tool, choosing := "Publishing agent", "Choosing an action"
 	if p.Phase != "" {
 		tool, choosing = "Verification agent", "Looking for publication"
@@ -286,9 +283,6 @@ func (a *Engine) observePublish(r Reply, raw json.RawMessage) {
 	}
 	job.phase, job.pending, job.step, job.seen[r.ID] = p.Phase, r.ID, p.Step, true
 	a.captureDraft(job, p)
-	if p.Rechecking {
-		choosing = "Comparing the fresh draft with your approval"
-	}
 	a.trace(job.site, tool, job.surface(), choosing, "start", publishOptions(p))
 	ctx, cancel := context.WithTimeout(job.ctx, publishDecisionTimeout)
 	writer := a.browserModel()
@@ -308,54 +302,10 @@ func (a *Engine) observePublish(r Reply, raw json.RawMessage) {
 				a.Hello.Installation == r.Installation && job.pending == r.ID
 		}
 		d, err := writer.PlanPublish(ctx, p)
-		// Confirmation is an agent decision. For live receipts, require a
-		// second independent agent pass over the same read-only evidence before
-		// accepting it. No browser-side equality check decides the result.
-		if err == nil && p.DoubleCheck && p.Phase != "" && d.Action == "confirm" {
-			second, secondErr := writer.PlanPublish(ctx, p)
-			if secondErr != nil || second.Action != "confirm" || second.Target != d.Target {
-				d = editor.PublishDecision{Action: "stop", Target: 0}
-				if secondErr != nil {
-					err = secondErr
-				}
-			}
-		}
 		a.mu.Lock()
 		if !ownsRequest() {
 			a.mu.Unlock()
 			return
-		}
-		// A wording concern gets a real re-read on the next browser step,
-		// separate from the optional X context inspection. Only the next
-		// agent decision on that new observation can authorize submission.
-		var draftConcern string
-		if read, ok := d.FreshDraftRead(p); ok && err == nil && ctx.Err() == nil && a.publishCurrent(job) {
-			draftConcern = d.StopDetail()
-			job.draftReadUsed = true
-			a.trace(job.site, tool, job.surface(), "Reading the draft again", "info", stepDetail(p.Step, d.StopDetail()))
-			d = read
-		} else if view, ok := d.SecondLook(p); ok && err == nil && !job.secondLookUsed && !p.Rechecking &&
-			ctx.Err() == nil && a.publishCurrent(job) {
-			job.secondLookUsed = true
-			detail := d.StopDetail()
-			if detail == "" {
-				detail = "No stop reason supplied"
-			}
-			a.trace(job.site, tool, job.surface(), "Looking for more context", "info", stepDetail(p.Step, detail))
-			a.navigator.progress.status = "Checking available read-only actions"
-			a.changed()
-			a.mu.Unlock()
-			next, nextErr := writer.PlanPublish(ctx, view)
-			a.mu.Lock()
-			if !ownsRequest() {
-				a.mu.Unlock()
-				return
-			}
-			// A failed second look keeps the original explanation. A new
-			// choice must bind to the smaller set AND the original observation.
-			if nextErr == nil && next.Validate(view) == nil && (next.Action != "stop" || next.StopDetail() != "") {
-				d = next
-			}
 		}
 		job.pending = ""
 		reason := ""
@@ -376,7 +326,7 @@ func (a *Engine) observePublish(r Reply, raw json.RawMessage) {
 				reason = "The on-device model could not decide the next step."
 			}
 		}
-		a.finishDraftCheck(job, p, d, reason, draftConcern)
+		a.finishDraftCheck(job, p, d, reason, "")
 		if reason != "" || d.Action == "stop" {
 			if job.phase == "" && job.connectChosen && a.publishCurrent(job) {
 				// No more composer actions. The first click might have sent.

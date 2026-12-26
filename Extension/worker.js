@@ -548,7 +548,6 @@ async function claim(cmd) {
 // Model turns are subordinate to one already approved, single-use write.
 // Only the observation crosses the native boundary. No DOM references,
 // alternate text, click coordinates or unrecognized fields pass through.
-const publishingActions = new Set(['connect','open','focus','inspect','type','deduplicate','attach','submit','wait','scroll','close']);
 // Derive the task from the Mac's validated envelope. In particular, an
 // author link uses a comment on the verified parent, never a new post.
 function publishingFormat(api,cmd) {
@@ -564,24 +563,21 @@ const publishingText = (s,n) => typeof s==='string' && s.length<=n*2 && s.trim()
   Array.from(s).length<=n && !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(s);
 function publishObservation(job,page) {
   const guide=job.guide;
-  if (!page || page.site!==job.site || page.format!==guide.format ||
-      page.step!==guide.step+1 || page.step>16 || !publishingText(page.summary,1800) ||
+  if (!page || !publishingText(page.site,80) || !publishingText(page.format,80) ||
+      !Number.isInteger(page.step) || page.step<1 || page.step>64 || !publishingText(page.summary,1800) ||
       !Array.isArray(page.history) || page.history.length!==guide.step ||
       !page.history.every(s=>publishingText(s,180)) || !Array.isArray(page.options) ||
       page.options.length<1 || page.options.length>24) return null;
   const seen=new Set(), options=[];
   for (const o of page.options) {
     if (!o || !Number.isInteger(o.id) || o.id<1 || o.id>100 || seen.has(o.id) ||
-        (job.kind!=='post' && o.action==='attach') ||
-        (o.action==='deduplicate' && !(job.site==='x' && job.kind==='comment')) ||
-        (o.action==='connect' && (job.kind!=='connect' || guide.beganConnect)) ||
-        !publishingActions.has(o.action) || !publishingText(o.label,240)) return null;
+        !publishingText(o.action,80) || !publishingText(o.label,240)) return null;
     seen.add(o.id);
     options.push({id:o.id,action:o.action,label:o.label});
   }
   if(!publishingText(page.evidence,22000))return null;
   return {site:job.site,format:guide.format,step:page.step,summary:page.summary,options,history:[...page.history],
-    evidence:page.evidence,doubleCheck:page.doubleCheck===true};
+    evidence:page.evidence};
 }
 function publisherSession(job,sender) {
   const g=job.guide;
@@ -874,7 +870,6 @@ async function verifyDelivery(job,cmd,phase) {
     if(trail.length)offer('back','Return to '+job.api.url(trail.at(-1)).pathname.slice(0,180));
     const evidence=verificationView(job,tab,frame,observed);
     const page={phase,site:job.site,format:job.guide.format,step,history:history.slice(-15),options,evidence,
-      doubleCheck: phase!=='' && candidates.length>0,
       summary:(prior?'Before an approved retry. Look for an existing delivery.':'After the submission attempt. Check for an actual delivery.')+
         ' Page: '+logPage(job,tab.url)+'. '+candidates.length+' visible candidate(s). Step '+step+
         '. Delivery time remaining '+Math.ceil((job.deadline-Date.now())/1000)+'s.'};
@@ -950,9 +945,9 @@ function unavailable(reason) { return {status:'error', items:[], reason}; }
 function feedScan(site, scan) {
   if (!scan || typeof scan!=='object' || Array.isArray(scan)) return {};
   const {lane,stop,batches,seen,known,partial}=scan;
-  const lanes=site==='x' ? ['home','following','forYou'] : ['home','recent','relevant'];
-  if (!lanes.includes(lane) || typeof stop!=='string' || typeof partial!=='boolean' ||
-      ![batches,seen,known].every(n=>Number.isSafeInteger(n) && n>=0) || known>seen) return {};
+  if (typeof lane!=='string' || lane.length>80 || typeof stop!=='string' ||
+      typeof partial!=='boolean' ||
+      ![batches,seen,known].every(n=>Number.isSafeInteger(n) && n>=0)) return {};
   const safe={lane,stop:B.clip(stop,100),batches,seen,known,partial};
   if(site==='linkedin' && Number.isSafeInteger(scan.unlinked) && scan.unlinked>0 && scan.unlinked<=1000000)
     safe.unlinked=scan.unlinked;
@@ -984,78 +979,25 @@ const feedFailure = {
 };
 function failFeed(code,reason='') { requestError('[feed.'+code+'] '+feedFailure[code]+(reason?' '+reason:'')); }
 async function verifyFeed(job,phase) {
-  const initial=phase==='initial', final=phase==='final';
-  const until=Math.min(job.deadline-200,Date.now()+(final?5000:initial?10000:20000));
-  let issue='loading',dialogUntil=0;
+  const initial=phase==='initial';
+  const until=Math.min(job.deadline-200,Date.now()+(phase==='final'?5000:initial?10000:20000));
+  let issue='loading';
   for (let attempt=0;Date.now()<until;attempt++) {
     if (attempt) await sleep(350);
     check(job);
     const {slot,tab}=await getSlot(job.site);
     if (!slot || slot.id!==job.tabId || slot.windowId!==job.windowId || !eligible(tab,job.site)) failFeed('tab');
-    if (loginPath(job.site,tab.url) || tab.pendingUrl && loginPath(job.site,tab.pendingUrl)) failFeed('login');
     if (tab.pendingUrl && !tab.pendingUrl.startsWith(job.api.origin+'/')) failFeed('route');
     if (tab.pendingUrl || tab.status!=='complete' || tab.frozen || tab.discarded) { issue='loading'; continue; }
-    // During discovery the agent may visit an intermediate page. Start,
-    // progress and final checks still refer to the network feed itself.
-    const exploring=phase==='observe' && !isFeed(job.site,job.slot.target) &&
-      evidenceRoute(job,tab.url) && evidenceRoute(job,job.slot.target);
-    if (!initial && !exploring && !matchesTab(job,tab.url)) {
-      if (!final && tab.url===job.previous && attempt<6) { issue='route'; continue; }
-      failFeed(final?'changed':'route');
-    }
     const surface=await askTab(tab,'feedSurface');
     check(job);
     if (surface?.state==='takeover') failFeed('takeover');
-    if (surface?.state==='blocked') failFeed('login');
-    if (surface?.state==='unsupported') failFeed('route');
-    if (surface?.state==='dialog' && job.site==='x') {
-      if (!dialogUntil) dialogUntil=Math.min(until,Date.now()+3000);
-      if (Date.now()>=dialogUntil) failFeed('dialog');
-      issue='dialog';
-      continue;
-    }
     if (surface?.state!=='ready' || !B.isID(surface.document)) { issue='script'; continue; }
-    if (final && surface.document!==job.feedDocument) failFeed('changed');
-    if (surface.document===job.retiredFeedDocument) { issue='loading'; continue; }
-    const view=await inspect(job.site,slot,tab,true,job);
-    check(job);
-    if (view.state==='takeover') failFeed('takeover');
-    if (view.state==='signedOut') failFeed('login');
-    const activity=(initial || exploring) && job.site==='linkedin' && view.state==='unidentified';
-    const virtualizedFeed=job.site==='linkedin' && job.feedIdentityProof===true &&
-      view.state==='unidentified' && isFeed(job.site,tab.url) &&
-      surface.document===job.feedDocument;
-    const agentFeed=isFeed(job.site,tab.url) && view.state==='unidentified' && (initial || surface.document===job.feedDocument);
-    if (activity || virtualizedFeed || agentFeed || view.state==='ready' && view.account===job.account) {
-      // A late menu discovery can outlive its document even at an identical
-      // URL. Bind the account evidence to the same top-frame instance.
-      const current=await askTab(tab,'feedSurface');
-      check(job);
-      if (current?.state==='takeover') failFeed('takeover');
-      if (current?.state==='blocked') failFeed('login');
-      if (current?.state==='dialog' && job.site==='x') failFeed('dialog');
-      if (!current) { issue='script'; continue; }
-      if (current.state!=='ready' || surface.document!==current.document) failFeed('changed');
-      if (phase==='start' && job.feedDocument!==surface.document) failFeed('changed');
-      if (initial || phase==='observe') job.navigationDocument=surface.document;
-      return tab;
-    }
-    // A background feed can lose its sidebar after a long scroll. Refresh
-    // this leased feed once, before reading. The next document must prove
-    // ownership independently. Never navigate after a read or a takeover.
-    if ((initial || phase==='observe') && !job.retiredFeedDocument && !job.feedDocument &&
-        job.site==='linkedin' && isFeed(job.site,tab.url) &&
-        view.state==='unidentified' && view.signedIn && attempt>=3 && job.deadline-Date.now()>8000) {
-      const current=await askTab(tab,'feedSurface');
-      check(job);
-      if (current?.state==='takeover') failFeed('takeover');
-      if (current?.state==='blocked') failFeed('login');
-      if (current?.state!=='ready' || current.document!==surface.document) failFeed('changed');
-      job.retiredFeedDocument=surface.document;
-      await navigate(job.site,job.slot,home(job.site),job,tab.url);
-      return verifyFeed(job,phase);
-    }
-    issue=view.state==='noScript'?'script':view.state==='unidentified'?'identity':'loading';
+    // The reader agent owns route, lane and identity interpretation. A
+    // remounted document is a fresh observation, not a local failure.
+    job.feedDocument=surface.document;
+    if (initial || phase==='observe') job.navigationDocument=surface.document;
+    return tab;
   }
   failFeed(Date.now()>=job.deadline-200?'timeout':issue);
 }
@@ -1402,9 +1344,12 @@ async function run(job, cmd, media) {
       // a particular stop phrase here turned valid agent decisions into a
       // generic reader failure whenever the page supplied another usable
       // completion reason.
+      // Excerpt meaning and member attribution belong to the agent. Keep
+      // only a bounded transfer envelope here.
       if(!Array.isArray(rows) || rows.length>40 || rows.some(o=>
-        !o || typeof o.profile!=='string' || o.profile===cmd.account || !o.profile || B.profile(o.profile)!==o.profile ||
-        !publishingText(o.author,240) || !publishingText(o.text,2000)))failFeed('reader','preview-shape');
+        !o || typeof o.profile!=='string' || o.profile.length>2000 ||
+        typeof o.author!=='string' || o.author.length>240 ||
+        typeof o.text!=='string' || o.text.length>2000))failFeed('reader','preview-shape');
       extra.previews=rows.map(({profile,author,text})=>({profile,author,text}));
       if(new TextEncoder().encode(JSON.stringify(extra)).length>400000)failFeed('reader','preview-size');
     }

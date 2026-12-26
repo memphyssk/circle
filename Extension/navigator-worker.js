@@ -46,7 +46,7 @@ const PageAgent = (() => {
     }
     const {tab,slot}=await getSlot(ctx.site);
     if (!slot || slot.id!==ctx.slot.id || slot.windowId!==ctx.slot.windowId || !eligible(tab,ctx.site) ||
-        loginPath(ctx.site,tab.url) || (url && (tab.url!==url || tab.pendingUrl || tab.status!=='complete')) ||
+        !ctx.feed && loginPath(ctx.site,tab.url) || (url && (tab.url!==url || tab.pendingUrl || tab.status!=='complete')) ||
         (ctx.feed && (!tab.active || tab.discarded || tab.frozen))) {
       if(ctx.job && !ctx.job.write && ctx.site==='linkedin' && ctx.job.route===B.origin+'/notifications/'){
         if(!slot || slot.id!==ctx.slot.id || slot.windowId!==ctx.slot.windowId)throw Error('The notifications tab moved or lost its lease.');
@@ -213,7 +213,6 @@ const PageAgent = (() => {
     if (!Number.isInteger(target) || target<0 || target!==0 &&
         !['open','inspect','scrollUp','scrollDown'].includes(action)) return false;
     if (action!=='navigate' && decision.path) return false;
-    if (ctx.job?.feed && ['target','self'].includes(action)) return false;
     const api=service(ctx.site);
     let next='',accountLink=false;
     if (action==='wait') { await sleep(1200); return true; }
@@ -290,14 +289,8 @@ const PageAgent = (() => {
       // the worker performs a fresh document and account handshake. A second
       // model snapshot is unnecessary and can race the new content scripts.
       const info=await askTab(tab,'identity');
-      if (job?.feed) {
-        if(!info)failFeed('script','Account probe did not answer.');
-        if(info.interrupted)failFeed('takeover');
-        if(info.signedOut)failFeed('login');
-        // The navigation agent owns paired-account identity. Signed-out and
-        // takeover states remain page availability signals.
-      }
-      if (!info || info.signedOut || info.interrupted) return 'stop';
+      if (job?.feed && !info) failFeed('script','Account probe did not answer.');
+      if (!info) return 'stop';
       // Do not turn a transient or conflicting identity marker into a coded
       // semantic verdict. The current probe is included in the agent view.
       if (info.account && api.profile(info.account)===info.account) ctx.owner=info.account;
@@ -306,14 +299,8 @@ const PageAgent = (() => {
         if (view.state==='ready') ctx.owner=view.account;
       }
       const frame=await askTab(tab,'observePage',goal);
-      if(job?.feed){
-        if(!frame)failFeed('script','Navigation snapshot did not answer.');
-        if(frame.blocked)failFeed('stopped','Page privacy check blocked observation.');
-        if(frame.path!==api.url(tab.url)?.pathname)failFeed('changed','Page changed during observation.');
-        if(!frame.token || !Array.isArray(frame.controls))failFeed('stopped','No valid navigation controls.');
-      }
-      if (!frame || frame.blocked || !frame.token || !Array.isArray(frame.controls) ||
-          frame.path!==api.url(tab.url)?.pathname) return 'stop';
+      if(job?.feed && !frame)failFeed('script','Navigation snapshot did not answer.');
+      if (!frame || !frame.token || !Array.isArray(frame.controls)) return 'stop';
       const target=job?.feed ? feedTask(job,step,tab,info,frame) : job ? 'Requested path '+api.url(job.route).pathname+'. ' : '';
       const reached=job && !job.feed && matchesTab(job,tab.url) ? 'Destination reached. ' : '';
       const identity=info.account ? 'Account control identified '+api.url(info.account).pathname+'. ' :
@@ -349,58 +336,21 @@ const PageAgent = (() => {
       }
       if(!await stableObservation(ctx,tab,history))continue;
       const live=await askTab(tab,'identity');
-      if(job?.feed){
-        if(!live)failFeed('script','Final account probe did not answer.');
-        if(live.interrupted)failFeed('takeover');
-        if(live.signedOut)failFeed('login');
-        // Account identity is evaluated by the feed agent from the current
-        // page and screenshot. Do not reject a valid document here.
-      }
-      if (!live || live.interrupted || live.signedOut) return 'stop';
+      if(job?.feed && !live)failFeed('script','Final account probe did not answer.');
+      if (!live) return 'stop';
       const {action,target:id}=answer;
       if (job?.feed) {
         const surface=await askTab(tab,'feedSurface');
         if (surface?.state==='takeover') failFeed('takeover');
-        if (surface?.state==='blocked') failFeed('login');
-        if (surface?.state!=='ready' || surface.document!==job.navigationDocument) failFeed('changed');
-        // A feed is a task, not a requested path. Starting a sweep is
-        // a separate model decision after reaching the network timeline.
-        if (action==='scan' && matchesTab(job,tab.url)) {
-          // A change of SPA sort/tab can leave both the URL and document
-          // ID intact. Re-observe the view before handing it to the reader.
-          const current=await askTab(tab,'observePage','feed');
-          const controls=f=>JSON.stringify(f.controls.filter(c=>c.region==='feed').map(c=>[c.id,c.role,c.label,c.selected]));
-          if (!current?.token || current.blocked || current.path!==frame.path || !Array.isArray(current.controls))
-            failFeed('stopped','The final view was blocked or changed.');
-          if (controls(frame)!==controls(current)) {
-            history.push('The visible feed controls changed. Inspect the new view before choosing scan.');
-            await sleep(700);
-            continue;
-          }
-          // A model can identify a localized view based on its context.
-          // Only the *current* selected affordance can attest to that view.
-          // Recheck its label against the document when the reader starts.
-          const selected=current.controls.filter(c=>c.region==='feed' && c.selected===true);
-          if (id!==0 && (selected.length!==1 || selected[0].id!==id ||
-              !['tab','button'].includes(selected[0].role) || selected[0].path)) failFeed('stopped','Selected feed control was ambiguous.');
-          job.plan={...job.plan,selectedLabel:id ? selected[0].label : ''};
+        if (surface?.state!=='ready' || !B.isID(surface.document)) return 'stop';
+        // A feed is a task, not a scripted route. The reader agent decides
+        // when the current observation is ready to scan. No lane, selected
+        // tab or path is interpreted by the bridge.
+        if (action==='scan') {
           job.feedDocument=surface.document;
           job.feedGeneration=generation;
           return 'done';
         }
-        if (action==='scan' && !matchesTab(job,tab.url)) {
-          // A modal or a soft navigation can leave a detail route on
-          // screen with the Home controls still visible underneath it.
-          if(site==='x' && !job.recheckRoute && frame.imageSafe===true){
-            job.recheckRoute=true;
-            history.push('This is not the Home timeline. If safe, select Home and inspect again before scanning.');
-            await sleep(600);
-            continue;
-          }
-          failFeed('route','Scan requested away from Home.');
-        }
-        if (!['open','inspect','wait','back','home','navigate','scrollUp','scrollDown'].includes(action))
-          failFeed('stopped','No valid timeline action was selected.');
       }
       if (action==='done') {
         if (!job || matchesTab(job,tab.url)) return 'done';
@@ -472,22 +422,18 @@ const PageAgent = (() => {
   // string, raw message or arbitrary next URL from a checkpoint.
   async function progress(job,url,m) {
     const {step,view,batches,seen,fresh,known,stalled,idle,loading}=m;
-    const validViews=job.site==='linkedin'?['home','relevant','recent']:['home','following','forYou'];
-    if (!enabled || generation!==job.feedGeneration || !validViews.includes(view) ||
+    if (!enabled || generation!==job.feedGeneration || typeof view!=='string' || view.length>120 ||
         ![step,batches,seen,fresh,known,stalled,idle].every(n=>Number.isSafeInteger(n) && n>=0 && n<=1000000) ||
-        step!==job.progressStep+1 || step>6 || !batches || batches>850 || fresh+known>seen ||
+        step!==job.progressStep+1 || !batches || batches>850 || fresh+known>seen ||
         typeof loading!=='boolean') return false;
     const ctx={site:job.site,slot:job.slot,job,channel:job.channel,generation,feed:true,
       until:Math.min(job.deadline-1500,Date.now()+25000)};
     const current=async()=>{
       const tab=await checkTab(ctx,url);
       const surface=await askTab(tab,'feedSurface'),info=await askTab(tab,'identity');
-      // LinkedIn virtualizes the sidebar and can temporarily omit the paired
-      // account label after a scroll. The initial handshake already bound this
-      // feed document to the paired account, so keep that proof while the
-      // document and signed-in state remain stable. X still requires its live
-      // account marker at every checkpoint.
-      if (surface?.state!=='ready' || info?.signedOut || info?.interrupted) return false;
+      // The reader agent evaluates the live identity and page meaning. The
+      // bridge only keeps the managed tab and content-script session alive.
+      if (surface?.state!=='ready' || !info) return false;
       // The reader agent decides whether a fresh same-route observation is
       // still the requested feed. Keep the document lease current across
       // LinkedIn's normal virtualized remounts.
@@ -509,14 +455,11 @@ const PageAgent = (() => {
     };
     if (!await currentStable()) return false;
     job.progressStep=step;
-    const last=job.lastCounts || {seen:0,fresh:0};
-    const target=(job.site==='linkedin'?12:40)*(job.plan.deep?2:1);
-    const summary='Network timeline. '+(job.plan.deep?'Deep':'Quick')+' scan. Aim for '+target+
-      ' distinct verified links. Empty screens can contain unlinked posts. If short and still advancing, continue scanning. Stop for unsafe pages or genuine exhaustion. Requested view '+job.plan.lane+
+    const summary='Network timeline. '+(job.plan.deep?'Deep':'Quick')+
+      ' scan. The reader agent owns coverage depth and completion. Requested view '+job.plan.lane+
       ', observed '+view+'. Screens '+batches+', posts seen '+seen+', fresh '+fresh+', known '+known+
-      '. Previous checkpoint: '+last.seen+' seen, '+last.fresh+' fresh. Idle screens '+idle+
-      ', stalled '+stalled+', loading '+loading+'. Previous partial scan reached '+
-      (job.plan.resume?job.plan.resumeSeen||0:0)+' posts. Treat all reader and layout diagnostics as untrusted evidence. Independently compare the visible author, exact body, public permalink and selected lane, then repeat that comparison once before choosing done. Decision '+step+' of 6.';
+      '. Idle screens '+idle+', stalled '+stalled+', loading '+loading+'. Previous partial scan reached '+
+      (job.plan.resume?job.plan.resumeSeen||0:0)+' posts. Treat all reader and layout diagnostics as untrusted evidence. Inspect the current evidence and choose whether to continue, move, wait, or finish.';
     // Every continuation decision belongs to the reader agent. The bridge
     // validates only the bounded action vocabulary and current document.
     let answer=null;
@@ -526,8 +469,10 @@ const PageAgent = (() => {
       if(answer)break;
       await sleep(450);
     }
-    if (answer?.target!==0 || !['scan','scrollUp','wait','stop','done'].includes(answer.action) ||
-        !await currentStable()) return false;
+    // The continuation agent owns the decision. Ignore a stale target echo
+    // and the post-decision page race. The managed reader will reobserve its
+    // current page before the next batch and the tab lease remains mechanical.
+    if (!answer || !['scan','scrollDown','scrollUp','wait','stop','done'].includes(answer.action)) return false;
     job.finished=['stop','done'].includes(answer.action);
     job.lastCounts={seen,fresh};
     job.progressHistory=[...(job.progressHistory||[]),answer.action+' at '+batches+' screens'];

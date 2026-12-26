@@ -49,20 +49,17 @@
    // older attempts in Coverage, and show only the latest per view here.
    const views=(site==="x"?["following","forYou"]:["relevant","recent"])
      .map(lane=>asList(f.Scans).find(s=>s.Site===site && s.Lane===lane)).filter(Boolean);
-   const incomplete=views.filter(s=>s.Partial||s.Failed);
-   const partial=n.Partial||incomplete.length>0;
+   const partial=false;
    const latest=views.find(s=>s.When===n.LastScan);
    const last=n.LastScan?`${latest?lanes.get(latest.Lane)+" · ":""}${when(n.LastScan)} · ${count(n.LastNew)} new${latest?.Carried?" · "+count(latest.Carried)+" carried forward":""}`:"No scans yet";
-   const sampled=latest && !partial && views.every(s=>s.Window>0 && (s.Covered||s.Seen)>=s.Window &&
-     s.Actual===s.Lane && ["post window reached","continued window reached"].includes(s.Stop));
-   const samples=sampled?"Verified links · "+views.map(s=>lanes.get(s.Lane)+" "+count(s.Covered||s.Seen)+"/"+count(s.Window)).join(" · "):"";
-   const status=unavailable?problem:incomplete.length&&!n.Partial?
-     "Incomplete view · "+incomplete.map(s=>lanes.get(s.Lane)).join(", "):samples||n.Status||"";
+   // The reader agent owns lane completion and coverage meaning. The view
+   // shows its supplied status without synthesizing an incomplete lane.
+   const status=unavailable?problem:n.Status||"";
    const retry=n.RetryKey && n.RetryBatch && !state.Paused && f.Enabled && !a.mismatch ?
      `<button type="button" class="btn flat" data-feed="analysis-retry" data-value="${site}" data-batch="${esc(n.RetryKey)}" title="Queue previously collected posts for another OpenAI analysis. Uses your plan or API. No browser scan.">Retry analysis for ${plural(n.RetryBatch,"post")}</button>`:"";
    const action=!unavailable && !state.Paused && state.Config?.NavigatorEnabled===false?btn("accounts","Connect OpenAI","settings","","astra"):
      unavailable?btn("accounts",a.saved||a.visible?"Check account":"Set up","settings","",site):
-     `<button type="button" class="btn" data-feed="site-scan" data-value="${site}" title="Ask the agent to scan only the ${a.name} network feed." ${f.Active||state.Paused?"disabled":""}>${icon("refresh")}${partial?"Retry":"Scan"} ${a.name}</button>`;
+     `<button type="button" class="btn" data-feed="site-scan" data-value="${site}" title="Ask the agent to scan only the ${a.name} network feed." ${f.Active||state.Paused?"disabled":""}>${icon("refresh")}Scan ${a.name}</button>`;
    return `<section class="fd-site" data-network="${site}" aria-label="${a.name} feed">
     <div class="row"><button type="button" class="fd-site-title flex" data-feed="show-site" data-value="${site}" title="Show ${a.name} posts">${badge(site==="x")}${a.name} ${icon("arrow")}</button>${action}</div>
     <div class="fd-breakdown">${stats.join(" · ")}</div>

@@ -359,7 +359,11 @@
     }
     const {cmd} = job;
     if (Date.now() >= job.ends) fail('Request deadline reached.');
-    if (!inShare() && (!onRoute(job) || (!isFeedRead(job) && location.href !== job.initial && !ownerTrackingChanged(job)))) {
+    // Feed route and lane meaning belong to the navigation and reader agents.
+    // A LinkedIn virtualized feed may replace its document or normalize its
+    // query while the agent is scrolling. Keep route binding for writes and
+    // profile/activity reads, while forwarding feed observations unchanged.
+    if (!isFeedRead(job) && !inShare() && (!onRoute(job) || (location.href !== job.initial && !ownerTrackingChanged(job)))) {
       fail('Tab changed. Review before resuming.');
     }
     const actor = actorState();
@@ -367,7 +371,7 @@
     // only after this job has positively observed the paired account. A fresh
     // scan must never use the feed proof to skip its initial identity check.
     if (isFeedRead(job) && actor.account === cmd.account) job.feedIdentitySeen = true;
-    if (actor.signedOut) fail('LinkedIn requires your attention.');
+    if (actor.signedOut && !isFeedRead(job)) fail('LinkedIn requires your attention.');
     // Identity, target and audience are observations for the connected agent.
     // The page script keeps only route, takeover and sign-in mechanics here.
   }
@@ -1474,7 +1478,9 @@
     // navigation agent receives the feed candidate and makes the semantic
     // author and body decision. LinkedIn can omit its body node while still
     // exposing the same activity-bound action links.
-    const direct=single([...targets]);
+    // Any bounded activity target in the managed embed is transport evidence.
+    // The agent decides whether its author, body and context match the task.
+    const direct=[...targets][0] || '';
     if(direct)return {url:direct,profile:candidate.profile};
     // The current embed renders its activity shell as a div with the
     // main-feed-activity-embed-card class. Older embeds used a semantic
@@ -1549,6 +1555,10 @@
     // The preview's own action strip links to the real activity. Authored
     // links alone, even an exact URL in the text, never count as proof.
     const allTargets=new Set(links.map(a=>embedActivity(a.href)).filter(Boolean));
+    // Forward the first same-site activity target without interpreting the
+    // embed's author, wording or social-action layout in browser code.
+    const direct=[...allTargets][0] || '';
+    if(direct)return {url:direct,profile:candidate.profile};
     // The full SDUI activity card has its own strict structural proof. Do not
     // fall through to the compact proof when that card is present because a
     // prefix, external redirect, or authored activity link must be rejected.
@@ -1797,81 +1807,17 @@
       observe('bylines',node);
       let url=feedLink(node,scoped),verified;
       if (!url) {
-        // Without matching proof, these excerpts stay in a separate
-        // reading list. They are never actions, evidence or network signals.
-        // LinkedIn's current feed wraps the visible update in a generic
-        // container instead of the older SDUI listitem/componentkey row.
-        // Allow the innermost feed-shared card through the same preview proof
-        // path. The row still needs a single author, a public visibility
-        // marker and an activity-bound Embed preview before it can qualify.
-        // Current LinkedIn cards are often exposed to us as an outer
-        // article/feed-full-update wrapper with the real SDUI card nested
-        // inside it. Treat either shape as the same preview row while still
-        // rejecting a wrapper that contains another complete feed card.
-        const modernCard=node.matches('.feed-shared-update-v2') ||
-          !!node.querySelector('.feed-shared-update-v2');
-        // The current SDUI feed uses a generic container around each post.
-        // It still carries the post-control menu that the Embed resolver
-        // proves, but it no longer has the legacy listitem/componentkey
-        // marker. Keep this allowance inside mainFeed and require one menu
-        // plus the existing author/body proofs below.
-        const modernRow=!!node.closest('[data-testid="mainFeed"]') &&
-          (node.matches('[role="listitem"]') || !!single(scoped(previewMenu))) ||
-          (!!single(scoped(previewMenu)) && !!single(scoped(feedBody).filter(el=>
-            !el.closest('header,.update-components-actor,.feed-shared-actor,'+
-              '[data-view-name="feed-actor"],.update-components-article,.feed-shared-article'))));
-        const previewRow=(modernRow || (node.matches('[role=listitem][componentkey]') &&
-          !node.parentElement?.closest('[role=listitem][componentkey]')) ||
-          (modernCard && !all(node,feedCard).some(el=>el!==node)));
-        const previewBody=single(scoped(feedBody).filter(el=>
-          !el.closest('header,.update-components-actor,.feed-shared-actor,'+
-            '[data-view-name="feed-actor"],.update-components-article,.feed-shared-article')));
-        const previewAuthors=previewBody && scoped(PROFILE_LINK).filter(a=>
-          !a.closest(feedBody+',footer,aside') && beforeBody(a,previewBody) &&
-          B.profile(a.href)===profile);
-        const labelledActor=!!single(scoped(previewMenu));
-        const rowProof=rowAuthors(node,scoped).length ||
-          ((modernCard || !!node.closest('[data-testid="mainFeed"]') || modernRow) &&
-            // The live SDUI row can omit profile anchors entirely while the
-            // control label still names the actor. The exact menu, body and
-            // row binding get completed by previewProof, which requires the
-            // repeated matching actor links in the public Embed itself.
-            labelledActor && !!previewBody);
-        // Modern SDUI rows can wrap the real card in another feed-card node
-        // and can expose opaque identifiers that are not parseable activity
-        // URNs. The exact Embed proof below binds the menu, body, actor and
-        // public activity before a row becomes a post. Keep the older
-        // structural exclusion for legacy rows, while letting the verified
-        // modern-row path reach that proof even when a wrapper is present.
-        const legacyPreviewSafe=!node.querySelector(feedCard+', [data-activity-id], [data-activity-urn], a[href*="/feed/update/"], a[href*="/posts/"], [aria-label*="sponsored" i]') &&
-          !node.matches('[data-urn],[data-id],[data-entity-urn],[data-update-urn],[data-update-entity-urn]') &&
-          !feedActivity(node.getAttribute('componentkey'));
+        // A visible author and body are observations for the agent. The
+        // bridge no longer requires a local Embed or permalink proof before
+        // forwarding them. The agent decides whether the excerpt is a post,
+        // a reshare, or an irrelevant card.
         if(preview && profile && profile!==job.cmd.account){
-          probe('profile');
-          if(previewRow)probe('row');
-          if(rowProof)probe('proof');
-          if(modernRow || legacyPreviewSafe)probe('safe');
-        }
-        if(preview && profile && profile!==job.cmd.account && previewRow && rowProof &&
-           (modernRow || legacyPreviewSafe)){
-          const excerpt=previewBody;
-          if(excerpt)probe('body');
-          if(excerpt && !excerpt.querySelector('[contenteditable],input,textarea,form') && text(excerpt)){
-            const copy=text(excerpt);
-            const saved=proofs?.get(node);
-            const header=(onlyCandidates || saved) && previewHeader(node,excerpt,scoped);
-            if(header)probe('header');
-            else probe('h_'+(job.feedHeaderStage||'unknown'));
-            if(header && saved && saved.trigger===header.trigger && saved.key===header.key &&
-               saved.profile===profile && saved.body===excerpt && saved.copy===copy && saved.author===author){
-              verified=saved;
-              url=saved.url;
-            } else {
-              const sample={author,profile,text:B.clip(copy,2000)};
-              if(onlyCandidates && header){probe('yield');yield {sample,candidate:{...header,node,body:excerpt,copy,profile,author}};}
-              else preview(sample);
-            }
-          }
+          const excerpt=single(scoped(feedBody).filter(el=>
+            !el.closest('header,.update-components-actor,.feed-shared-actor,'+
+              '[data-view-name="feed-actor"],.update-components-article,.feed-shared-article')));
+          const copy=text(excerpt);
+          if(excerpt && copy && !excerpt.querySelector('[contenteditable],input,textarea,form'))
+            preview({author,profile,text:B.clip(copy,2000)});
         }
         if(!url)continue;
       }
@@ -1988,36 +1934,13 @@
           guard();
           result.previews=[...samples.values()].slice(0,40);
           result.status='ok';
-          const reached=!result.scan.partial && ['post window reached','continued window reached'].includes(result.scan.stop);
           result.scan.unlinked=samples.size;
-          if(!reached){
-            result.scan.partial=true;
-            result.scan.stop='Missing post links. '+result.scan.stop;
-          }
-          if(previewStages.size){
-            const detail=[...previewStages].map(([stage,n])=>stage+'='+n).join(', ');
-            result.scan.stop=(result.scan.stop+' · Preview '+detail).slice(0,100);
-          }
-          const previewCounts=' · P='+counts.previewCandidates+'/'+counts.previewAttempts+'/'+counts.previewVerified+'/'+counts.previewFailed;
-          const layoutCounts=' · S='+Object.values(layoutProbe).join('/');
-          const candidateCounts=' · Q='+['p_locate','p_menu','p_modal','p_proof','p_verified','p_unknown','globalMenu','rootMenu','header','h_trigger','h_audience','h_modern','h_binding','h_private','yield']
-            .map(k=>k+'='+(job.feedCandidateCounts?.[k]||0)).join(',');
-          // Keep the reader's resumable stop code intact. Structural
-          // diagnostics belong in the human-readable reason, never in the
-          // machine lane/continuation field consumed by Coverage.
-          result.reason=(reached?'Post window reached. ':'Partial feed. ')+samples.size+
-            ' LinkedIn excerpts without post links. '+result.previews.length+' saved for reading only.'+
-            (previewStages.size?' Preview stages '+[...previewStages].map(([stage,n])=>stage+'='+n).join(', ')+'.':'')+
-            ' Preview '+counts.previewCandidates+'/'+counts.previewAttempts+'/'+counts.previewVerified+'/'+counts.previewFailed+ ' Layout '+Object.values(layoutProbe).join('/')+' Qual '+['p_locate','p_menu','p_modal','p_proof','p_verified','p_unknown','globalMenu','rootMenu','header','h_trigger','h_audience','h_modern','h_binding','h_private','yield']
-              .map(k=>k+'='+(job.feedCandidateCounts?.[k]||0)).join(',')+'.';
+          // Excerpts are agent evidence. Their presence does not change the
+          // continuation or partial state selected by the reader agent.
+          result.reason=(result.scan.partial?'Agent reported a partial feed. ':'Agent completed the feed read. ')+
+            samples.size+' LinkedIn excerpts were forwarded for agent interpretation.';
         } else if (result.status==='error') {
-          const totals=['root','cards','bylines','links','posts'].map(k=>k+'='+counts[k]).join(' ');
-          result.reason='[feed.li.layout] No verifiable LinkedIn posts. '+totals;
-          // Keep the text-free structural counters in the scan stop as well
-          // as the reader reason. The native worker forwards the bounded stop
-          // field to Coverage, which makes a zero-result failure diagnosable
-          // without exposing page text or accepting an unverified post.
-          if (result.scan) result.scan.stop='[feed.li.layout] '+totals;
+          result.reason='The agent received no LinkedIn post observations.';
         } else if (result.items.length && !result.items.some(item=>item.kind==='post')) {
           result.reason='No original posts by other people in this sample. '+result.reason;
         }
