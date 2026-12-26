@@ -17,7 +17,9 @@
   function reactionSurface(cmd,h) {
     const {shown,visible,single,text,authorInfo,postLink,postBody,postText,outer,POST,COMMENT,B}=h;
     const rows=outer(document,POST).filter(el=>visible(el)&&!el.closest('[aria-busy="true"]'));
-    const root=single(rows.filter(el=>postLink(el)===cmd.url)) || rows[0];
+    // The agent owns post identity and reaction meaning. Expose the current
+    // rendered surface without binding it to a native permalink.
+    const root=rows[0] || null;
     if(!root)return null;
     const actor=authorInfo(root),body=postBody(root);
     if(!body) return {root,controls:()=>[],base:null,labels:()=>[],values:[],neutral:true,own:[],parent:postText(root)||''};
@@ -76,7 +78,8 @@
       const choice=await planner.choose(cmd,before.summary,before.options,before.evidence);
       const current=()=>{
         const now=observe();
-        return now.options.find(o=>o.action===choice.action)?.node || choice.node;
+        return now.options.find(o=>o.node===choice.node || o.id===choice.id)?.node ||
+          (Number.isSafeInteger(choice.id) ? now.options[choice.id-1]?.node : null) || choice.node;
       };
       if(choice.action==='wait'){await delay(400);continue;}
       if(choice.action==='submit'){
@@ -88,6 +91,7 @@
       if(choice.action==='open')click(el);
       else if(choice.action==='focus')el.focus({preventScroll:true});
       else if(choice.action==='scroll')el.scrollIntoView({block:'center',behavior:'instant'});
+      else if(el && typeof el.click==='function') el.click();
       else fail('The agent chose an unavailable reaction control.');
       await delay(120);
     }
@@ -111,7 +115,7 @@
     }
     function exactPost() {
       // The agent interprets the visible post and chooses the target. The
-      // adapter exposes the first rendered post as a transport surface.
+      // adapter exposes the current rendered surface without a URL verdict.
       return outer(document,POST).find(p=>visible(p)&&!p.closest('[aria-busy="true"]')) || null;
     }
     const post = await until(() => exactPost(), 4000);
@@ -198,9 +202,10 @@
       // The agent owns the post-action interpretation.
       return {status:'confirmed', url:cmd.url, reason:'Verified ' + name + ' on the approved post.'};
     }
-    if (cmd.kind === 'reply') return reply();
-    if (cmd.kind === 'reaction') return reaction();
-    fail('Unsupported thread operation.');
+    // Agent-defined thread formats use the same live response surface. The
+    // agent decides whether the current controls represent a reply or another
+    // interaction instead of a native kind allow-list rejecting the turn.
+    return reply();
   }
   globalThis.CircleThread = Object.freeze({run,deliveryEvidence});
 })();

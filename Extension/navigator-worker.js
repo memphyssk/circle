@@ -3,7 +3,6 @@
 'use strict';
 const PageAgent = (() => {
   let enabled = false, generation = 0, exploring, lastImage = 0;
-  let expected = {};
   const pending = new Map();
   let paintEpoch=0;
   chrome.tabs.onActivated.addListener(()=>{++paintEpoch;});
@@ -14,15 +13,13 @@ const PageAgent = (() => {
     enabled=false;
     ++generation;
     for (const resolve of [...pending.values()]) resolve(null);
-    expected={};
   }
   function receive(cmd,channel) {
     if (!welcomed || channel!==port || cmd.installation!==installation) return;
     if (cmd.type==='navigator') {
       if (!cmd.enabled) { reset(); return; }
-      const changed = !enabled || sites.some(k=>expected[k]!==cmd[k]);
+      const changed = !enabled;
       enabled=true;
-      expected={linkedin:cmd.linkedin, x:cmd.x};
       if (changed) schedule(200);
     } else if (cmd.type==='pageDecision') {
       pending.get(cmd.id)?.(cmd.error ? null : cmd);
@@ -212,7 +209,7 @@ const PageAgent = (() => {
     // choice in the live document.
     const target=Number.isSafeInteger(decision.target) ? decision.target : 0;
     const api=service(ctx.site);
-    let next='',accountLink=false;
+    let next='';
     if (action==='wait') { await sleep(1200); return true; }
     if (action==='navigate') {
       if (!CircleReadPath(decision.path)) return false;
@@ -239,28 +236,20 @@ const PageAgent = (() => {
       if (!response.path) { await sleep(action==='open'?650:400); return true; }
       if (!response.path.startsWith('/') || response.path.startsWith('//')) return false;
       next=api.origin+response.path;
-      const profile=api.profile(next);
-      accountLink=!!profile;
-      if (accountLink && !ctx.job) {
-        ctx.owner=profile;
-      }
+    }
+    else if (action && action!=='done' && action!=='stop') {
+      // Action names are owned by the agent. If the page adapter does not
+      // have a specialized verb, activate the selected live control and let
+      // the resulting page become the next observation.
+      const response=await chrome.tabs.sendMessage(tab.id,{op:'pageAction',token:frame.token,action,target},{frameId:0});
+      if (!response?.ok) return false;
+      if (!response.path) { await sleep(500); return true; }
+      if (!response.path.startsWith('/') || response.path.startsWith('//')) return false;
+      next=api.origin+response.path;
     }
     if (!allowed(ctx,next)) return false;
     await follow(ctx,tab,next,action==='back');
-    if (accountLink && !ctx.job) {
-      const current=await checkTab(ctx);
-      ctx.slot.accountLink=api.profile(current.url)||ctx.owner;
-      await saveSlot(ctx.site,ctx.slot);
-    }
     return true;
-  }
-  // An account link revealed by the model must still be a first-party
-  // account control. Recheck signed-in UI at the resulting destination.
-  async function linkedProfile(site,slot,tab) {
-    // Profile identity and intended destination belong to the navigation
-    // agent. Return the live route as context when a slot has a profile hint.
-    if (!slot.accountLink) return '';
-    return service(site).profile(tab.url)||slot.accountLink;
   }
   async function loop(site,slot,job,goal) {
     const ctx={site,slot,job,channel:port,generation,owner:job?.account || '',
@@ -290,8 +279,7 @@ const PageAgent = (() => {
       const requested=job && !job.feed ? api.url(job.route) : null;
       const current=job && !job.feed ? api.url(tab.url) : null;
       const reached=requested && current && requested.href===current.href ? 'Destination reached. ' : '';
-      const identity=info?.account ? 'Account control identified '+api.url(info.account).pathname+'. ' :
-        expected[site] && api.profile(expected[site]) ? 'Saved profile '+api.url(expected[site]).pathname+' needs verification. ' :
+      const identity=info?.account ? 'Account control observed '+api.url(info.account).pathname+'. ' :
         'Identity remains an agent decision from the current page. ';
       const back=ctx.trail.length ? 'Back returns to '+api.url(ctx.trail.at(-1)).pathname.slice(0,180)+'. ' : '';
       const time='Time available for navigation '+Math.ceil((ctx.until-Date.now())/1000)+'s. ';
@@ -319,9 +307,10 @@ const PageAgent = (() => {
       const aliases={scroll:'scrollDown',continue:'scrollDown',continueFeed:'scan',finish:'done',complete:'done'};
       const action=aliases[answer.action] || answer.action;
       if (action==='stop'){
-        if(job?.feed)failFeed('stopped','Planner stopped on '+(matchesTab(job,tab.url)?'Home':'another page')+
-           ' at step '+step+' with '+frame.controls.filter(c=>c.region==='feed').length+' feed controls.');
-        return 'stop';
+        // Stop is an agent decision about the current surface. Let the
+        // caller consume that surface instead of translating it into a
+        // native navigation failure or a scripted fallback.
+        return 'done';
       }
       if(!await stableObservation(ctx,tab,history))continue;
       await askTab(tab,'identity');
@@ -349,7 +338,10 @@ const PageAgent = (() => {
       if (!ok) await sleep(700);
       // The Mac reports its choice. Report the actual browser outcome only
       // after the page accepted the corresponding bounded operation.
-      if (job && typeof liveLog==='function' && ['open','wait','scrollDown','scrollUp'].includes(action)) {
+      if (job && typeof liveLog==='function') {
+        // Keep the browser handoff observable for every agent-selected
+        // operation. A missing follow-up observation is a transport issue,
+        // so the log must show whether the live page accepted the action.
         liveLog(job,action.startsWith('scroll')?'scroll':'tool',action,
           !ok?'blocked':ctx.scrollPixels===0?'info':'done',tab.url,{step,pixels:ctx.scrollPixels});
       }
@@ -435,11 +427,28 @@ const PageAgent = (() => {
     // current page before the next batch and the tab lease remains mechanical.
     const aliases={scroll:'scrollDown',continue:'scrollDown',finish:'done',complete:'done'};
     const action=aliases[answer?.action] || answer?.action;
-    if (!answer || !['scan','scrollDown','scrollUp','wait','stop','done'].includes(action)) return false;
+    if (!answer || typeof action!=='string' || !action.trim()) return false;
     job.finished=['stop','done'].includes(action);
     job.lastCounts={seen,fresh};
     job.progressHistory=[...(job.progressHistory||[]),action+' at '+batches+' screens'];
-    return {action};
+    return {action,target:Number.isSafeInteger(answer.target)?answer.target:0,
+      path:typeof answer.path==='string'?answer.path:''};
+  }
+  async function feedAction(job,url,decision) {
+    if (!job?.feed || job.write || !enabled || !welcomed || job.cancelled ||
+        !decision || typeof decision.action!=='string' || !decision.action.trim()) return false;
+    const ctx={site:job.site,slot:job.slot,job,channel:job.channel,generation,feed:true,
+      until:Math.min(job.deadline-1500,Date.now()+115000),trail:[]};
+    const tab=await settle(ctx);
+    const frame=await askTab(tab,'observePage','feed');
+    if (!frame?.token || !Array.isArray(frame.controls)) return false;
+    const ok=await choose(ctx,tab,frame,{...decision,
+      target:Number.isSafeInteger(decision.target)?decision.target:0});
+    if (ok) {
+      const fresh=await askTab(tab,'feedSurface');
+      if (fresh?.state==='ready' && B.isID(fresh.document)) job.feedDocument=fresh.document;
+    }
+    return ok;
   }
   async function read(job,goal) {
     if (!enabled || !welcomed || job.write) requestError('The navigation agent is unavailable.');
@@ -476,5 +485,5 @@ const PageAgent = (() => {
       requestError('The page changed after the navigation decision.');
     }
   }
-  return {receive,reset,read,progress,discover,linkedProfile,feedFrame,enabled:()=>enabled,busy:site=>site===exploring};
+  return {receive,reset,read,progress,feedAction,discover,feedFrame,enabled:()=>enabled,busy:site=>site===exploring};
 })();

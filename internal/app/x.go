@@ -176,7 +176,7 @@ func (b *Board) importX(items []Observation, source, target, account string, now
 	}
 	known := map[string]int{}
 	for i, o := range b.Items {
-		if strings.HasPrefix(o.URL, xBase) {
+		if strings.HasPrefix(o.URL, xBase) || strings.HasPrefix(o.ID, "x:observation:") {
 			known[o.ID] = i
 		}
 	}

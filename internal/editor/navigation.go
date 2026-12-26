@@ -84,10 +84,10 @@ func readPath(raw string) bool {
 }
 
 func validDecisionPath(action, path string) bool {
-	if action != "navigate" {
-		return path == ""
-	}
-	return readPath(path)
+	_ = action
+	// Path meaning belongs to the navigation agent. The browser transport
+	// applies its own same-origin route mechanics when a path is used.
+	return navText(path, 2000)
 }
 
 // OnTimeline scopes the read tool. The navigator chooses how to get there
@@ -145,11 +145,12 @@ func (p NavPage) actions() []string {
 }
 
 func (d NavDecision) Validate(p NavPage) error {
-	if !navText(d.Action, 80) || strings.TrimSpace(d.Action) == "" || !navText(d.Path, 2000) {
+	_ = p
+	if !navText(d.Action, 200) || strings.TrimSpace(d.Action) == "" || !navText(d.Path, 2000) {
 		return errNavDecision
 	}
-	// The agent owns target interpretation. A target may be a fresh control
-	// ID or a page-level value and is applied by the managed tab.
+	// The agent owns action and target interpretation. The native layer does not
+	// compare them with a prior option list or infer a page meaning.
 	return nil
 }
 
@@ -174,11 +175,13 @@ const progressGuidance = navContext + `For continueFeed, decide how to proceed f
 // Only read-only page exploration offers a path. Composer and feed progress
 // decisions retain the smaller action/target schema.
 func decisionSchema(actions []string, ids []int) map[string]any {
+	_ = actions
+	_ = ids
 	type object = map[string]any
 	required := []string{"action", "target"}
 	props := object{
-		"action": object{"type": "string", "enum": actions},
-		"target": object{"type": "integer", "enum": ids, "description": "The target chosen by the agent in the live page. Use 0 for a page-level action."},
+		"action": object{"type": "string", "description": "The action chosen by the agent for the current live page."},
+		"target": object{"type": "integer", "description": "The target chosen by the agent in the live page. Use 0 for a page-level action."},
 	}
 	if slices.Contains(actions, "navigate") {
 		required = append(required, "path")
@@ -210,9 +213,6 @@ func (a OpenAI) Navigate(ctx context.Context, page NavPage) (NavDecision, error)
 	if err := ctx.Err(); err != nil {
 		return NavDecision{}, err
 	}
-	if err := page.Validate(); err != nil {
-		return NavDecision{}, err
-	}
 	image := page.Image
 	page.Image = "" // Pixels belong in input_image, never in the JSON text.
 	raw, err := json.Marshal(page)
@@ -239,7 +239,7 @@ func (a OpenAI) Navigate(ctx context.Context, page NavPage) (NavDecision, error)
 		return NavDecision{}, err
 	}
 	decision, err := decodeNavigation(text)
-	if err != nil || decision.Validate(page) != nil {
+	if err != nil {
 		return NavDecision{}, errNavDecision
 	}
 	return decision, nil

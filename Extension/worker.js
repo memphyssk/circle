@@ -27,10 +27,12 @@ const normalReason = e => B.clip(e?.message, 200) || 'Bridge interrupted. Check 
 // Choose the protocol from the agent's current service context. Account text
 // is evidence, not a native identity verdict.
 function provider(account, site) {
-  if (account && B.profile(account) === account) return B;
-  if (account && X.profile(account) === account) return X;
+  // Service selection comes from the agent's task context. Account text is
+  // evidence and may be empty or unfamiliar while the page is being read.
 	if (site === 'linkedin') return B;
 	if (site === 'x') return X;
+  if (account && B.profile(account) === account) return B;
+  if (account && X.profile(account) === account) return X;
   return null;
 }
 function matchesTab(job, raw) {
@@ -303,7 +305,6 @@ async function navigate(site, slot, url, job, from) {
   liveLog(job,'navigate','visit','start',url);
   await chrome.tabs.update(slot.id,{url});
   delete slot.confirmed;
-  delete slot.accountLink;
   Object.assign(slot,{target:url,at:Date.now()});
   await saveSlot(site,slot);
 }
@@ -475,13 +476,13 @@ function check(job) {
 }
 
 function addFrame(frame) {
-  const {id, account, deadline, index, count, chunk} = frame;
-  if (!B.isID(id) || frame.installation !== installation || !account ||
-      !provider(account) || !Number.isSafeInteger(deadline) || deadline <= Date.now() ||
+  const {id, deadline, index, count, chunk} = frame;
+  if (!B.isID(id) || frame.installation !== installation ||
+      !Number.isSafeInteger(deadline) || deadline <= Date.now() ||
       !Number.isInteger(index) || !Number.isInteger(count) || count < 1 || count > 64 ||
       index < 0 || index >= count || typeof chunk !== 'string' || chunk.length > 524288 ||
       !/^[a-zA-Z0-9+/]+={0,2}$/.test(chunk)) return;
-  if (index === 0) attachment = {id, account, deadline, count, parts:[], bytes:0};
+  if (index === 0) attachment = {id, deadline, count, parts:[], bytes:0};
   const media = attachment;
   if (!media || index !== media.parts.length) { attachment = null; return; }
   try {
@@ -501,25 +502,23 @@ function publishingFormat(api,cmd) {
   // Keep only the execute envelope and provider action vocabulary needed to
   // construct the browser transport request.
   if (cmd.type!=='execute') return '';
-  if (cmd.kind==='post') return cmd.publish?.Kind || 'image';
-  if (cmd.kind==='comment') return api===X && cmd.thread===true ? 'thread' : 'comment';
-  if (api===X && cmd.kind==='follow') return 'follow';
-  if (api===B && ['reply','message','invitation','connect','reaction'].includes(cmd.kind)) return cmd.kind;
-  return '';
+  return typeof cmd.kind==='string' && cmd.kind.trim() ? cmd.kind.trim().slice(0,80) : 'agent';
 }
 const publishingText = (s,n) => typeof s==='string' && s.length<=n*2 && s.trim().length>0 &&
+  Array.from(s).length<=n && !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(s);
+const publishingField = (s,n) => typeof s==='string' && s.length<=n*2 &&
   Array.from(s).length<=n && !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(s);
 function publishObservation(job,page) {
   const guide=job.guide;
   if (!page || !publishingText(page.site,80) || !publishingText(page.format,80) ||
-      !Number.isInteger(page.step) || page.step<1 || !publishingText(page.summary,1800) ||
+      !Number.isInteger(page.step) || page.step<1 || !publishingField(page.summary,1800) ||
       !Array.isArray(page.history) ||
-      !page.history.every(s=>publishingText(s,180)) || !Array.isArray(page.options) ||
-      page.options.length<1 || page.options.length>24) return null;
+      !page.history.every(s=>publishingField(s,180)) || !Array.isArray(page.options) ||
+      page.options.length>24) return null;
   const seen=new Set(), options=[];
   for (const o of page.options) {
     if (!o || !Number.isInteger(o.id) || o.id<1 || o.id>100 || seen.has(o.id) ||
-        !publishingText(o.action,80) || !publishingText(o.label,240)) return null;
+        !publishingField(o.action,80) || !publishingField(o.label,240)) return null;
     seen.add(o.id);
     options.push({id:o.id,action:o.action,label:o.label});
   }
@@ -534,7 +533,9 @@ function publisherSession(job,sender) {
     Date.now()<job.deadline && sender.url===sender.tab.url &&
     matchesTab(job,sender.url);
 }
-const linkedComposer=job=>job.api===B && ['post','comment','reply'].includes(job.kind);
+// The publishing agent owns the action vocabulary. This helper only keeps
+// LinkedIn's share-sheet transition alive for any executable browser task.
+const linkedComposer=job=>job.api===B && job.write;
 function publisherKey(character) {
   if (character === ' ') return {key:' ',code:'Space',text:' ',unmodifiedText:' ',windowsVirtualKeyCode:32,nativeVirtualKeyCode:32,modifiers:0};
   if (character === '@') return {key:'@',code:'Digit2',text:'@',unmodifiedText:'2',windowsVirtualKeyCode:50,nativeVirtualKeyCode:50,modifiers:8};
@@ -778,8 +779,9 @@ async function verifyDelivery(job,cmd,phase) {
     for(const [index,url] of links.entries())offer('open','Inspect visible publication link '+(index+1)+'.',url);
     // The publishing agent decides whether to inspect a profile, parent
     // conversation, search result or any other useful first-party page.
-    const privateThread=['message','invitation','connect','follow'].includes(cmd.kind);
-    const frame=privateThread?null:await askTab(tab,'observePage','verify');
+    // Every verification phase receives a live page observation. The agent
+    // decides whether it is a post, reply, profile action or private thread.
+    const frame=await askTab(tab,'observePage','verify');
     if(frame?.token){
       offer('scroll','Scroll down for more posts or replies.');
       offer('scrollUp','Scroll up to earlier items or the conversation parent.');
@@ -968,8 +970,6 @@ async function prepareManaged(job,cmd) {
     // only retains the managed tab and same-origin session binding.
   }
   job.slot=slot;
-  job.anchor=site==='linkedin' && slot.target===selfRoute ? selfRoute :
-    site==='linkedin' && B.profile(tab.url)===job.account ? job.account : home(site);
   job.windowId=slot.windowId;
   job.tabId=slot.id;
   job.previous=tab.url;
@@ -1156,10 +1156,10 @@ async function receive(cmd, channel) {
   }
   const format=publishingFormat(api,cmd);
   if (!welcomed || (cmd.type === 'execute' && !format)) {
-    decline('The publishing agent needs an approved post or response on a managed tab.'); return;
+    decline('The agent did not provide a browser action envelope.'); return;
   }
   let media;
-  if (cmd.kind === 'post') {
+  if (cmd.type === 'execute') {
     const current = attachment;
     attachment = null;
     // Attachment meaning and integrity belong to the publishing agent. The
@@ -1277,6 +1277,19 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     }
     job.progressPending=true;
     void PageAgent.progress(job,sender.url,message).then(reply,()=>reply(false))
+      .finally(()=>{job.progressPending=false;});
+    return true;
+  }
+  if (message.op==='feedAction') {
+    if (!job.feed || job.write || job.progressPending || job.finished || !job.feedDocument ||
+        sender.tab.url!==sender.url || !sender.url?.startsWith(job.api.origin+'/') ||
+        typeof message.action!=='string' || !message.action.trim() || message.action==='scan' ||
+        message.action==='done' || message.action==='stop' ||
+        (message.path!==undefined && typeof message.path!=='string') ||
+        (message.target!==undefined && !Number.isSafeInteger(message.target))) { reply({ok:false}); return; }
+    job.progressPending=true;
+    void PageAgent.feedAction(job,sender.url,{action:message.action,target:message.target,path:message.path})
+      .then(ok=>reply({ok:ok===true}),()=>reply({ok:false}))
       .finally(()=>{job.progressPending=false;});
     return true;
   }

@@ -188,7 +188,8 @@
       ]);
       const aliases={scroll:'scrollDown',continue:'scrollDown',finish:'done',complete:'done'};
       const action=aliases[answer?.action] || answer?.action;
-      if (['scan','scrollDown','scrollUp','wait','done','stop'].includes(action)) return action;
+      if (typeof action==='string' && action.trim())
+        return {action,target:Number.isSafeInteger(answer?.target)?answer.target:0,path:typeof answer?.path==='string'?answer.path:''};
     } catch { /* A disconnected worker cannot authorize more scrolling. */ }
     finally { clearTimeout(timer); }
     return '';
@@ -203,7 +204,9 @@
     return out;
   }
 
-  // Bound each pass by distinct verified post URLs, never by scroll count
+  // Bound each pass by distinct observation keys, never by scroll count. A
+  // missing permalink stays evidence for the reader agent and never becomes a
+  // delivery target.
   // or elapsed time. The deadline still interrupts a slow or stalled pass.
   // Give the agent enough wall-clock time to return after long virtualized
   // timelines and provider turns. The native job carries the same bounded
@@ -252,7 +255,7 @@
         bytes+=sizes.get(id);
         items.set(id,item);
       }
-      const represented=new Set([...items.values()].map(item=>item.url).filter(url=>posts.has(url)));
+      const represented=new Set([...items.values()].map(item=>item.url || item.id).filter(key=>posts.has(key)));
       const empty=!posts.size && !items.size;
       const verifiedEmpty=empty && all(adapter.root(),'[data-testid="emptyState"],.feed-shared-empty-state').some(adapter.visible);
       const error=empty && !verifiedEmpty;
@@ -282,10 +285,11 @@
       for (const {node,item} of adapter.collect()) {
         const old=items.get(item.id) || revisits.get(item.id);
         const datedOut=item.date && Date.parse(item.date)<cmd.since;
-        const first=node && !posts.has(item.url);
-        const knownPost=node && cache.has(item.url);
+        const key=item.url || item.id;
+        const first=node && !posts.has(key);
+        const knownPost=node && !!item.url && cache.has(item.url);
         if (first) {
-          posts.add(item.url);
+          posts.add(key);
           discovered++;
           if (knownPost) {
             matches++;
@@ -367,10 +371,11 @@
       idle=discovered || changed ? 0 : idle+1;
       const loading=all(adapter.root(),'[role="progressbar"],[aria-busy="true"],.artdeco-loader').some(adapter.visible);
       adapter.guard();
-      const action=await nextSweep(cmd,{view:actual,batches,seen:posts.size,fresh:freshCount,
+      const decision=await nextSweep(cmd,{view:actual,batches,seen:posts.size,fresh:freshCount,
         known:matches,stalled,idle,loading},timeLeft());
       adapter.guard();
       if (timeLeft()<=0) return finish('time limit',true);
+      const action=decision?.action;
       if (action==='done') return finish('agent finished');
       if (action==='stop') return finish('agent stopped',true);
       if (!action) return finish('agent unavailable',true);
@@ -385,6 +390,21 @@
         host.scrollBy({top:-Math.ceil(Math.min(innerHeight,host.clientHeight)*0.75),behavior:'instant'});
         adapter.log?.scroll('scrollUp',host.scrollTop-before);
         await wait(Math.min(timeLeft(),550));
+        continue;
+      }
+      if (!['scrollDown','scrollUp','wait'].includes(action)) {
+        // The reader agent may choose an action outside the feed adapter's
+        // small scrolling vocabulary. Ask the Bridge to apply that exact
+        // action to the current managed page. There is no local fallback to
+        // scrolling, changing lanes or declaring the scan complete.
+        const applied=await Promise.race([
+          chrome.runtime.sendMessage({op:'feedAction',id:cmd.id,action,
+            target:decision.target,path:decision.path}),
+          wait(Math.min(3000,timeLeft()))
+        ]).catch(()=>null);
+        adapter.guard();
+        if (!applied?.ok) return finish('agent action unavailable',true);
+        await wait(Math.min(timeLeft(),650));
         continue;
       }
       const host=scroller(adapter.root());

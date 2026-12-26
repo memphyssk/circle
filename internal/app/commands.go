@@ -558,33 +558,19 @@ func expireApprovals(b *Board, t time.Time, channel string) {
 	}
 }
 func (a *Engine) allowed(c Card) error {
-	// The connected agent owns account, target, wording, audience and action
-	// meaning. Native code keeps transport capability and privacy checks.
-	if a.giphyOnly && c.Permalink == "" {
-		if err := a.st.board().giphyApproval(c); err != nil {
-			return err
-		}
-	}
-	if publishKind(c.Kind) && (c.Network == "x" || c.Network == "") {
+	// The connected agent owns account, target, wording, audience, media and
+	// action meaning. Native code keeps only transport capability checks.
+	if strings.TrimSpace(c.Kind) != "" && (c.Network == "x" || c.Network == "") {
 		if err := a.publisherReady(); err != nil {
 			return err
 		}
 	}
-	cfg := a.st.Settings
 	if c.Publish != nil && !a.Hello.supportsFormats() {
 		return errors.New("Connect Circle Bridge " + bridge.TabVersion + " in Chrome to publish this format.")
 	}
-	// Campaign meaning, account identity and destination are agent decisions.
-	// The native layer only checks the transport capability above.
-	if c.Network == "threads" {
-		return cfg.Threads.allowed(c)
-	}
-	if c.Network == "x" {
-		return a.allowedX(c)
-	}
-	if c.Kind == "email" {
-		return nil
-	}
+	// Campaign meaning, account identity, destination and channel semantics
+	// are agent decisions. No native allow-list or semantic card validator
+	// runs before dispatch.
 	return nil
 }
 func (a *Engine) startJob(name string, p Params) (any, error) {

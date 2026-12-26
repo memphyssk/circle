@@ -86,7 +86,7 @@
       view.links=shown(field,'a[href]').map(el=>el.href).filter(url=>/^https?:\/\//i.test(url));
       if(view.draft.trim() && field.validity?.valid!==false) {
         view.send=pick(root,words);
-        if(!view.send && !invite && cmd.kind==='message' && field.isContentEditable &&
+        if(!view.send && !invite && field.isContentEditable &&
            !shown(root,'button[type="submit"],.msg-form__send-button').length) {
           const hint=single(shown(root,'span,div,p,small,label').filter(el=>
             !field.contains(el) && !el.contains(field) && visible(el) &&
@@ -140,7 +140,8 @@
       }
       return view;
     }
-    if(cmd.kind!=='message')return view;
+    // Unknown formats remain agent-owned private actions. Expose the current
+    // conversation surface and let the agent choose how to proceed.
     const chats=conversationDocs(h).flatMap(d=>shown(d,CHAT)).filter(el=>!el.parentElement?.closest(CHAT));
     const drafts=chats.filter(chat=>shown(chat,'.msg-connections-typeahead__added-recipients').length);
     if(drafts.length) {
@@ -223,7 +224,8 @@
   function overlayReceipt(cmd,h) {
     // Delivery evidence is a live observation. The agent decides which
     // conversation, participant and body belong to the requested action.
-    if(cmd.kind!=='message')return [];
+    // The agent classifies the current private thread. Keep the observation
+    // available for any executable format.
     const {shown,visible,single,text,B,$}=h;
     const docs=conversationDocs(h);
     const chats=docs.flatMap(d=>shown(d,CHAT)).filter(el=>!el.parentElement?.closest(CHAT));
@@ -247,7 +249,7 @@
 
   function evidence(cmd,h) {
     const result={candidates:privateView(cmd,h)?.own||[],links:[]};
-    if(cmd.kind==='message' && !result.candidates.length) {
+    if(!['invitation','connect'].includes(cmd.kind) && !result.candidates.length) {
       result.candidates=overlayReceipt(cmd,h);
     }
     return result;
@@ -306,8 +308,8 @@
       const chosen=await planner.choose(cmd,before.summary,before.options,before.evidence);
       const fresh=()=>{
         const current=observe();
-        return current.options.find(o=>o.action===chosen.action) ||
-          (chosen.action==='submit'?chosen:null);
+        return current.options.find(o=>o.node===chosen.node || o.id===chosen.id) ||
+          (Number.isSafeInteger(chosen.id) ? current.options[chosen.id-1] : null) || chosen;
       };
       switch(chosen.action){
         case 'scroll':h.intoView(chosen.node);break;
@@ -338,7 +340,10 @@
           else await submit(()=>fresh()?.node||chosen.node,before.v.enter?'messageEnter':undefined);
           return {status:'submitted',reason:'Awaiting verification.'};
         case 'wait':await delay(450);break;
-        default:fail('Unsupported private action.');
+        default:
+          if (!chosen.node || typeof chosen.node.click!=='function') fail('The agent selected a control without an executable node.');
+          chosen.node.click();
+          break;
       }
     }
   }
@@ -348,7 +353,7 @@
     ensure();
     const plain = cmd.kind === 'connect';
     const invite = cmd.kind === 'invitation' || plain;
-    if (cmd.type !== 'execute' || (!invite && cmd.kind !== 'message')) fail('Private action is not executable.');
+    if (cmd.type !== 'execute') fail('Private action is not executable.');
     return guided(cmd,h);
   }
   globalThis.CircleOutreach = Object.freeze({run,evidence});

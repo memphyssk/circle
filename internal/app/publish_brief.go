@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"strings"
 
 	"github.com/local/circle/internal/editor"
 )
@@ -10,10 +11,9 @@ import (
 // A private delivery includes its approved wording and recipient. Contact
 // notes and incoming private correspondence are outside this task.
 func publishKind(kind string) bool {
-	return kind == "post" || kind == "comment" || kind == "follow" || isSocial(kind)
-}
-func outreachKind(kind string) bool {
-	return kind == "message" || kind == "invitation" || kind == "reaction" || kind == "connect" || kind == "follow"
+	// Action meaning belongs to the connected agent. Native code only needs to
+	// know that an executable action has a non-empty transport label.
+	return strings.TrimSpace(kind) != ""
 }
 
 func (j *publishJob) surface() string {
@@ -109,12 +109,15 @@ func approvedPublishBrief(c Card, cmd Object, _ bool) (string, editor.PublishBri
 // bounded and names the service that should receive it.
 func publishBrief(c Card, cmd Object) (string, editor.PublishBrief, bool) {
 	var invalid editor.PublishBrief
-	if cmd["type"] != "execute" || (c.Network != "" && c.Network != "x") {
+	if cmd["type"] != "execute" {
 		return "", invalid, false
 	}
-	kind, ok := cmd["kind"].(string)
-	if !ok || len(kind) == 0 || len(kind) > 80 {
+	kind, _ := cmd["kind"].(string)
+	if len(kind) > 80 {
 		return "", invalid, false
+	}
+	if kind == "" {
+		kind = "agent"
 	}
 	account, _ := cmd["account"].(string)
 	destination, _ := cmd["url"].(string)

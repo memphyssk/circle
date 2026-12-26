@@ -160,7 +160,7 @@ func exchangeDeadline(now time.Time, expires int64, cmd Object) int64 {
 	// Agent-led exchanges keep the browser observation alive for a second
 	// decision and receipt pass. The marker is deliberately independent of a
 	// native kind list so a new agent action gets the same transport window.
-	if cmd["agentic"] == true || cmd["type"] == "execute" && publishKind(kind) {
+	if cmd["agentic"] == true || cmd["type"] == "execute" && strings.TrimSpace(kind) != "" {
 		window = 5 * time.Minute
 	}
 	return min(expires, now.Add(window).UnixMilli())
@@ -183,7 +183,7 @@ func (a *Engine) exchangeCard(ctx context.Context, cmd Object, pic []byte, expir
 	a.active = key
 	account := cmd["account"].(string)
 	kind, _ := cmd["kind"].(string)
-	execute := cmd["type"] == "execute" && publishKind(kind)
+	execute := cmd["type"] == "execute"
 	session, writer := a.bridgeSession, writerIdentity(a.st.Settings)
 	l := a.Link
 	a.mu.Unlock()
@@ -344,7 +344,7 @@ func (a *Engine) readLinkedIn(ctx context.Context, source, profile string, pin *
 		}
 		known := map[string]int{}
 		for i, o := range b.Items {
-			if strings.HasPrefix(o.URL, li) {
+			if strings.HasPrefix(o.URL, li) || strings.HasPrefix(o.ID, "li:observation:") {
 				known[o.ID] = i
 			}
 		}

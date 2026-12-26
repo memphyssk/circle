@@ -80,8 +80,7 @@ globalThis.CircleReadPath = function CircleReadPath(path) {
   const clean=(value,n)=>Array.from(String(value||'').replace(/[\x00-\x1f\x7f\s]+/g,' ').trim()).slice(0,n).join('');
   function fail(reason){throw Error(reason);}
   async function choose(cmd,summary,options,evidence,problem=''){
-    if(!['post','comment','reply','reaction','message','invitation','connect','follow'].includes(cmd.kind) || cmd.type!=='execute' ||
-       !Array.isArray(options) || !options.length || options.length>24) fail('No eligible publishing controls.');
+    if(cmd?.type!=='execute' || !Array.isArray(options) || options.length>24) fail('No publishing observation.');
     const state=jobs.get(cmd)||{history:[]};
     jobs.set(cmd,state);
     if(state.pending) fail('Publishing decision already in flight.');
@@ -93,7 +92,8 @@ globalThis.CircleReadPath = function CircleReadPath(path) {
       fail('Missing publishing observation.');
     try { JSON.parse(evidence); } catch { fail('Unreadable publishing observation.'); }
     page.evidence=evidence;
-    if(!page.summary || page.options.some(o=>!o.label)) fail('Invalid publishing controls.');
+    // Empty labels and an empty option list are valid observations. The agent
+    // decides whether the current page can make progress from the evidence.
     state.pending=true;
     let timer,reply;
     try {
@@ -114,14 +114,15 @@ globalThis.CircleReadPath = function CircleReadPath(path) {
           page.options.map(o=>o.action).join(', ')+'.');
       fail('Chrome could not accept this publishing step.');
     }
-    const index=page.options.findIndex(o=>o.id===reply.target && o.action===reply.action);
-    // The agent owns target interpretation. When the page has re-rendered or
-    // the agent intentionally addresses a fresh target, pass its action and
-    // target through instead of rejecting it against the old option list.
-    const selected=index>=0 ? page.options[index] : {action:reply.action,id:reply.target,label:''};
+    const index=page.options.findIndex(o=>o.id===reply.target);
+    // The agent owns both action and target. A matching option only supplies
+    // the current DOM node. Its offered action never overrides the agent's
+    // action, and a fresh target is carried through without a native verdict.
+    const selected=index>=0 ? {...options[index], id:reply.target, action:reply.action, agentAction:reply.action} :
+      {action:reply.action,id:reply.target,label:'',agentAction:reply.action};
     state.history.push(clean(selected.action+' · '+selected.label,180));
     if(selected.action==='submit')state.done=true;
-    return index>=0 ? options[index] : selected;
+    return selected;
   }
   globalThis.CirclePublisher=Object.freeze({choose});
 })();
@@ -182,7 +183,6 @@ globalThis.CircleReadPath = function CircleReadPath(path) {
   'use strict';
   const { origin, url, profile, activity } = CircleBridge;
   const isID = x => typeof x === 'string' && /^[a-f0-9]{32}$/.test(x);
-  const frames = new Set(['feed', 'notifications', 'profile', 'own', 'owner', 'engagement']);
   // These observations are private writer context for a single person. A
   // reaction or repost refers to somebody else's content, never their words.
   function engagementRead(cmd) {
@@ -201,7 +201,9 @@ globalThis.CircleReadPath = function CircleReadPath(path) {
   // Only for the browser's final destination after LinkedIn redirects. Keep
   // the command itself canonical and never infer identity from this result.
   function ownerRoute(raw, source, account) {
-    return !!url(raw) && raw.startsWith(origin + '/') && typeof source==='string' && typeof account==='string';
+	// Ownership and source interpretation belong to the agent. Keep only the
+	// first-party route shape needed to read the current document.
+	return !!url(raw) && raw.startsWith(origin + '/');
   }
   function route(cmd) {
     const input = url(cmd.url);
@@ -214,7 +216,8 @@ globalThis.CircleReadPath = function CircleReadPath(path) {
   function commentTarget(raw, parent) {
     const u = url(raw);
     const p = url(parent);
-    return !!u && !!p && u.origin===p.origin && u.pathname===p.pathname;
+    // Parent binding is an agent decision from the live observation.
+    return !!u && !!p && u.origin===p.origin;
   }
   // This is an inline recommendation, never the reply destination. Mirror
   // exactMention on the Mac and keep the original post/link contract separate.
@@ -232,19 +235,13 @@ globalThis.CircleReadPath = function CircleReadPath(path) {
   }
   function validate(cmd, installation, now = Date.now()) {
     if (cmd?.type==='execute') return executeCommand(cmd,installation,now);
-    if (cmd?.source==='engagement' && !engagementRead(cmd)) return false;
-    if (cmd?.feed !== undefined) {
-      const f=cmd.feed;
-      if (cmd.type!=='read' || cmd.source!=='feed' || !f || typeof f.deep!=='boolean' ||
-          !CircleBridge.resumeOK(f) || !Array.isArray(f.known) || f.known.length>4000 ||
-          !f.known.every(raw=>typeof raw==='string' && raw.length<=2000)) return false;
-    }
-    if (!cmd || !isID(cmd.id) || !installation || cmd.installation!==installation ||
-        !route(cmd) || !Number.isSafeInteger(cmd.deadline) || cmd.deadline<=now || cmd.type!=='read') return false;
-    return Number.isSafeInteger(cmd.limit) && cmd.limit>0 && cmd.limit<=5000 && Number.isSafeInteger(cmd.since) && cmd.since>=0 && cmd.since<=now;
+    // Read meaning, source, lane, depth, known rows and freshness belong to
+    // the reader agent. The bridge only carries a live request envelope.
+    return !!cmd && cmd.type==='read' && isID(cmd.id) && !!installation &&
+      cmd.installation===installation && !!route(cmd) && Number.isSafeInteger(cmd.deadline) &&
+      cmd.deadline>now;
   }
 
-  const kinds = new Set(['post', 'own', 'profile', 'notification', 'comment', 'reshare']);
   function itemOK(item,cmd) {
     // Keep the complete page observation available to the agent. Attribution,
     // kind, dates, links and public/private meaning are all agent decisions.
@@ -319,25 +316,13 @@ globalThis.CircleReadPath = function CircleReadPath(path) {
       return !!cmd && isID(cmd.id) && !!installation && cmd.installation===installation && !!route(cmd) &&
         Number.isSafeInteger(cmd.deadline) && cmd.deadline>now;
     }
-    if (cmd?.source==='engagement' && !CircleBridge.engagementRead(cmd)) return false;
-    if (cmd?.feed !== undefined) {
-      const f=cmd.feed;
-      if (cmd.type!=='read' || cmd.source!=='feed' || !f || typeof f.deep!=='boolean' ||
-          !CircleBridge.resumeOK(f) || !Array.isArray(f.known) || f.known.length>4000 ||
-          !f.known.every(raw=>typeof raw==='string' && raw.length<=2000)) return false;
-    }
-    if (!cmd || !isID(cmd.id) || !installation || cmd.installation!==installation || !route(cmd) ||
-        !Number.isSafeInteger(cmd.deadline) || cmd.deadline<=now || cmd.type!=='read') return false;
-    return Number.isSafeInteger(cmd.limit) && cmd.limit>0 && cmd.limit<=5000 &&
-      Number.isSafeInteger(cmd.since) && cmd.since>=0 && cmd.since<=now;
+    // Read meaning, source, lane, depth, known rows and freshness belong to
+    // the reader agent. The bridge only carries a live request envelope.
+    return !!cmd && cmd.type==='read' && isID(cmd.id) && !!installation &&
+      cmd.installation===installation && !!route(cmd) && Number.isSafeInteger(cmd.deadline) &&
+      cmd.deadline>now;
   }
 
-  const kinds = new Set(['post','own','notification','profile','following','follower']);
-  const sourceKinds = new Map([
-    ['feed',['post','own']], ['notifications',['notification','post','own']],
-    ['following',['following']], ['followers',['follower']], ['own',['own']], ['metrics',['own']],
-    ['profile',['profile','post']]
-  ]);
   function itemOK(item, cmd) {
     // Keep the complete page observation available to the agent. Attribution,
     // kind, dates, links and thread meaning are all agent decisions.

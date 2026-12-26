@@ -25,12 +25,13 @@ func (ask Device) choose(ctx context.Context, task, view string, choices ...stri
 	if err != nil || ctx.Err() != nil {
 		return "", errNavDecision
 	}
-	for _, offered := range request.Choices {
-		if choice == offered {
-			return choice, nil
-		}
+	// A local agent may return a fresh action or target that was not present in
+	// the previous observation. The browser receives it as agent evidence and
+	// decides how the live page should respond.
+	if len(choice) > 256 || strings.IndexByte(choice, 0) >= 0 {
+		return "", errNavDecision
 	}
-	return "", errNavDecision
+	return choice, nil
 }
 
 func controlChoice(action string, id int) string {
@@ -73,9 +74,6 @@ func navigationChoices(p NavPage) []string {
 }
 
 func (ask Device) Navigate(ctx context.Context, p NavPage) (NavDecision, error) {
-	if err := p.Validate(); err != nil {
-		return NavDecision{}, err
-	}
 	choice, err := ask.choose(ctx,
 		"Choose the single next browser action from this observation. You own every semantic decision.",
 		p.Summary, navigationChoices(p)...)
@@ -94,9 +92,6 @@ func (ask Device) Navigate(ctx context.Context, p NavPage) (NavDecision, error) 
 		}
 	}
 	d := NavDecision{Action: action, Target: target}
-	if d.Validate(p) != nil {
-		return NavDecision{}, errNavDecision
-	}
 	return d, nil
 }
 
@@ -112,9 +107,6 @@ func publishChoices(p PublishPage) []string {
 }
 
 func (ask Device) PlanPublish(ctx context.Context, p PublishPage) (PublishDecision, error) {
-	if err := p.Validate(); err != nil {
-		return PublishDecision{}, err
-	}
 	choice, err := ask.choose(ctx,
 		"Choose the single next browser action from this publishing or verification observation. You own every semantic decision.",
 		p.Summary, publishChoices(p)...)
@@ -126,9 +118,6 @@ func (ask Device) PlanPublish(ctx context.Context, p PublishPage) (PublishDecisi
 		return PublishDecision{}, errPublishDecision
 	}
 	d := PublishDecision{Action: action, Target: target}
-	if d.Validate(p) != nil {
-		return PublishDecision{}, errPublishDecision
-	}
 	return d, nil
 }
 

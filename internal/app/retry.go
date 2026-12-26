@@ -15,7 +15,7 @@ func (c Card) followup() bool { return c.Kind == "post" && c.Permalink != "" }
 func (c Card) retryNeedsCheck() bool {
 	// Public browser deliveries always reconcile the earlier attempt with
 	// the verification agent before offering any composer operation.
-	if (c.Network == "" || c.Network == "x") && publishKind(c.Kind) {
+	if (c.Network == "" || c.Network == "x") && strings.TrimSpace(c.Kind) != "" {
 		return false
 	}
 	// Older builds recorded ambiguous thread outcomes as partial. Only a

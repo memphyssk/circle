@@ -321,7 +321,9 @@
         return {ok:true,pixels:Math.max(-1000000,Math.min(1000000,Math.round(moved)))};
       return {ok:true};
     }
-    if (msg.action!=='open' || !entry) return denied();
+    // Every non-scroll, non-inspection action is an agent-selected click or
+    // link activation. The adapter does not maintain a semantic action list.
+    if (!entry) return denied();
     const {role,path,region}=entry.public;
     if (role==='link') return {ok:true,path,region};
     const {el,rect}=entry;

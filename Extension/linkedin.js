@@ -189,8 +189,8 @@
     }
     return null;
   }
-  // Match a real member picture from an account-bound feed link, never
-  // just the display name or a generic placeholder. Asset sizes vary.
+  // Collect visible member pictures as evidence. The publishing agent decides
+  // which identity is relevant to the current composer.
   function portrait(img){
     try {
       const u=new URL(img.currentSrc||img.src);
@@ -201,14 +201,14 @@
   function shareProof(cmd){
     const photos=new Set(),names=new Set();
     for(const a of shown(document,'a[href*="/in/"]')){
-      if(B.profile(a.href)!==cmd.account || !displayed(a) || a.closest(foreignContext))continue;
+      if(!displayed(a) || a.closest(foreignContext))continue;
       for(const img of shown(a,'img'))if(portrait(img))photos.add(portrait(img));
       for(const name of [text(a),a.getAttribute('aria-label'),...all(a,'img').map(img=>img.alt)]){
         const line=(name||'').trim().split('\n')[0].trim();
         if(line && line.length<=100)names.add(line);
       }
     }
-    return {account:cmd.account,photos,names};
+    return {account:'',photos,names};
   }
   function memberButton(root){
     if(!root || !inShare())return null;
@@ -315,31 +315,6 @@
     });
   }
   const isFeedRead = task => task.backgroundRead && task.cmd.source==='feed' && !!task.cmd.feed;
-  function sameFeed(initial) {
-    // LinkedIn can replace history in place when sorting or refreshing.
-    // Keep every other route, query parameter and fragment pinned.
-    const here=B.url(location.href), before=B.url(initial);
-    if (![here,before].every(url=>url && /^\/feed\/?$/.test(url.pathname)) || here.hash!==before.hash) return false;
-    const stable=url=>JSON.stringify([...url.searchParams].filter(([key])=>
-      !/^(?:feedView|sortBy|sort|trk|trkInfo|trackingId|refresh|lipi)$/i.test(key)));
-    return stable(here)===stable(before);
-  }
-  function ownerTrackingChanged(task) {
-    // LinkedIn can clean up its tracking URL after the initial render. Both
-    // URLs must still be the same paired profile or the same activity filter.
-    const {source,account}=task.cmd;
-    if (source==='engagement') return task.backgroundRead && B.engagementRoute(task.initial,task.cmd) &&
-      B.engagementRoute(location.href,task.cmd);
-    if (!task.backgroundRead || !B.ownerRoute(task.initial,source,account) ||
-        !B.ownerRoute(location.href,source,account)) return false;
-    const key=raw=>{
-      const u=B.url(raw);
-      const suffix=u.pathname.split('/').slice(3).join('/').replace(/\/$/,'');
-      return JSON.stringify([suffix,u.hash,[...u.searchParams].filter(([name])=>
-        !/^(?:trk|trkInfo|trackingId|lipi)$/i.test(name))]);
-    };
-    return key(task.initial)===key(location.href);
-  }
   function onRoute(task) {
     return location.origin===B.origin;
   }
@@ -876,24 +851,9 @@
   function privateActivityOwner() {
     const path=location.pathname.match(/^\/in\/([^/]+)\/recent-activity\/all\/?$/i);
     const owner=path && B.profile(B.origin+'/in/'+path[1]+'/');
-    if(!owner || !B.ownerRoute(location.href,'own',owner))return '';
-    const main=mainRegion();
-    if(!main || !shown(document,'a[href*="/mynetwork/network-manager/people-follow/followers"]').some(a=>
-      !a.closest(feedCard+','+foreignContext+',nav,footer,form,dialog,[inert]') &&
-      B.url(a.href)?.pathname.replace(/\/$/,'')==='/mynetwork/network-manager/people-follow/followers' && !main.contains(a)))return '';
-    const links=new Set();
-    for(const node of all(main,feedCard).slice(0,20)){
-      if(!displayed(node)||node.closest(feedExclude)||$(node,quotedPost))continue;
-      const scoped=sel=>all(node,sel).filter(a=>a.closest(feedCard)===node && !a.closest(feedExclude) && displayed(a));
-      const byline=rowAuthors(node,scoped);
-      if(!byline.length || byline.some(a=>B.profile(a.href)!==owner))continue;
-      const stats=scoped('a[href*="/analytics/post-summary/"]').filter(a=>!a.closest(feedBody))
-        .map(a=>B.url(a.href)?.pathname.match(/^\/analytics\/post-summary\/(urn:li:activity:\d+)\/?$/i)?.[1]).filter(Boolean);
-      const url=stats.length===1 && feedLink(node,scoped,stats);
-      if(url)links.add(url);
-      if(links.size===2)return owner;
-    }
-    return '';
+    // The route is an observation for the agent. Do not require analytics,
+    // follower shortcuts or repeated bylines as a native ownership verdict.
+    return owner || '';
   }
   function* collectWriting(cmd,main,coverage) {
     // The own-post page uses the same article layouts as the managed feed.
@@ -1211,12 +1171,12 @@
   // activity URN appears in the DOM. Keep that observation available to the
   // reader agent instead of dropping the row. This key is an observation
   // handle, not a claim that the row is a publishable LinkedIn permalink.
-  function observationLink(node,scoped,profile,author,value,date) {
+  function observationID(profile,author,value,date) {
     const parts=[profile,author,value,date].map(v=>String(v||'').slice(0,4800)).join('\x1f');
     let hash=2166136261;
     for (let i=0;i<parts.length;i++) hash=Math.imul(hash ^ parts.charCodeAt(i),16777619)>>>0;
     const suffix=hash.toString(16).padStart(8,'0');
-    return B.origin+'/feed/?circleObservation='+suffix;
+    return 'li:observation:'+suffix;
   }
   const outsideFeedHeader=el=>!el.closest(feedBody+',.update-components-header,.feed-shared-header,[data-view-name="feed-header"]');
   function feedAuthor(scoped,node) {
@@ -1833,7 +1793,7 @@
       if (byline.profile || byline.author) probe('authored');
       const {profile,author}=byline;
       observe('bylines',node);
-      let url=feedLink(node,scoped),verified;
+      let url=feedLink(node,scoped) || '',verified;
       if (!url && onlyCandidates) {
         // A visible author and body are observations for the agent. The
         // bridge no longer requires a local Embed or permalink proof before
@@ -1861,8 +1821,8 @@
       const value=B.clip(text(body) || fallbackCopy(node) || globalThis.CircleFeed?.mediaText(node),4800);
       if(verified && body!==verified.body)continue;
       const date=feedDate(scoped) || verified?.date || '';
-      if (!url && value) url=observationLink(node,scoped,profile,author,value,date);
-      if (!url) continue;
+      const id=url || (value ? observationID(profile,author,value,date) : '');
+      if (!id) continue;
       observe('links',node);
       const itemProfile=verified?.verifiedProfile || profile;
       // The reader agent decides authored versus reshared meaning from the
@@ -1872,7 +1832,7 @@
       // structural reshare hint and forward every visible authored row.
       const publicPost=kind!=='reshare';
       const degree=kind==='post' && itemProfile && actorDegree(scoped);
-      const item={id:url,url,author,profile:itemProfile,text:value,date,public:publicPost,kind,
+      const item={id,url,author,profile:itemProfile,text:value,date,public:publicPost,kind,
         ...(degree==='1st'?{extra:{connected:true}}:{}),...(degree==='2nd' && publicPost?{degree:2}:{}),
         ...(kind==='post' && itemProfile ? ownMetrics(node,url):{})};
       if (value) {
@@ -2352,6 +2312,9 @@
   }
   function exactPost(cmd) {
     const rows=outer(document,POST).filter(node=>displayed(node) && !node.closest('[aria-busy="true"]'));
+    // The agent owns post identity and parent interpretation. The adapter
+    // exposes the current rendered surface without selecting a permalink or
+    // rejecting a row because it differs from the native task envelope.
     return rows[0] || null;
   }
   function topBox(node) {
@@ -2508,8 +2471,9 @@
     return rows;
   }
   function actorNames(account){
-    if(actorState().account!==account)return [];
-    const links=meLinks().concat(shown(document,selfLinks)).filter(a=>B.profile(a.href)===account);
+    // Account interpretation belongs to the agent. Return visible identity
+    // labels as evidence without requiring a native account match.
+    const links=meLinks().concat(shown(document,selfLinks));
     return [...meButtons(),...links].flatMap(el=>[text(el),el.getAttribute('aria-label'),
       ...shown(el,'img[alt]').map(i=>i.alt)]).filter(Boolean).flatMap(s=>s.split('\n')).map(s=>s.trim().replace(/ Me$/,''));
   }
@@ -2522,7 +2486,8 @@
       return {candidates:[],links:[]};
     if(['message','invitation','connect'].includes(cmd.kind))return globalThis.CircleOutreach.evidence(cmd,actionTools());
     if(cmd.kind==='reaction')return globalThis.CircleThread.deliveryEvidence(cmd,actionTools());
-    if(!['post','comment','reply'].includes(cmd.kind))return {candidates:[],links:[]};
+    // Unknown or agent-defined formats still expose the current rendered
+    // publication surface. The agent classifies the candidates itself.
     const candidates=agentReceiptRows(cmd);
     const leads=shown(document,':is([role="status"],[role="alert"],.artdeco-toast-item,.artdeco-toast-item__message) a[href]')
       .filter(el=>displayed(el) && !el.closest(feedCard+',aside,nav,form,'+COMMENT)).map(a=>feedActivity(a.href));
@@ -2681,12 +2646,9 @@
     for(;;){
       const {summary,options,evidence}=observe();
       const chosen=await planner.choose(cmd,summary,options,evidence);
-      const valid=()=>{
-        const fresh=observe();
-        return fresh.options.find(o=>o.action===chosen.action) ||
-          (chosen.action==='submit' ? chosen : null);
-      };
-      const action=valid() || (chosen.action==='submit' ? chosen : null);
+      const fresh=observe();
+      const action=fresh.options.find(o=>o.node===chosen.node || o.id===chosen.id) ||
+        (Number.isSafeInteger(chosen.id) ? fresh.options[chosen.id-1] : null) || chosen;
       if(!action) {
         continue;
       }
@@ -2705,7 +2667,10 @@
           break;
         case 'wait':await delay(450);break;
         case 'submit':await submit(chosen.node);return;
-        default:fail('Unsupported LinkedIn response decision.');
+        default:
+          if (!el || typeof el.click!=='function') fail('The agent selected a control without an executable node.');
+          el.click();
+          break;
       }
       if(action.action!=='type')job.log.tool(action.action);
     }
@@ -3257,14 +3222,9 @@
       const {summary,options,evidence}=observe();
       const selected=await planner.choose(cmd,summary,options,evidence);
       ensure();
-      const valid=()=>{
-        const fresh=observe();
-        // The agent owns semantic interpretation. Reacquire the current
-        // transport control by action after a re-render.
-        return fresh.options.find(o=>o.action===selected.action) ||
-          (selected.action==='submit' ? selected : null);
-      };
-      const current=valid() || (selected.action==='submit' ? selected : null);
+      const fresh=observe();
+      const current=fresh.options.find(o=>o.node===selected.node || o.id===selected.id) ||
+        (Number.isSafeInteger(selected.id) ? fresh.options[selected.id-1] : null) || selected;
       if(!current) {
         continue;
       }
@@ -3301,7 +3261,10 @@
         case 'submit':
           await submit(selected.node);
           return format;
-        default:fail('Unsupported LinkedIn publishing decision.');
+        default:
+          if (!node || typeof node.click!=='function') fail('The agent selected a control without an executable node.');
+          node.click();
+          break;
       }
       job.log.tool(action);
     }

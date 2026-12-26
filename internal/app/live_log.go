@@ -355,7 +355,9 @@ func (a *Engine) logDecision(site, tool, page string, step int, choice, reason s
 		action = "Selected · " + action
 	}
 	if choice == "stop" || action == "" {
-		status = "blocked"
+		// A stop is an explicit agent outcome. It is not a native rejection or
+		// browser failure. The current surface remains available to the caller.
+		status = "info"
 		action = "Stopped"
 	}
 	if reason != "" {

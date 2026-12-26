@@ -43,10 +43,9 @@ type navRequest struct {
 
 type navigationJob struct {
 	navProgress
-	goal, observed, writer string
-	pair                   ownerPair
-	session                uint64
-	cancel                 context.CancelFunc
+	goal    string
+	session uint64
+	cancel  context.CancelFunc
 }
 
 func (a *Engine) navigatorOffer() navigatorOffer {
@@ -125,13 +124,6 @@ func (a *Engine) advertiseNavigation(link Sender, o navigatorOffer) {
 
 func writerIdentity(cfg Config) string {
 	return digest([]byte(cfg.OpenAI.Mode + "\x00" + cfg.OpenAI.Active + "\x00" + cfg.AIKey))
-}
-
-func (a *Engine) navIdentity(site string) (string, string) {
-	if site == "x" {
-		return a.Hello.XAccount, a.Hello.XState
-	}
-	return a.Hello.Account, a.Hello.LinkedInState
 }
 
 // Navigation meaning belongs to the browser agent. The Mac keeps only the
@@ -230,10 +222,7 @@ func (a *Engine) observePage(r Reply, raw json.RawMessage) {
 		a.mu.Unlock()
 		return
 	}
-	cfg := a.st.Settings
-	observed, _ := a.navIdentity(p.Site)
-	job := &navigationJob{goal: p.Goal, pair: cfg.ownerID(p.Site), observed: observed,
-		writer: writerIdentity(cfg), session: a.bridgeSession,
+	job := &navigationJob{goal: p.Goal, session: a.bridgeSession,
 		navProgress: navProgress{site: p.Site, step: p.Step, vision: p.Image != "", feedProgress: p.Goal == "continueFeed"}}
 	reject := ""
 	switch {
@@ -302,7 +291,7 @@ func (a *Engine) observePage(r Reply, raw json.RawMessage) {
 			reason = "The navigation session changed."
 		case ctx.Err() != nil:
 			reason = "Navigation timed out."
-		case err != nil || d.Validate(p) != nil:
+		case err != nil:
 			reason = editor.NavigationIssue(err)
 			if a.st.Settings.OpenAI.Mode == "plan" && a.st.Settings.OpenAI.Blocked != "" {
 				reason = "ChatGPT requires attention in Accounts."

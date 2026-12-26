@@ -216,11 +216,11 @@
     }
     return result;
   }
-  function observationLink(profile,author,value,date) {
+  function observationID(profile,author,value,date) {
     const parts=[profile,author,value,date].map(v=>String(v||'').slice(0,5000)).join('\x1f');
     let hash=2166136261;
     for (let i=0;i<parts.length;i++) hash=Math.imul(hash ^ parts.charCodeAt(i),16777619)>>>0;
-    return X.origin+'/home?circleObservation='+hash.toString(16).padStart(8,'0');
+    return 'x:observation:'+hash.toString(16).padStart(8,'0');
   }
   function readPost(node, expected = '', feed = false, cmd = job.cmd) {
     // Nested cards and promoted or protected labels are observations for the
@@ -245,9 +245,10 @@
     // Publishing evidence uses the complete displayed text.
     const value = feed ? X.clip(plain(body) || CircleFeed.mediaText(node),5000) : plain(body,expected);
     if (value.length > 5000) return null;
-    const link = url || observationLink(profile,author,value,date);
+    const id = url || (value ? observationID(profile,author,value,date) : '');
+    if (!id) return null;
     const kind = own ? 'own' : cmd.source === 'notifications' && directReply(node,profile) ? 'notification' : 'post';
-    return {id:link,kind,profile,url:link,author,text:value,date:date?new Date(date).toISOString():'',public:!isProtected,
+    return {id,kind,profile,url:url || '',author,text:value,date:date?new Date(date).toISOString():'',public:!isProtected,
       ...(own && cmd.type === 'read' ? ownMetrics(node,url) : {})};
   }
   const timelinePosts = root => shown(root,article).filter(el =>
@@ -1072,17 +1073,7 @@
     // set. The agent still owns the final receipt decision.
     const candidates=own;
     const current=currentStatusEvidence(cmd);
-    if (current && (cmd.kind!=='comment' || current.receipt===cmd.url) &&
-        !candidates.some(row=>row.url===current.url && row.text===current.text)) candidates.push(current);
-    // X keeps a first-party “View post” link in the success toast while the
-    // profile timeline is still hydrating. Treat that visible provider link as
-    // a receipt candidate. It is scoped to the paired account, status route,
-    // and exact approved body, so it cannot turn an unrelated link into proof.
-    for (const link of toastLinks(cmd)) {
-      const url=X.status(link.href);
-      if (!url || !url.startsWith(cmd.account+'/status/') || candidates.some(row=>row.url===url)) continue;
-      if (cmd.kind==='comment' && X.status(location.href)!==url) continue;
-    }
+    if (current && !candidates.some(row=>row.url===current.url && row.text===current.text)) candidates.push(current);
     return leads.length ? {candidates:candidates.slice(0,8),links,leads} : {candidates:candidates.slice(0,8),links};
   }
   function composerEvidence(cmd,box,typed) {
@@ -1247,8 +1238,11 @@
       const decision=await choose(cmd,before.summary,before.options,before.evidence,before.problem);
       const after=observe();
       if(decision.action==='wait'){waits++;await wait(600);job.log.tool('wait');continue;}
-      const live=after.options.find(o=>o.action===decision.action) ||
-        (decision.action==='submit' ? decision : null);
+      // The agent owns action and target. Use the current node only when its
+      // target is still present, then execute the agent's requested action.
+      const live=after.options.find(o=>o.node===decision.node) ||
+        after.options.find(o=>o.id===decision.id) ||
+        (Number.isSafeInteger(decision.id) ? after.options[decision.id-1] : null) || decision;
       if(!live) continue;
       const {editor,panel}=after.box||{};
       switch(live.action){
@@ -1296,7 +1290,10 @@
           await submit(live.node);
           return;
         }
-        default:fail('Unsupported X publishing choice.');
+        default:
+          if (!live.node || typeof live.node.click!=='function') fail('The agent selected a control without an executable node.');
+          live.node.click();
+          break;
       }
       if(live.action!=='inspect')job.log.tool(live.action);
       await wait(120);
@@ -1546,7 +1543,8 @@
       // Only a unique, freshly verified composer operation may transfer to
       // a replacement. Scroll and open remain tied to the original control.
       const inline=['type','inspect','focus','submit'].includes(decision.action);
-      const live=one(after.options.filter(o=>o.action===decision.action && (inline || o.node===decision.node)));
+      const live=one(after.options.filter(o=>(o.node===decision.node || o.id===decision.id) && (inline || o.node===decision.node))) ||
+        (Number.isSafeInteger(decision.id) ? after.options[decision.id-1] : null) || decision;
       if(!live){
         if(decision.action==='submit') {
           await submit(decision.node);
@@ -1570,7 +1568,10 @@
           for(const a of toastLinks(cmd))old.add(X.status(a.href));
           await submit(live.node,settleMs);
           return;
-        default: fail('Unsupported X reply action.');
+        default:
+          if (!live.node || typeof live.node.click!=='function') fail('The agent selected a control without an executable node.');
+          live.node.click();
+          break;
       }
       job.log.tool(live.action);
       await wait(120);
@@ -1582,47 +1583,15 @@
   function followView(cmd) {
     const unavailable={state:'unavailable'};
     const root=primary();
-    const member=memberHeader(root,cmd.profile);
+    const member=memberHeader(root,X.profile(location.href)||'');
     if(!member)return unavailable;
-    const nodes=shown(root,buttonSelector).filter(node=>
+    // The agent owns profile identity and relationship meaning. Expose all
+    // rendered header controls as choices and let the agent interpret their
+    // labels and state. The adapter only removes non-interactive page chrome.
+    const scope=member.head.closest('header,main,[role="main"]') || member.head.parentElement || root;
+    const nodes=shown(scope,buttonSelector).filter(node=>
       !node.closest('article,aside,nav,form,[role="menu"],[role="listitem"],[role="complementary"],[data-testid="sidebarColumn"],[data-testid="who-to-follow"],[data-testid="HoverCard"],[aria-hidden="true"],'+cell+','+dialog));
     return {state:'unresolved',nodes,node:one(nodes),author:member.author,bio:member.summary,label:nodes.map(label).join(' · ')};
-  }
-  function relationshipControl(root,member,profile,discovery=false) {
-    const unavailable={state:'unavailable'};
-    if(member.locked)return {state:'restricted'};
-    const target=handle(profile);
-    const timeline=shown(root,'[role="tablist"],article,[aria-label^="Timeline:" i]').find(el=>!el.contains(member.head));
-    const controls=[];
-    for (const node of shown(root,buttonSelector)) {
-      if(node.closest(foreignProfile+',a, [data-testid="UserDescription"], [aria-busy="true"]') ||
-        (timeline && timeline.compareDocumentPosition(node)&Node.DOCUMENT_POSITION_FOLLOWING)) continue;
-      const marker=node.getAttribute('data-testid') || '';
-      const words=[label(node),text(node),norm(node.title)].filter(Boolean);
-      const named=words.flatMap(s=>s.toLowerCase().match(/@[a-z0-9_]+/g) || []);
-      if(named.some(h=>h!==target))continue;
-      // X also wraps the real header toggle in placementTracking. Keep
-      // excluding recommendations. Require the exact accessible handle
-      // before the verified header, outside every timeline or user cell.
-      if(node.closest('[data-testid="placementTracking"]') &&
-         (!(node.compareDocumentPosition(member.head)&Node.DOCUMENT_POSITION_FOLLOWING) ||
-          node.contains(member.head) || !/^\d+-(?:un)?follow$/i.test(marker) ||
-          !node.getAttribute('aria-label')?.toLowerCase().endsWith(' '+target)))continue;
-      // Disallow a toggle back to Follow and cancellation of an existing
-      // request, including the hover label used on a followed account.
-      // Relationship state is evidence for the agent, including pending or
-      // existing states. The page adapter never turns it into a verdict.
-      // A generic button with no member handle needs a profile-specific
-      // relationship control ID. Never pick an arbitrary "Follow" in main.
-      if (!words.length || (!named.length && !/^\d+-(?:un)?follow$/i.test(marker))) continue;
-      const following=words.every(s=>/^(?:following|unfollow)(?:\s+@[a-z0-9_]{1,15})?$/i.test(s));
-      const follow=words.every(s=>/^follow(?: back)?(?:\s+@[a-z0-9_]{1,15})?$/i.test(s));
-      if (!follow && !following && !/(?:follow|following|requested|pending|connect)/i.test(words.join(' ')+marker)) continue;
-      controls.push({node,marker,state:following?'following':follow?'follow':'observed',label:label(node)});
-    }
-    const control=one(controls.filter(c=>visible(c.node))) || one(controls);
-    if (!control)return unavailable;
-    return {...control,author:member.author,bio:member.summary};
   }
   async function guidedFollow(cmd) {
     if(!job.managed || !globalThis.CirclePublisher?.choose)
@@ -1656,16 +1625,19 @@
         const node=current();
         if(node)job.log.intoView(node);
       }else if(action.action==='wait')job.log.tool('wait');
-      else fail('Unsupported X profile action.');
+      else {
+        const node=current() || action.node;
+        if(!node || typeof node.click!=='function') fail('The agent selected a control without an executable node.');
+        node.click();
+      }
       await wait(500);
     }
     fail('The X profile agent reached its deadline.');
   }
   async function execute(cmd, media) {
     if(cmd.kind==='follow')return guidedFollow(cmd);
-    const post = cmd.kind === 'post';
+    const post = cmd.kind === 'post' || !!cmd.publish;
     const format=cmd.publish?.Kind;
-    if(cmd.publish && !post)fail('Unsupported X format.');
     const files=cmd.publish?await globalThis.CircleFiles.decode(cmd,media):null;
     const file = post && !cmd.publish ? await imageFile(media,cmd.imageSHA256) : null;
     ensure();
