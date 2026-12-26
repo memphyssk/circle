@@ -2,11 +2,8 @@ package app
 
 import (
 	"fmt"
-	"sort"
 	"strings"
 	"time"
-
-	"github.com/local/circle/internal/editor"
 )
 
 func (x *businessIndex) excluded(g *businessGroup) bool {
@@ -30,155 +27,23 @@ func (x *businessIndex) excluded(g *businessGroup) bool {
 // probabilities, or recommendations to make a transaction.
 func (x *businessIndex) rank(g *businessGroup, flag radarFlag, seen map[string]bool) (radarLead, bool) {
 	v := g.lead
-	if v.Kind == "need" && len(v.Proof) < 2 {
-		return v, false
+	// Radar interpretation, confidence, relevance, contact fit and research
+	// query selection belong to the connected planning agent. Preserve the
+	// evidence bundle and only apply bounded transport decoration.
+	_ = x
+	_ = g
+	_ = seen
+	v.Reports = len(v.Proof)
+	if v.Reports > 6 {
+		v.Reports = 6
+		v.Proof = v.Proof[:6]
 	}
-	sort.Slice(v.Proof, func(i, j int) bool {
-		a, b := v.Proof[i], v.Proof[j]
-		if a.At != b.At {
-			return a.At > b.At
-		}
-		return a.sourceKey+a.URL+a.Text < b.sourceKey+b.URL+b.Text
-	})
-	keys := map[string]bool{}
-	distinct := make([]radarProof, 0, 6)
-	var others []radarProof
-	var sources []string
-	for _, p := range v.Proof {
-		if !keys[p.sourceKey] {
-			sources = append(sources, p.sourceKey)
-			distinct = append(distinct, p)
-			keys[p.sourceKey] = true
-		} else {
-			others = append(others, p)
-		}
-	}
-	v.Reports, v.Voices = len(v.Proof), len(sources)
-	if v.Kind == "need" {
-		if len(sources) < 2 {
-			return v, false
-		}
-		// Multiple matching phrases from the same reports count as one lead.
-		var ids []string
-		for _, p := range v.Proof {
-			ids = append(ids, relKey(p.sourceKey, p.Text))
-		}
-		key := relKey(ids...)
-		if seen[key] && !flag.Watched && flag.Note == "" {
-			return v, false
-		}
-		seen[key] = true
-	}
-	v.Proof = append(distinct, others...)[:min(v.Reports, 6)]
-	v.Confidence = "Single cue"
-	score := func(label string, n int) {
-		if n != 0 {
-			v.Reasons = append(v.Reasons, fmt.Sprintf("%s +%d", label, n))
-			v.Score += n
-		}
-	}
-	switch {
-	case v.Manual:
-		v.Confidence = "Your hypothesis"
-		score("Manual entry", 34)
-	case g.direct:
-		v.Confidence = "Explicit language"
-		score("Direct wording", 44)
-	default:
-		score("Observed wording", 32)
-	}
-	if v.Voices > 1 {
-		v.Confidence = "Multiple voices"
-		score("Distinct sources", min(v.Voices-1, 3)*6)
-	} else if v.Reports > 1 {
-		v.Confidence = "Repeated by one source"
-		score("Repeat mention", 4)
-	}
-	age := x.now.Sub(time.UnixMilli(v.At))
-	switch {
-	case age <= 72*time.Hour:
-		score("Last 3 days", 16)
-	case age <= 7*24*time.Hour:
-		score("Last week", 11)
-	case age <= 14*24*time.Hour:
-		score("Last fortnight", 6)
-	}
-	if flag.Watched {
-		score("Watching", 4)
-	}
-	context := businessCategory(v.Kind).Label
-	actors := map[string]bool{}
-	fit := func(id, why string) {
-		p, ok := x.people[id]
-		if !ok || actors[id] || len(v.Fit) >= 5 {
-			return
-		}
-		actors[id] = true
-		safe := x.identities[relIdentity(p.Profile)] == id && mentionKey(p.Profile) != ""
-		v.Fit = append(v.Fit, radarConnection{ID: id, Name: p.Name, Reason: why, Star: p.Star, CanMessage: safe && (!x.live || x.cfg.Account != "" && x.cfg.Write)})
-	}
-	for _, p := range v.Proof {
-		reason := "Wrote the public post"
-		if v.Private {
-			reason = "Linked to this conversation"
-		}
-		if p.Source == "Saved memory" {
-			reason = "Named in your saved memory"
-		}
-		if v.Manual {
-			reason = "Selected by you"
-		}
-		fit(p.PersonID, reason)
-		context += " " + p.Text
-	}
-	if len(v.Fit) > 0 {
-		score("Known contact", 8)
-	}
-	if g.topic != "" {
-		for _, id := range x.employers[businessNormalize(g.topic)] {
-			fit(id, "Listed employer in your export · "+g.topic)
-		}
-	}
-	if !v.Private {
-		for _, topic := range strategyLabels(context) {
-			for _, id := range x.byTopic[topic] {
-				fit(id, "Also wrote publicly about "+topic)
-			}
-		}
-	}
-	// Only matching tokens supplied by the owner are used. Never propagate
-	// interview text, local relationship context or notes into research queries.
-	var matches []string
-	used := map[string]bool{}
-	for _, word := range businessTokens(context) {
-		if x.interests[word] && !used[word] {
-			used[word] = true
-			matches = append(matches, word)
-		}
-		if len(matches) == 3 {
-			break
-		}
-	}
-	if len(matches) > 0 {
-		score("Ask Me · "+strings.Join(matches, ", "), 4*len(matches))
-	}
-	if !v.Private {
-		anchor := v.Proof[0].Name
-		if g.topic != "" {
-			anchor = g.topic
-		} else if v.Proof[0].Source == "News" {
-			anchor = v.Title
-		}
-		terms := strings.Join(businessTokens(authorWords(v.Proof[0].Text)), " ")
-		if words := strings.Fields(terms); len(words) > 4 {
-			terms = strings.Join(words[:4], " ")
-		}
-		query := strings.Join(strings.Fields(clip(anchor, 65)+" "+businessCategory(v.Kind).Label+" "+terms), " ")
-		if q, e := editor.CleanResearchQuery(query); e == nil {
-			v.Query = q
-		}
-	}
-	v.Score = min(99, v.Score)
+	v.Voices = 0
+	v.Score = 0
+	v.Confidence = ""
+	v.Reasons = nil
+	v.Fit = nil
+	v.Query = ""
 	v.decorate(flag)
 	return v, true
 }

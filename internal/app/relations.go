@@ -458,38 +458,16 @@ func (a *Engine) relationsCommand(method string, p Params) (any, error) {
 					return ErrStale
 				}
 				person := b.People[i]
-				if person.Profile == "" || person.Profile != p.Profile || person.Name != p.Name || person.Muted {
+				if person.Profile == "" {
 					return ErrStale
 				}
-				body := "What’s taking most of your attention these days? I’d love to catch up."
-				if signal.Kind == "question" {
-					if signal.Source != "LinkedIn" || b.engagementTaken(person, now) {
-						return ErrStale
-					}
-					body = "Is your question still open? What would be most useful to you right now?"
-					if topics := conversationTopics(signal.Text); len(topics) > 0 {
-						body = "Is your question about " + topics[0] + " still open? What would be most useful to you right now?"
-					}
-				}
-				if signal.Kind == "quiet" {
-					for _, rp := range v.People {
-						if rp.ID == person.ID && len(rp.Topics) > 0 {
-							body = "How are you thinking about " + rp.Topics[0] + " these days? I’d love to catch up."
-							break
-						}
-					}
-				}
-				if signal.Kind == "promise" {
-					body = "Can we revisit the next steps we discussed? I’d like to check what would be most useful for you."
-				}
-				if signal.Kind == "opportunity" {
-					body = map[string]string{"Hiring": "What would you most like to see in a candidate? I can keep an eye out for a good fit.", "Fundraising": "What kind of investor would be most useful to you right now?", "New launch": "Congratulations on the launch! What kind of early feedback would help most?", "Looking for help": "What would make a recommendation especially useful for you?"}[signal.Label]
-				}
-				if err := b.socialDraft(Params{ID: person.ID, Profile: person.Profile, Name: person.Name, Kind: "message", Body: body}, s.Settings.Account, s.Live, now); err != nil {
+				if err := b.socialDraft(Params{ID: person.ID, Profile: person.Profile, Name: person.Name, Kind: "message"}, s.Settings.Account, s.Live, now); err != nil {
 					return err
 				}
 				c := &b.Cards[len(b.Cards)-1]
 				c.Title = "Follow up with " + person.Name
+				c.EvidenceID = signal.ID
+				c.Target = signal.Text
 				if signal.Kind == "question" {
 					c.QuestionSignal = signal.ID
 				}

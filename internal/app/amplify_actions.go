@@ -4,8 +4,6 @@ import (
 	"errors"
 	"strings"
 	"time"
-
-	"github.com/local/circle/internal/art"
 )
 
 type amplifyPlan struct {
@@ -59,65 +57,24 @@ func (p amplifyPlan) writePost(input amplifyParams, network string, giphyOnly bo
 	c.Title = amplifyModes[v.Mode] + " · " + strings.Join(v.Credit, ", ")
 	c.Reason = "The first reply links to the original work."
 	c.Target = p.context()
+	// Sources and mode are quoted context. The connected writer owns the post
+	// angle, wording and any optional visual direction.
 	angle := strings.TrimSpace(input.Angle)
-	lines := []string{}
-	for _, r := range p.refs {
-		topic := r.Topic
-		if topic == "" {
-			topic = "a question worth discussing"
-		}
-		lines = append(lines, "• "+r.Name+" on "+topic)
-	}
-	joke, tag := "Meet the expert.", "No slide deck required."
 	switch v.Mode {
 	case "people", "roundup":
-		lead := "People I’d follow for a different perspective"
-		if v.Mode == "roundup" {
-			lead = "Writing worth revisiting this week"
-			joke, tag = "Seven days.", "Twelve new tabs."
-		}
-		c.Body = lead + "\n\n" + strings.Join(lines, "\n")
-		if angle == "" {
-			angle = "Which of these arguments would you challenge first?"
-		}
 	case "product":
-		product := strings.TrimSpace(input.Product)
-		if product == "" {
-			product = src.Topic
-		}
-		c.Body = "I’d take a closer look at " + product + " after reading " + src.Name + "’s post."
-		if angle == "" {
-			angle = "What gets easier on the second day, once the demo is over?"
-		}
-		joke, tag = "Perfect demo.", "Real users pending."
 	case "spotlight":
-		topic := src.Topic
-		if topic == "" {
-			topic = "a point worth discussing"
-		}
-		c.Body = "Worth reading today. " + src.Name + " on " + topic + "."
-		if angle == "" {
-			angle = "What would you change about the way your team works after reading this?"
-		}
 	case "quote", "comment":
-		quote := strings.TrimSpace(input.Quote)
-		v.Quote = quote
-		lead := src.Name + " wrote"
-		if v.Mode == "comment" {
-			lead = "A comment from " + src.Name + " deserves its own discussion"
-		}
-		c.Body = lead + "\n\n“" + quote + "”"
-		joke, tag = "One comment.", "Three new meetings."
+		v.Quote = strings.TrimSpace(input.Quote)
 	default:
 		return c, ErrStale
 	}
-	c.Body += "\n\n" + angle
+	c.Body = ""
+	c.Target = clip(c.Target+"\nAngle: "+angle+"\nProduct: "+input.Product+"\nQuote: "+v.Quote, 1400)
 	if giphyOnly {
 		c.awaitGiphy()
 		return c, c.validate()
 	}
-	c.Image = art.Render(joke, tag)
-	c.Alt = art.Alt(joke, tag)
 	return c, c.validate()
 }
 func (p amplifyPlan) context() string {
@@ -192,8 +149,7 @@ func (a *Engine) amplifyCommand(method string, p Params) (any, error) {
 				action = "write a public LinkedIn recommendation about our work together"
 			}
 			v.RequestText = action + "?"
-			body := "Hi " + src.Name + ", may I " + action + "?\n\n" + src.URL
-			card = Card{Kind: "message", Name: src.Name, Account: owner, Title: "Ask " + src.Name + " for permission", Reason: "Permission request for the selected work.", Profile: src.Profile, URL: src.Profile, Target: src.Text, Source: "Amplify", Body: body, Amplify: v}
+			card = Card{Kind: "message", Name: src.Name, Account: owner, Title: "Ask " + src.Name + " for permission", Reason: "Permission request for the selected work.", Profile: src.Profile, URL: src.Profile, Target: src.Text, Source: "Amplify", Amplify: v, EvidenceID: src.ID}
 			if err := b.socialCheck(card); err != nil {
 				return err
 			}

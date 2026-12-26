@@ -3,7 +3,6 @@ package app
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"regexp"
 	"sort"
 	"strings"
@@ -318,13 +317,9 @@ func (b *Board) tripDraft(p tripParams, plan tripPlan, cfg Config, live bool, no
 		return errors.New("That time is no longer available. Pick a different slot.")
 	}
 	bind := &tripBinding{Interval: slot.Interval, ID: plan.ID, PersonID: who.ID, Name: who.Name, Kind: slot.Kind, Place: p.Place, City: plan.City, Zone: plan.Zone, Label: slot.Label}
-	place := plan.City
-	if p.Place != "" {
-		place = p.Place + ", " + place
-	}
-	ask := map[string]string{"Coffee": "coffee", "Meeting": "a meeting", "Dinner": "dinner"}[slot.Kind]
-	body := fmt.Sprintf("Hi %s, would you be up for %s in %s on %s? If another time works better, let me know.", strings.Fields(who.Name)[0], ask, place, slot.Label)
-	c := Card{Kind: p.Channel, Trip: bind, Source: "Calendar", Body: body, Title: slot.Kind + " in " + plan.City, Target: slot.Label + " · " + who.Name, Reason: who.Why + " · " + plan.event.Title}
+	c := Card{Kind: p.Channel, Trip: bind, Source: "Calendar", Title: slot.Kind + " in " + plan.City, Target: slot.Label + " · " + who.Name, Reason: who.Why + " · " + plan.event.Title}
+	// Calendar details are quoted context. The connected relationship agent
+	// writes the invitation during the normal personalization pass.
 	switch p.Channel {
 	case "email":
 		if p.Destination != who.Email {

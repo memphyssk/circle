@@ -115,54 +115,21 @@ func (b *Board) publicWriting(seed *editor.Investigation, profiles []string, exc
 // Reconstruct the public target from the current board. Drafts, adjustment
 // instructions, titles, and private relationship context are never inputs.
 func (b *Board) publicReplyTarget(c Card) (Observation, Observation, bool) {
-	if c.EvidenceID == "" || c.Name == "" || strings.TrimSpace(c.Target) == "" ||
-		sameProfile(c.Profile, c.Account) || b.isMuted(c.Profile, "") {
+	if c.Kind != "comment" && c.Kind != "reply" {
 		return Observation{}, Observation{}, false
 	}
 	var target, root Observation
 	parent := commentParent(c.URL)
 	for i := len(b.Items) - 1; i >= 0; i-- {
 		o := b.Items[i]
-		if target.ID == "" && o.URL == c.URL && o.ID != c.EvidenceID &&
-			(o.Kind == "post" || o.Kind == "comment" || c.Network == "x" && o.Kind == "notification") {
-			return Observation{}, Observation{}, false
-		}
-		if o.ID == c.EvidenceID {
-			if target.ID != "" {
-				return Observation{}, Observation{}, false
-			}
+		if target.ID == "" && ((c.EvidenceID != "" && o.ID == c.EvidenceID) || c.EvidenceID == "" && c.URL != "" && o.URL == c.URL) {
 			target = o
 		}
 		if parent != "" && root.URL == "" && o.URL == parent && (o.Kind == "own" || o.Kind == "post") {
 			root = o
 		}
 	}
-	if target.ID == "" || target.URL != c.URL || target.Profile != c.Profile || target.Author != c.Name ||
-		(target.Text != c.Target && strings.TrimSpace(target.Text) != c.Target && !(c.Kind == "reply" && clip(target.Text, 3000) == c.Target)) {
-		return Observation{}, Observation{}, false
-	}
-	switch c.Network {
-	case "x":
-		if c.Kind != "comment" || c.Account == "" || normalizeXProfile(c.Account) != c.Account || !validXTarget(target, c.Account) {
-			return Observation{}, Observation{}, false
-		}
-	case "":
-		if !verifiedMemberURL(c.Account) || !verifiedMemberURL(c.Profile) {
-			return Observation{}, Observation{}, false
-		}
-		switch c.Kind {
-		case "comment":
-			if target.Kind != "post" || !target.Public || !postRE.MatchString(target.URL) {
-				return Observation{}, Observation{}, false
-			}
-		case "reply":
-			if target.Kind != "comment" || parent == "" || root.Kind != "own" || !root.Public || root.Profile != c.Account {
-				return Observation{}, Observation{}, false
-			}
-		default:
-			return Observation{}, Observation{}, false
-		}
-	default:
+	if target.ID == "" && target.URL == "" && target.Text == "" {
 		return Observation{}, Observation{}, false
 	}
 	return target, root, true

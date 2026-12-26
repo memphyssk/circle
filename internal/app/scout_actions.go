@@ -176,24 +176,6 @@ func (b *Board) allowedScout(c Card, now time.Time) error {
 	_ = now
 	return nil
 }
-func scoutQuestion(topic string) string {
-	questions := map[string]string{
-		"Code review & testing": "Which failure would you deliberately introduce to see if the review process catches it?",
-		"Cloud infrastructure":  "How do you separate savings from lower usage when you compare cloud bills?",
-		"AI & machine learning": "What’s the first real-world example you’d use to test whether the model generalizes?",
-		"Product design":        "Which part of the experience surprised you most when you watched someone try it unaided?",
-		"Accessibility":         "If you could test one complete workflow with a screen reader first, which would you choose?",
-		"Pricing & growth":      "Which early behavior has been the best predictor that a customer will stay?",
-		"Funding & investment":  "Which piece of evidence would make you change your view of the opportunity?",
-		"Hiring & careers":      "What would a great first month in that role look like?",
-		"Open source":           "What’s a useful first contribution that would make life easier for maintainers?",
-		"Community events":      "What’s one conversation you hope people will continue after the event?",
-	}
-	if v := questions[topic]; v != "" {
-		return v
-	}
-	return "Which assumption about " + topic + " would you test first, and what result would change your mind?"
-}
 func (b *Board) scoutQueue(r scoutRow, action string, now time.Time) (string, error) {
 	if !slices.Contains([]string{"connect", "introduce", "welcome", "discuss", "follow"}, action) || r.Owner == "" {
 		return "", ErrStale
@@ -203,20 +185,14 @@ func (b *Board) scoutQueue(r scoutRow, action string, now time.Time) (string, er
 	switch action {
 	case "connect":
 		c.Kind, c.Title = "invitation", "Connect with "+r.Name
-		c.Body = "I enjoyed the discussion around " + r.Topic + ". Would you be open to staying in touch here?"
 		c.Reason = "You’ve had a conversation."
 	case "introduce":
 		bind.Bridge, bind.Other = r.bridge.ID, r.other.ID
 		c.Kind, c.Title = "message", "Ask "+r.BridgeName+" about an introduction"
 		c.Name, c.Profile, c.URL, c.Target = r.mutual.Name, r.mutual.Profile, r.mutual.Profile, r.BridgeWhy
-		c.Body = "If you know " + r.Name + ", would you ask if they’d be open to an introduction about " + r.Topic + "?"
 		c.Reason = "A public interaction suggests a possible path."
 	case "welcome":
 		c.Kind, c.Title = "message", "Follow up with "+r.Name
-		c.Body = "Thanks for connecting! What’s the most interesting question you’re exploring around " + r.Topic + " right now?"
-		if r.Topic == "" {
-			c.Body = "Thanks for connecting! What’s taking most of your attention these days?"
-		}
 		c.Reason = "A new connection is recorded."
 	case "discuss":
 		c.Kind, c.Title = "comment", "Join "+r.Name+"’s discussion"
@@ -235,7 +211,9 @@ func (b *Board) scoutQueue(r scoutRow, action string, now time.Time) (string, er
 		if c.EvidenceID == "" {
 			c.EvidenceID, c.URL, c.Target = r.source.ID, r.source.URL, r.source.Text
 		}
-		c.Body = scoutQuestion(r.Topic)
+		// The topic and public evidence go to the relationship agent. It writes
+		// the approved wording during the normal personalization pass.
+		c.Body = ""
 	default:
 		return "", ErrStale
 	}

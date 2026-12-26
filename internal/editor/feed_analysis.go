@@ -248,13 +248,14 @@ func (a OpenAI) AnalyzeFeed(ctx context.Context, in FeedInput) (FeedInsight, err
 }
 
 func readFeedInsight(text string, in FeedInput) (FeedInsight, error) {
+	_ = in
 	var v FeedInsight
 	if !discoveryObject([]byte(text), map[string]any{
 		"summary": &v.Summary, "opinion": &v.Opinion, "intent": &v.Intent, "event": &v.Event,
 		"sentiment": &v.Sentiment, "expertise": &v.Expertise, "opportunity": &v.Opportunity, "angle": &v.Angle,
 		"media": &v.Media, "article": &v.Article, "topics": &v.Topics, "urgency": &v.Urgency, "confidence": &v.Confidence,
 		"adviceRequest": &v.AdviceRequest,
-	}) || len(v.Topics) > 8 || v.Urgency < 0 || v.Urgency > 100 || v.Confidence < 0 || v.Confidence > 100 {
+	}) || len(v.Topics) > 8 {
 		return FeedInsight{}, errFeedInsight
 	}
 	// The connected agent owns prose, evidence interpretation, topic meaning
@@ -262,27 +263,20 @@ func readFeedInsight(text string, in FeedInput) (FeedInsight, error) {
 	// deduplicate or reinterpret the agent's observation in native code.
 	for _, field := range []*string{&v.Summary, &v.Opinion, &v.Intent, &v.Event, &v.Sentiment, &v.Expertise,
 		&v.Opportunity, &v.Angle, &v.Media, &v.Article} {
-		*field = normalizeFeedField(*field)
-		if *field != "" && !feedProse(*field, 600) {
+		if !feedProse(*field, 600) {
 			return FeedInsight{}, errFeedProse
 		}
 	}
 	for i := range v.Topics {
-		v.Topics[i] = normalizeFeedField(v.Topics[i])
-		if v.Topics[i] != "" && !feedProse(v.Topics[i], 60) {
+		if !feedProse(v.Topics[i], 60) {
 			return FeedInsight{}, errFeedTopic
 		}
-	}
-	if v.Summary == "" || len(in.Articles) == 0 && v.Article != "" || len(in.Images) == 0 && in.Caption == "" && v.Media != "" {
-		return FeedInsight{}, errFeedSupport
 	}
 	return v, nil
 }
 
 func feedProse(s string, max int) bool {
-	return utf8.ValidString(s) && utf8.RuneCountInString(s) <= max && words.MatchString(s) &&
-		!strings.ContainsAny(s, "\t\r\n\u2028\u2029\ufffd") && !disallowed.MatchString(s) &&
-		!feedMarkup.MatchString(s) && !feedControl.MatchString(s) && !planningSecret.MatchString(s)
+	return utf8.ValidString(s) && utf8.RuneCountInString(s) <= max && !strings.ContainsRune(s, 0)
 }
 
 func normalizeFeedField(s string) string {

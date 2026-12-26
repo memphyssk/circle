@@ -71,7 +71,7 @@ func (a *Engine) personalizeNetworks(ctx context.Context, started time.Time, cfg
 		}
 		// Notifications and timeline replies already went through this pass
 		// before creation. Feed comments are written directly by suggest.
-		if (li && c.Kind == "reply" && c.Source != "LinkedIn comment" && c.EvidenceID != "") || (c.Kind == "message" && c.EvidenceID != "") || (c.Kind == "email" && c.Mail != nil) {
+		if (li && c.Kind == "reply" && c.EvidenceID != "") || (x && c.Network == "x" && c.Kind == "comment" && c.EvidenceID != "") || (c.Kind == "message" && c.EvidenceID != "") || (c.Kind == "invitation" && c.EvidenceID != "") || (c.Kind == "email" && c.Mail != nil) || c.Memory != nil || c.Scout != nil || c.Trip != nil || c.Amplify != nil || c.Idea != nil {
 			work = append(work, c)
 		}
 	}
@@ -89,7 +89,7 @@ func (a *Engine) personalizeNetworks(ctx context.Context, started time.Time, cfg
 		brief := editor.Brief{Network: c.Network, Kind: c.Kind, Source: c.Source, Title: c.Title, Summary: c.Target, Style: cfg.Style}
 		a.st.Real.enrichReply(&brief, c, cfg)
 		a.mu.Unlock()
-		if _, research := writer.(investigationPlanner); research {
+		if _, research := writer.(investigationPlanner); research && (c.Kind == "comment" || c.Kind == "reply") && (c.Source == "LinkedIn comment" || c.Source == "X timeline") {
 			if err := a.researchReply(ctx, cfg, c, &brief); err != nil {
 				failures = append(failures, err)
 				continue

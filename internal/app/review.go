@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"errors"
-	"github.com/local/circle/internal/art"
 	"github.com/local/circle/internal/bridge"
 	"github.com/local/circle/internal/editor"
 	"strings"
@@ -70,6 +69,9 @@ func (a *Engine) studioCommand(method string, p Params) (any, error) {
 	c := *cur
 	_ = c
 	cfg, live := s.Settings, s.Live
+	if !live || !cfg.hasWriter() {
+		return nil, errors.New("Connect the writing agent before using Studio.")
+	}
 	body := strippedMention(c)
 	if method == "adapt" {
 		target := "x"
@@ -103,48 +105,34 @@ func (a *Engine) studioCommand(method string, p Params) (any, error) {
 		if method == "newArt" {
 			c.ArtRevision++
 			var d editor.Draft
-			if live && cfg.hasWriter() {
-				d, err = w.NewVisual(ctx, brief, c.Alt)
-				if err != nil {
-					return
-				}
-			} else {
-				// Offline previews use a local topic illustration. Never call
-				// a cloud renderer with a canned concept.
-				d = editor.Local(brief)
+			d, err := w.NewVisual(ctx, brief, c.Alt)
+			if err != nil {
+				return
 			}
-			if live && cfg.hasWriter() && cfg.CloudImages && cfg.AIKey != "" {
+			if cfg.CloudImages && cfg.AIKey != "" {
 				c.Image, err = w.Image(ctx, d)
 				c.Alt = d.Alt
 			} else {
-				c.Image = art.Render(d.Title, d.Punchline)
-				c.Alt = art.Alt(d.Title, d.Punchline)
+				return
 			}
 			return
 		}
-		topic := strings.Trim(c.Title, " .?!")
-		if len([]rune(topic)) > 86 || strings.ContainsAny(topic, "@/") {
-			topic = "this idea"
-		}
 		instructions := []string{"Lead with the most surprising supported detail. Keep the main point.", "Open with a concise counterargument and respond to it.", "Use a concrete, practical test and a dry joke."}
-		texts := []string{"What would change your mind about " + topic + "?\n\n" + clip(body, 135), "The part worth challenging about " + topic + " is the assumption that it works at scale. What breaks first?", "My test for " + topic + ": would it survive a week without someone babysitting it? The demo doesn't count."}
 		if method == "thread" {
 			instructions = []string{"Write only a short second post in this X thread. Continue my idea with a practical implication. Do not repeat the opening.", "Write only the final X thread entry. Land the sharpest consequence or counterexample. No recap or request for engagement."}
-			texts = []string{"A practical test for " + topic + ": compare the time saved on the happy path with the time spent fixing exceptions.", "Where have you seen the opposite happen? I'd love to hear the specific example that changed your mind."}
 		}
 		for i, instruction := range instructions {
-			text := texts[i]
-			if live && cfg.hasWriter() {
-				brief.Feedback = instruction
-				var d editor.Draft
-				d, err = w.Write(ctx, brief)
-				if err != nil {
-					return
-				}
-				text = strings.TrimSpace(d.Body)
-				if method == "thread" {
-					brief.Previous += "\n" + text
-				}
+			_ = i
+			text := ""
+			brief.Feedback = instruction
+			var d editor.Draft
+			d, err = w.Write(ctx, brief)
+			if err != nil {
+				return
+			}
+			text = strings.TrimSpace(d.Body)
+			if method == "thread" {
+				brief.Previous += "\n" + text
 			}
 			text += keepInvitation(c)
 			choices = append(choices, text)
@@ -338,9 +326,11 @@ func (b *Board) proposeConnections(account string, now time.Time) {
 				if p.Profile != o.Profile {
 					continue
 				}
-				err = b.socialDraft(Params{Kind: "invitation", Name: p.Name, ID: p.ID, Profile: p.Profile, Body: "I came across your post on " + t.Name + ". I'd like to connect and hear more of your perspective."}, account, true, now)
+				err = b.socialDraft(Params{Kind: "invitation", Name: p.Name, ID: p.ID, Profile: p.Profile}, account, true, now)
 				if err == nil {
 					c := &b.Cards[len(b.Cards)-1]
+					c.Body = ""
+					c.EvidenceID = o.ID
 					c.Reason = "Second-degree author discussing " + t.Name + " in a recent public post. " + clip(o.Text, 170)
 					return
 				}

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/local/circle/internal/editor"
 	"github.com/local/circle/internal/gmail"
 	"strings"
 	"time"
@@ -166,12 +165,11 @@ func (a *Engine) mail(ctx context.Context, p Params, connect bool) error {
 			if seen || reserved >= maxMailSlots || b.Last[key] > 0 {
 				continue
 			}
-			d := editor.Local(editor.Brief{Kind: "email", Title: m.Subject, Summary: m.Body})
 			title := m.Subject
 			if title == "" {
 				title = "Reply to " + q.Name
 			}
-			if b.add(Card{Day: day(a.now()), Kind: "email", Account: cfg.Email, Name: m.From, Source: "Gmail", URL: m.URL, Mail: &m, Target: clip(m.Body, 2400), Body: d.Body, Title: title, Reason: "A starred contact has an unanswered message."}, a.now()) == nil {
+			if b.add(Card{Day: day(a.now()), Kind: "email", Account: cfg.Email, Name: m.From, Source: "Gmail", URL: m.URL, Mail: &m, Target: clip(m.Body, 2400), Title: title, Reason: "A starred contact has an unanswered message."}, a.now()) == nil {
 				n++
 				reserved++
 				b.Last[key] = a.now().UnixMilli()

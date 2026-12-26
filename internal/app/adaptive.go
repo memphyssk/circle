@@ -1,10 +1,8 @@
 package app
 
 import (
-	"fmt"
 	"net/url"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 
@@ -21,17 +19,12 @@ func (b *Board) adaptiveEnabled() bool {
 // historical favorite. Dates give stable choices across restarts. A manually
 // selected experiment always owns its own allocation.
 func (b *Board) adaptiveTrial(net, kind string, now time.Time) bool {
-	if b.Mission.Labs[net].Paused || b.Mission.options().Voice[7] < 50 || !b.adaptiveEnabled() {
-		return false
-	}
-	if test := b.Strategy.Tests[net]; test.Kind != "" && !b.Mission.ownsTest(net, test) {
-		return false
-	}
-	d := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC).Unix() / 86400
-	if d < 0 || d%5 != 0 {
-		return false
-	}
-	return []string{"topic", "hook", "format", "timing", "humor"}[d/5%5] == kind
+	// Experiment selection belongs to the connected planning agent.
+	_ = b
+	_ = net
+	_ = kind
+	_ = now
+	return false
 }
 
 // Topic labels are never copied to the decision ledger. Use only a few
@@ -174,42 +167,8 @@ func (b *Board) adaptiveStories(news []editor.Story, net string, cfg Config, now
 			result = append(result, s)
 		}
 	}
-	if len(result) < 2 || !b.adaptiveEnabled() || b.adaptiveTrial(net, "topic", now) {
-		return result
-	}
-	accounts := map[string]string{"": cfg.Account, "x": cfg.XAccount, "threads": cfg.Threads.Profile.ID}
-	here := b.adaptiveHistory(net, accounts[net], now)
-	var later []adaptiveHistory
-	if net == "" && cfg.XPosts > 0 && cfg.XAccount != "" {
-		later = append(later, b.adaptiveHistory("x", cfg.XAccount, now))
-	}
-	if net != "threads" && cfg.Threads.connected() && cfg.Threads.Daily {
-		later = append(later, b.adaptiveHistory("threads", cfg.Threads.Profile.ID, now))
-	}
-	type ranked struct {
-		story editor.Story
-		score int
-	}
-	// Only the leading candidates can move. Source recency and network
-	// relevance still supply the starting order and break ties.
-	rows := make([]ranked, min(12, len(result)))
-	for i := range rows {
-		s := result[i]
-		topics := adaptiveTopics(s.Title)
-		strength := here.score(topics)
-		best := strength
-		for _, other := range later {
-			best = max(best, other.score(topics))
-		}
-		if best > max(0, strength) {
-			strength -= best
-		}
-		rows[i] = ranked{s, strength - i}
-	}
-	sort.SliceStable(rows, func(i, j int) bool { return rows[i].score > rows[j].score })
-	for i, row := range rows {
-		result[i] = row.story
-	}
+	// Story relevance, learning and cross-network allocation belong to the
+	// connected planning agent. Preserve the reader's bounded order.
 	return result
 }
 
@@ -260,107 +219,30 @@ func (b *Board) adaptiveTags(account string, now time.Time) adaptiveTags {
 
 func (b *Board) adaptiveMentions(c Card, now time.Time) []Candidate {
 	rows := mentionCandidates(b, c, now)
-	if len(rows) == 0 || !b.adaptiveEnabled() || c.Account == "" {
-		return rows
-	}
-	stats := b.adaptiveTags(c.Account, now)
-	if stats.discussed >= 4 && stats.answered == 0 {
-		// With visible conversation but no tagged respondents, use fewer tags.
-		// Leave one day in five available for fresh evidence.
-		date := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
-		if (date.Unix()/86400)%5 != 0 {
-			return nil
-		}
-	}
-	// Preserve topical eligibility, cooldown and all existing identity checks.
-	// Prior participation may only break a close call among the leading two.
-	if len(rows) > 1 && !stats.respondents[impactID(rows[0].Profile)] && stats.respondents[impactID(rows[1].Profile)] {
-		rows[0], rows[1] = rows[1], rows[0]
-	}
+	// Mention selection and learning interpretation belong to the connected
+	// agent. Preserve the bounded candidate observations.
+	_ = c
+	_ = now
 	return rows
 }
 
 // A human image label supersedes the requested direction. A direction is
 // evidence of what was requested, not proof of what appeared in an image.
 func (b *Board) adaptiveArt(net string, now time.Time) string {
-	if net != "" && net != "x" {
-		return ""
-	}
-	v := b.strategyComparison(net, "humor", now)
-	if !v.Active && (!b.adaptiveEnabled() || b.Mission.Labs[net].Paused || b.Mission.options().Voice[7] < 50) {
-		return ""
-	}
-	if test := b.Strategy.Tests[net]; !v.Active && test.Kind != "" && !b.Mission.ownsTest(net, test) {
-		return ""
-	}
-	next := v.Next
-	if !v.Active && v.Preferred >= 0 && b.adaptiveTrial(net, "humor", now) {
-		next = 1 - next
-	}
-	if v.Preferred < 0 {
-		counts := [2]int{v.Arms[0].Posts, v.Arms[1].Posts}
-		for _, c := range b.Cards {
-			if c.Network != net || c.Day != day(now) || c.Status == "denied" || c.Status == "closed" || c.Permalink != "" || c.ArtRevision != 0 {
-				continue
-			}
-			if c.ImageCue == "dry" {
-				counts[0]++
-			} else if c.ImageCue == "absurd" {
-				counts[1]++
-			}
-		}
-		next = 0
-		if counts[0] > counts[1] {
-			next = 1
-		}
-	}
-	return [2]string{"dry", "absurd"}[next]
+	_ = b
+	_ = net
+	_ = now
+	return ""
 }
 
 func adaptiveArtPrompt(prompt, cue string) string {
-	switch cue {
-	case "dry":
-		return clip(strategyDimensions["humor"].hints[0]+" "+prompt, 1200)
-	case "absurd":
-		return clip(strategyDimensions["humor"].hints[1]+" "+prompt, 1200)
-	}
+	_ = cue
 	return prompt
 }
 
 func (b *Board) adaptiveNotes(now time.Time, account string) []string {
-	if !b.adaptiveEnabled() {
-		return nil
-	}
-	var notes []string
-	measured := map[string]int{}
-	start := now.AddDate(0, 0, -56).UnixMilli()
-	for _, p := range b.Strategy.Posts {
-		if p.Public && p.Rate != nil && p.Published >= start && p.Published <= now.UnixMilli() {
-			measured[p.Network]++
-		}
-	}
-	for _, net := range []string{"", "x"} {
-		if measured[net] < 6 {
-			continue
-		}
-		for _, kind := range []string{"hook", "format", "timing", "humor"} {
-			v := b.strategyComparison(net, kind, now)
-			if v.Preferred < 0 {
-				continue
-			}
-			high, low := v.Arms[v.Preferred], v.Arms[1-v.Preferred]
-			measure := "reactions per 1,000 impressions"
-			if net == "x" {
-				measure = "likes per 1,000 views"
-			}
-			notes = append(notes, fmt.Sprintf("%s · %s · %s led %s by %.1f median %s (%d and %d measured posts).", strategyNetwork(net), v.Title, high.Name, low.Name, *high.Median-*low.Median, measure, high.Measured, low.Measured))
-		}
-	}
-	if account != "" {
-		t := b.adaptiveTags(account, now)
-		if t.discussed >= 4 && t.answered == 0 {
-			notes = append(notes, fmt.Sprintf("LinkedIn · Suggesting fewer mentions. Circle saw replies in %d discussions, but none from the tagged people by the time of measurement.", t.discussed))
-		}
-	}
-	return notes
+	_ = b
+	_ = now
+	_ = account
+	return nil
 }

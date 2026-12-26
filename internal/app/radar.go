@@ -213,11 +213,13 @@ func (a *Engine) radarCommand(method string, p Params) (any, error) {
 				return ErrStale
 			}
 			person := b.People[i]
-			err := b.socialDraft(Params{Kind: "message", ID: person.ID, Name: person.Name, Profile: person.Profile, Body: v.Body}, s.Settings.Account, s.Live, now)
+			err := b.socialDraft(Params{Kind: "message", ID: person.ID, Name: person.Name, Profile: person.Profile}, s.Settings.Account, s.Live, now)
 			if err != nil {
 				return err
 			}
 			card := &b.Cards[len(b.Cards)-1]
+			card.Body = ""
+			card.EvidenceID = item.ID
 			card.Source = "Business Radar"
 			card.Reason = "An exploratory question about " + businessCategory(item.Kind).Label + "."
 			result = card.ID

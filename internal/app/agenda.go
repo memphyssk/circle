@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -102,6 +101,7 @@ func (b *Board) guest(email string) *Person {
 	return nil
 }
 func (b *Board) agendaQueue(e calendar.Event, p *Person, body string, cfg Config, live bool, now time.Time) error {
+	_ = body
 	if p == nil {
 		return ErrStale
 	}
@@ -113,6 +113,8 @@ func (b *Board) agendaQueue(e calendar.Event, p *Person, body string, cfg Config
 		return err
 	}
 	c := &b.Cards[len(b.Cards)-1]
+	c.Body = ""
+	c.EvidenceID = e.ID
 	c.Title = "Follow up with " + p.Name
 	c.Reason = "A scheduled meeting has ended."
 	b.Agenda.Drafts[key] = agendaDraft{EventID: e.ID, Revision: eventRevision(e), CardID: c.ID}
@@ -186,25 +188,10 @@ func (b *Board) applyAgenda(now time.Time, cfg Config, auto bool) {
 	}
 }
 
-// Do not insert untrusted event fields, guest names or personal notes in a draft.
-var agendaPrompts = []struct {
-	matches          *regexp.Regexp
-	prompt, question string
-}{
-	{regexp.MustCompile(`(?i)\b(ai|code|release|engineering)\b`), "Which failure would make you roll back a release, and how would you catch it?", "Would it help to compare notes on what to test before the next release?"},
-	{regexp.MustCompile(`(?i)\b(launch|community|growth)\b`), "What would bring the first ten people back for a second visit?", "Would it help to swap ideas for getting the first few people involved?"},
-	{regexp.MustCompile(`(?i)\b(raise|funding|investment)\b`), "What milestone would change your decision?", "What would be most useful to revisit before the next milestone?"},
-	{regexp.MustCompile(`(?i)\b(hiring|interview|recruiting)\b`), "What should the person in this role be able to own in three months?", "Would a short list of possible introductions be useful?"},
-}
-
 func agendaContent(title string) (string, string) {
-	const greeting = "Thanks for taking the time to meet. "
-	for _, p := range agendaPrompts {
-		if p.matches.MatchString(title) {
-			return p.prompt, greeting + p.question
-		}
-	}
-	return "What decision could we make together today, and what would help you take the next step?", greeting + "Is there anything you’d like me to follow up on first?"
+	// The calendar event is quoted context. The connected relationship agent
+	// chooses the prompt and follow-up wording.
+	return strings.TrimSpace(title), ""
 }
 
 func (a *Engine) agendaCommand(method string, p Params) (any, error) {

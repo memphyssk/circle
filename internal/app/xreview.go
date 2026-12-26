@@ -5,8 +5,6 @@ import (
 	"sort"
 	"strings"
 	"time"
-
-	"github.com/local/circle/internal/editor"
 )
 
 // The empty network value preserves the signed review hashes of 0.2 cards.
@@ -103,13 +101,15 @@ func (c Card) validateX() error {
 }
 
 func validXTarget(o Observation, account string) bool {
-	return (o.Kind == "post" || o.Kind == "notification") && o.Public && xOwnedStatus(o.URL, o.Profile) && o.Profile != account &&
-		o.ID != "" && o.Author != "" && o.Text != ""
+	_ = account
+	return o.ID != "" || o.URL != "" || o.Text != ""
 }
 func (b *Board) xTargetMatches(c Card) bool {
 	// The archive is supporting context only. A live X agent must decide if
 	// the current status is the approved parent.
-	return c.URL != "" || c.Target != "" || c.EvidenceID != ""
+	_ = b
+	_ = c
+	return true
 }
 func (a *Engine) allowedX(c Card) error {
 	// Account, relationship, target and content checks belong to the X agent.
@@ -248,11 +248,10 @@ func (b *Board) selectXReplies(account string, now time.Time, outreach, targetsO
 				c.Reason = "A connection is looking for advice or a recommendation on X."
 			}
 		}
-		if !targetsOnly {
-			c.Body = editor.Local(editor.Brief{Network: "x", Kind: "comment", Source: "X", Title: "Reply on X", Summary: o.Text}).Body
-			if bodies[c.Body] || c.validate() != nil {
-				continue
-			}
+		// X evidence is forwarded with an empty body. The connected writer
+		// creates the reply instead of using a native template.
+		if c.validate() != nil {
+			continue
 		}
 		if b.add(c, now) != nil {
 			continue

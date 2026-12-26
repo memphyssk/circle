@@ -3,7 +3,6 @@ package app
 import (
 	"net/url"
 	"regexp"
-	"sort"
 	"strings"
 	"time"
 	"unicode"
@@ -38,7 +37,6 @@ func commentParent(raw string) string {
 
 type suggestion struct {
 	card     Card
-	priority int
 	when     time.Time
 	cooldown time.Duration
 	key      string
@@ -62,7 +60,7 @@ func classifyNotice(o Observation, now time.Time) (suggestion, bool) {
 		return suggestion{}, false
 	}
 	card := Card{Kind: "message", Source: "LinkedIn notification"}
-	what, priority, wait := "", 0, 7*24*time.Hour
+	what, wait := "", 7*24*time.Hour
 	if o.Kind == "notification" {
 		today := strings.Contains(body, "today")
 		for _, phrase := range []string{"wish " + name + " a happy birthday", "it's " + name + "'s birthday", "today is " + name + "'s birthday", name + "'s birthday is today", name + " is celebrating a birthday today", name + " is celebrating their birthday today"} {
@@ -73,9 +71,9 @@ func classifyNotice(o Observation, now time.Time) (suggestion, bool) {
 				return suggestion{}, false
 			}
 			card.Title = "Birthday note for " + o.Author
-			card.Body = "Happy birthday! I hope you get to spend part of today doing something you love."
+			card.Body = ""
 			card.Reason = "LinkedIn highlighted this birthday."
-			what, priority, wait = "birthday", 4, 330*24*time.Hour
+			what, wait = "birthday", 330*24*time.Hour
 		}
 	}
 	if what == "" {
@@ -101,18 +99,18 @@ func classifyNotice(o Observation, now time.Time) (suggestion, bool) {
 		switch {
 		case signalRole.MatchString(detail):
 			card.Title = "Ask " + o.Author + " about the new role"
-			card.Body = "Congratulations on the new role! What are you most excited to tackle first?"
+			card.Body = ""
 			card.Reason = "The source mentions a new role or promotion."
-			what, priority, wait = "role", 2, 30*24*time.Hour
+			what, wait = "role", 30*24*time.Hour
 		case signalEvent.MatchString(detail):
 			event := signalEvent.FindStringSubmatch(detail)[1]
 			if len(strings.Fields(event)) < 2 || signalPlaceholder.MatchString(event) || !regexpEventEvidence.MatchString(event) {
 				return suggestion{}, false
 			}
 			card.Title = "Ask " + o.Author + " about the event"
-			card.Body = "What question are you hoping people will bring to the event?"
+			card.Body = ""
 			card.Reason = "The notice names an event or invitation."
-			what, priority = "event", 1
+			what = "event"
 		default:
 			return suggestion{}, false
 		}
@@ -120,32 +118,10 @@ func classifyNotice(o Observation, now time.Time) (suggestion, bool) {
 	if at.IsZero() {
 		card.Reason += " The source has no timestamp."
 	}
-	return suggestion{card, priority, at, wait, what + "|" + o.Profile}, true
+	return suggestion{card, at, wait, what + "|" + o.Profile}, true
 }
 
 var regexpEventEvidence = regexp.MustCompile(`\b(event|conference|panel|summit|meetup|webinar|workshop|roundtable|hackathon|session|fireside chat|seminar|symposium|forum|talk|expo)\b`)
-
-func commentDraft(text string) string {
-	text = strings.ToLower(authorWords(text))
-	if len(strings.Fields(text)) < 5 {
-		return ""
-	}
-	switch {
-	case signalTest.MatchString(text):
-		return "Which failure would you most want a test to catch before the change ships?"
-	case strings.Contains(text, "privacy"):
-		return "Which piece of data would you leave out first to make this safer?"
-	case signalCost.MatchString(text):
-		return "What would you count in the total cost beyond the price on the invoice?"
-	case strings.Contains(text, "?"):
-		return "Thanks for asking. What would a good outcome look like in your case?"
-	default:
-		if len(strings.Fields(text)) < 10 {
-			return ""
-		}
-		return "Thanks for adding that perspective. What’s an example you’ve seen in practice?"
-	}
-}
 
 type signalMode int
 
@@ -206,12 +182,6 @@ func addSignalsWithRoom(b *Board, observations []Observation, account string, no
 			}
 		}
 	}
-	stars := map[string]bool{}
-	for _, p := range b.People {
-		if p.Star {
-			stars[p.Profile] = true
-		}
-	}
 	var candidates []suggestion
 	for _, o := range observations {
 		if mode == replySignals && o.Kind != "comment" || mode == noticeSignals && o.Kind == "comment" {
@@ -239,22 +209,13 @@ func addSignalsWithRoom(b *Board, observations []Observation, account string, no
 			if !owned[parent] || err != nil || at.After(now) || now.Sub(at) > 7*24*time.Hour || !replied[parent].Before(at) {
 				continue
 			}
+			// The comment is bounded evidence. The connected writer supplies
+			// the response during personalization.
 			body := ""
-			if mode == localSignals {
-				body = commentDraft(o.Text)
-				if body == "" {
-					continue
-				}
-			} else if len(strings.Fields(authorWords(o.Text))) < 2 {
-				continue
-			}
-			s = suggestion{Card{Kind: "reply", Title: "Reply to " + o.Author, Body: body, Source: "LinkedIn comment",
-				Reason: "A comment on your post."}, 3, at, linkedInReplyCooldown, ""}
+			s = suggestion{card: Card{Kind: "reply", Title: "Reply to " + o.Author, Body: body, Source: "LinkedIn comment",
+				Reason: "A comment on your post."}, when: at, cooldown: linkedInReplyCooldown}
 		default:
 			continue
-		}
-		if stars[o.Profile] {
-			s.priority += 5
 		}
 		s.card.Profile, s.card.EvidenceID = o.Profile, o.ID
 		s.card.Account, s.card.Name, s.card.URL, s.card.Target = account, o.Author, o.URL, clip(o.Text, 3000)
@@ -265,12 +226,6 @@ func addSignalsWithRoom(b *Board, observations []Observation, account string, no
 		}
 		candidates = append(candidates, s)
 	}
-	sort.SliceStable(candidates, func(i, j int) bool {
-		if candidates[i].priority != candidates[j].priority {
-			return candidates[i].priority > candidates[j].priority
-		}
-		return candidates[i].when.After(candidates[j].when)
-	})
 	for key, ms := range b.Last {
 		if strings.HasPrefix(key, "signal:") && now.Sub(time.UnixMilli(ms)) > 365*24*time.Hour {
 			delete(b.Last, key)

@@ -3,8 +3,6 @@ package app
 import (
 	"context"
 	"errors"
-	"fmt"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -91,114 +89,40 @@ func (l *roamLog) clean(now time.Time) {
 	}
 }
 func (l *roamLog) preference(group, query string, now time.Time) int {
-	points := 0
-	for _, s := range l.Signals {
-		if s.At < now.Add(-28*24*time.Hour).UnixMilli() {
-			continue
-		}
-		weight := 0
-		if group != "" && s.Community == group {
-			weight += 3
-		}
-		if s.Topic == digest([]byte(strings.ToLower(query))) {
-			weight += 4
-		}
-		if !s.Useful {
-			weight = -weight
-		}
-		points += weight
-	}
-	return min(12, max(-12, points))
+	// Search preference interpretation belongs to the connected discussion
+	// agent. Preserve the feedback records for that agent without ranking here.
+	_ = l
+	_ = group
+	_ = query
+	_ = now
+	return 0
 }
 func (l *roamLog) topics(b *Board, now time.Time) []string {
 	topics := b.roamTopics(now)
-	// Alternate through the search space. Rotate even if a manual check
-	// happens early, without letting feedback hide emerging topics forever.
-	type qscore struct {
-		q string
-		s int
-	}
-	choices := []qscore{}
-	for i, q := range topics {
+	// The agent chooses search priority. Native code only cleans and bounds
+	// the supplied topics.
+	var qs []string
+	for _, q := range topics {
+		if len(qs) >= 4 {
+			break
+		}
 		clean, err := editor.CleanResearchQuery(q)
 		if err != nil {
 			continue
 		}
-		s := l.preference("", clean, now) - i
-		if slices.Contains(l.Queries, clean) && now.Sub(time.UnixMilli(l.Last)) < 20*time.Hour {
-			s -= 9
-		}
-		choices = append(choices, qscore{clean, s})
-	}
-	sort.SliceStable(choices, func(i, j int) bool { return choices[i].s > choices[j].s })
-	var qs []string
-	for _, x := range choices {
-		qs = append(qs, x.q)
-		if len(qs) == 4 {
-			break
-		}
+		qs = append(qs, clean)
 	}
 	return qs
 }
 
-var asksForHelp = regexp.MustCompile(`(?i)\?|\b(?:how (?:can|would|do|did|to)|advice|recommendations?|struggling|best way|help me|what works|looking for|tradeoffs?|alternatives?|opinions?|any tips|anyone tried|lessons learned|feedback|pros and cons|thoughts on)\b`)
-var roamIgnore = regexp.MustCompile(`(?i)\b(?:giveaway|use my (?:link|code)|referral code|promo code|join my (?:discord|newsletter)|dm me for|sign up now|buy now|hiring now|discount code|promoted post)\b`)
-var discussionWord = regexp.MustCompile(`[\p{L}\p{N}]+(?:\.[0-9]+)*`)
-
-func wordBag(text string) map[string]bool {
-	words := map[string]bool{}
-	for _, word := range discussionWord.FindAllString(strings.ToLower(text), 380) {
-		if len(word) < 2 || topicStop[word] && word != "ai" {
-			continue
-		}
-		if len(word) > 4 && strings.HasSuffix(word, "s") && !strings.HasSuffix(word, "ss") {
-			word = strings.TrimSuffix(word, "s")
-		}
-		words[word] = true
-	}
-	return words
-}
 func (b *roamBatch) score(x roamItem) int {
-	body := x.Title + " " + x.Excerpt
-	if roamIgnore.MatchString(body) || len(strings.Fields(body)) < 4 {
+	// Relevance, quality and fit are agent decisions. Native code retains a
+	// candidate only when the transport supplied the required identity fields.
+	_ = b
+	if strings.TrimSpace(x.ID) == "" || strings.TrimSpace(x.Title) == "" {
 		return 0
 	}
-	bag := wordBag(body)
-	q := wordBag(x.Query)
-	n := 0
-	for word := range q {
-		if bag[word] {
-			n++
-		}
-	}
-	if n == 0 || n*2 < len(q) {
-		return 0
-	}
-	question := asksForHelp.MatchString(body)
-	if !question && (n < 2 || len(strings.Fields(body)) < 9) {
-		return 0
-	}
-	// Count quality signals, never assume an unread thread has no replies.
-	score := n*21/len(q) + max(0, 15-int(b.now.Sub(time.UnixMilli(x.Published)).Hours()/3))
-	if question {
-		score += 16
-	}
-	if x.Comments >= 1 && x.Comments <= 25 {
-		score += 6
-	}
-	if x.Comments == 0 && question {
-		score += 4
-	}
-	if x.Comments > 100 {
-		score -= 9
-	}
-	if x.Checked {
-		score += 3
-	}
-	if !question && x.Comments > 100 {
-		return 0
-	}
-	return score + b.previous.preference(x.Community, x.Query, b.now)
+	return 1
 }
 
 type roamChoice struct {
@@ -211,33 +135,8 @@ func rankedDiscussions(choices map[string]roamChoice) []roamChoice {
 	for _, c := range choices {
 		all = append(all, c)
 	}
-	sort.Slice(all, func(i, j int) bool {
-		a, b := all[i], all[j]
-		if a.points != b.points {
-			return a.points > b.points
-		}
-		if a.x.Published != b.x.Published {
-			return a.x.Published > b.x.Published
-		}
-		return a.x.URL < b.x.URL
-	})
-	var out, later []roamChoice
-	groups := map[string]int{}
-	titles := map[string]bool{}
-	for _, c := range all {
-		key := strings.ToLower(strings.Join(strings.Fields(c.x.Title), " "))
-		if titles[key] || groups[c.x.Community] >= 2 {
-			continue
-		}
-		titles[key] = true
-		groups[c.x.Community]++
-		if groups[c.x.Community] == 1 {
-			out = append(out, c)
-		} else {
-			later = append(later, c)
-		}
-	}
-	return append(out, later...)
+	sort.SliceStable(all, func(i, j int) bool { return all[i].x.URL < all[j].x.URL })
+	return all
 }
 func newRedditMatch(h sources.RedditHit, q string) roamItem {
 	url, group := sources.RedditLink(h.Story.URL)
@@ -397,12 +296,9 @@ func (b *roamBatch) collect(ctx context.Context) (r roamResult) {
 		}
 		r.note("The writer was unavailable. You can still review the matched discussions.")
 	}
-	for _, x := range shortlist[:min(len(shortlist), 4)] {
-		x.Why = fmt.Sprintf("Matches your search for “%s”.", x.Query)
-		if asksForHelp.MatchString(x.Title + " " + x.Excerpt) {
-			x.Why = fmt.Sprintf("A recent question about %s.", x.Query)
-		}
-		r.items = append(r.items, x)
-	}
+	// A local fallback would make a semantic recommendation without the
+	// connected agent. Keep the inspected discussions available for the next
+	// agent pass instead of inventing a reason or reply.
+	r.note("Connect the discussion agent to review these discussions.")
 	return r
 }

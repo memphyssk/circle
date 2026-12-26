@@ -861,8 +861,13 @@ func (a *Engine) write(ctx context.Context, method string, p Params) error {
 			if err := a.researchPost(ctx, &brief, cfg); err != nil {
 				return err
 			}
-		} else if err := a.researchReply(ctx, cfg, c, &brief); err != nil {
-			return err
+		} else if (c.Kind == "comment" || c.Kind == "reply") && (c.Source == "LinkedIn comment" || c.Source == "X timeline") {
+			if err := a.researchReply(ctx, cfg, c, &brief); err != nil {
+				return err
+			}
+		} else {
+			// Private and relationship cards carry their own bounded context.
+			// The connected writer decides how to use it without public-reply research.
 		}
 		c.ResearchKey, c.Findings = brief.ResearchKey, brief.Evidence
 		var err error
@@ -873,16 +878,12 @@ func (a *Engine) write(ctx context.Context, method string, p Params) error {
 		if err != nil && c.Referral == nil {
 			return err
 		}
-	} else if c.Network == "threads" && p.Feedback == adaptationHint && method == "generate" {
-		// The connected agent owns wording and length for Threads. Preserve the
-		// supplied source as a fallback when no writer is available.
-		d = editor.Draft{Body: c.Target, Reason: "The connected agent can adapt this source."}
 	} else {
-		d = editor.Local(brief)
+		return errors.New("Connect the writing agent before generating copy.")
 	}
 	c.Body = strings.TrimSpace(d.Body)
 	if c.Idea != nil {
-		c.Body = strings.TrimSpace(strings.TrimSuffix(c.Body, c.Idea.URL)) + "\n\n" + c.Idea.URL
+		c.Body = strings.TrimSpace(c.Body)
 	}
 	var invitation invitationDraft
 	if agentDraft && c.Network == "" && c.Kind == "post" && c.Account != "" {

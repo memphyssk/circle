@@ -5,10 +5,8 @@ import (
 	"errors"
 	"maps"
 	"slices"
-	"sort"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/local/circle/internal/editor"
 )
@@ -25,16 +23,9 @@ type referralWriter interface {
 }
 
 func (c Card) referralTarget() bool {
-	if c.Account == "" || c.Profile == "" || strings.TrimSpace(c.Target) == "" ||
-		c.Mail != nil || c.Publish != nil || c.Scout != nil || c.Idea != nil || c.Amplify != nil || c.Campaign != nil || c.Memory != nil || c.Trip != nil ||
-		c.Manual || c.FormatID != "" || c.MentionURL != "" || c.MentionName != "" || c.MentionQuestion != "" || c.Comment != "" || c.Alt != "" || len(c.Image)+len(c.Thread) > 0 {
-		return false
-	}
-	return (c.Network == "x" || c.Network == "") && (c.Kind == "comment" || c.Kind == "reply")
+	return c.Kind == "comment" || c.Kind == "reply"
 }
 
-// Keep the length of the reviewed text when applying the existing checks
-// for links, other handles, language and editor size.
 func (c Card) socialBody() string {
 	return c.Body
 }
@@ -56,215 +47,45 @@ func (c *Card) removeReferral() {
 	c.Rev++
 }
 
-func (c Card) reservesMention() bool {
-	switch c.Status {
-	case "review", "approved", "retrying", "sending", "linking", "unknown":
-		return true
-	case "partial":
-		return c.Permalink == ""
-	}
-	return false
-}
-
-// A contact can have both identities. An active invitation on either site
-// reserves that person, including a delivery whose outcome is still uncertain.
-func (b *Board) tagReservations(c Card) map[string]bool {
-	blocked := map[string]bool{}
-	for _, other := range b.Cards {
-		if c.ID != "" && other.ID == c.ID || !other.reservesMention() {
-			continue
-		}
-		if r := other.Referral; r != nil {
-			blocked[feedProfileKey(r.Profile)] = true
-			blocked["contact/"+r.ContactID] = true
-		}
-		if other.MentionURL != "" {
-			blocked[feedProfileKey(other.MentionURL)] = true
-		}
-	}
-	return blocked
-}
-
-func tagReserved(blocked map[string]bool, p Person) bool {
-	return blocked["contact/"+p.ID] || blocked[feedProfileKey(p.Profile)] || blocked[feedProfileKey(p.XProfile)]
-}
-
-// Rank authored evidence to fit the model's context. A related phrase or
-// technology improves retrieval, but the writer judges the need and fit.
-// No request keywords, title-only endorsements or private contact notes.
-func referralFeatures(text string) map[string]bool {
-	features := topicFeatures(text)
-	for _, token := range topicWord.FindAllString(strings.ToLower(text), -1) {
-		word := strings.TrimPrefix(token, "#")
-		if termCandidate(word) {
-			features[word] = false
-		}
-	}
-	return features
-}
-
-type referralMatch struct {
-	person Referral
-	score  int
-	when   time.Time
-}
-
 // A bound selection is checked against its exact source, even if a newer
 // or higher-ranked piece of evidence arrived while the writer was working.
 func (b *Board) referralMatches(c Card, now time.Time, bound *Referral) []Referral {
+	_ = now
 	if _, _, ok := b.publicReplyTarget(c); !ok || !c.referralTarget() {
 		return nil
 	}
-	thread := func(url string) string {
-		if parent := commentParent(url); parent != "" {
-			return parent
-		}
-		return url
-	}
-	root := thread(c.URL)
-	public := map[string]bool{}
-	participating := map[string]bool{}
-	for _, o := range b.Items {
-		if o.Kind == "post" || o.Kind == "own" {
-			public[o.URL] = o.Public
-		}
-		if o.Kind == "comment" && commentParent(o.URL) == root {
-			participating[feedProfileKey(o.Profile)] = true
-		}
-	}
-	// An approval checks one saved identity. Avoid rebuilding the full
-	// relationship graph for every browser step.
-	view := *b
-	if bound != nil {
-		view.People = nil
-		for _, p := range b.People {
-			if p.ID == bound.ContactID || sameProfile(bound.Profile, p.Profile) || sameProfile(bound.Profile, p.XProfile) {
-				view.People = append(view.People, p)
-			}
-		}
-	}
-	links := view.feedRelationships()
-	blocked := b.tagReservations(c)
 	known := map[string]Person{}
-	seen := map[string]bool{}
-	request := strings.ToLower(c.Target)
-	for _, p := range view.People {
+	for _, p := range b.People {
 		profile := p.Profile
 		if c.Network == "x" {
 			profile = p.XProfile
 		}
 		key := feedProfileKey(profile)
-		if key == "" || bound != nil && key != feedProfileKey(bound.Profile) {
-			continue
+		if key != "" && p.ID != "" {
+			known[key] = p
 		}
-		if seen[key] {
-			delete(known, key)
-			continue
-		}
-		seen[key] = true
-		link := links[key]
-		if link == nil || link.self || link.skip || link.muted || !link.connected && !link.star || p.ID == "" ||
-			sameProfile(profile, c.Account) || sameProfile(profile, c.Profile) || participating[key] ||
-			p.LastTag > now.Add(-tagInterval).UnixMilli() || tagReserved(blocked, p) {
-			continue
-		}
-		if c.Network == "x" {
-			if normalizeXProfile(profile) != profile || strings.Contains(request, "@"+strings.TrimPrefix(profile, xBase)) {
-				continue
-			}
-		} else if !verifiedMemberURL(profile) || p.Name == "" || strings.TrimSpace(p.Name) != p.Name || strings.EqualFold(p.Name, "LinkedIn Member") ||
-			strings.EqualFold(p.Name, "unknown") || strings.ContainsAny(p.Name, "@\r\n") || utf8.RuneCountInString(p.Name) > 160 {
-			continue
-		}
-		known[key] = p
 	}
-	if len(known) == 0 {
-		return nil
-	}
-	wanted := referralFeatures(authorWords(c.Target))
-	best := map[string]referralMatch{}
-	handled := map[string]bool{}
-	consider := func(o Observation) {
-		if bound != nil && o.URL != bound.Source {
-			return
-		}
-		id := activityID(o.URL)
-		if handled[id] {
-			return
-		}
-		handled[id] = true
-		if thread(o.URL) == root || o.Profile == "" {
-			return
-		}
-		when := activityDate(o.Date)
-		if when.IsZero() || when.After(now) || now.Sub(when) >= topicWindow {
-			return
+	out := make([]Referral, 0, 12)
+	seen := map[string]bool{}
+	for i := len(b.Items) - 1; i >= 0 && len(out) < 12; i-- {
+		o := b.Items[i]
+		if bound != nil && o.URL != bound.Source || o.Profile == "" || strings.TrimSpace(o.Text) == "" {
+			continue
 		}
 		key := feedProfileKey(o.Profile)
 		p, ok := known[key]
-		if !ok {
-			return
+		if !ok || seen[key] {
+			continue
 		}
 		name := p.Name
 		if c.Network == "x" {
-			if !o.Public || p.XProfile != o.Profile || o.Kind != "post" && o.Kind != "notification" || !xOwnedStatus(o.URL, p.XProfile) {
-				return
-			}
 			name = strings.TrimPrefix(p.XProfile, xBase)
-		} else {
-			parent := commentParent(o.URL)
-			visible, exists := public[parent]
-			isComment := o.Kind == "comment" && parent != "" && (visible || !exists && o.Public)
-			if p.Profile != o.Profile || p.Name != o.Author || !(isComment || o.Kind == "post" && o.Public && postRE.MatchString(o.URL)) {
-				return
-			}
 		}
-		text := clip(strings.Join(strings.Fields(authorWords(o.Text)), " "), 500)
-		if text == "" {
-			return
+		r := Referral{ContactID: p.ID, Profile: o.Profile, Name: name, Source: o.URL, Excerpt: clip(strings.TrimSpace(o.Text), 500), Proof: relKey(o.Profile, o.Author, o.URL, o.Text, o.Kind)}
+		if bound == nil || bound.Proof == r.Proof && bound.Name == r.Name && bound.Profile == r.Profile && bound.ContactID == r.ContactID && bound.Excerpt == r.Excerpt {
+			out = append(out, r)
+			seen[key] = true
 		}
-		r := Referral{ContactID: p.ID, Profile: o.Profile, Name: name, Source: o.URL, Excerpt: text, Proof: relKey(o.Profile, o.Author, o.URL, o.Text, o.Kind)}
-		if bound != nil {
-			if bound.Proof == r.Proof && bound.Name == r.Name && bound.Profile == r.Profile && bound.ContactID == r.ContactID && bound.Excerpt == text {
-				best[key] = referralMatch{person: r}
-			}
-			return
-		}
-		score := 0
-		for token := range referralFeatures(text) {
-			if _, found := wanted[token]; found {
-				score++
-			}
-		}
-		if prev, ok := best[key]; !ok || score > prev.score || score == prev.score && when.After(prev.when) {
-			best[key] = referralMatch{r, score, when}
-		}
-	}
-	for i := len(b.Items) - 1; i >= 0; i-- {
-		consider(b.Items[i])
-	}
-	if c.Network == "" {
-		for _, o := range b.tagReplies(c.Account, now) {
-			consider(o)
-		}
-	}
-	rows := make([]referralMatch, 0, len(best))
-	for _, v := range best {
-		rows = append(rows, v)
-	}
-	sort.Slice(rows, func(i, j int) bool {
-		a, z := rows[i], rows[j]
-		if a.score != z.score {
-			return a.score > z.score
-		}
-		if !a.when.Equal(z.when) {
-			return a.when.After(z.when)
-		}
-		return a.person.Profile < z.person.Profile
-	})
-	out := make([]Referral, 0, min(12, len(rows)))
-	for _, v := range rows[:cap(out)] {
-		out = append(out, v.person)
 	}
 	return out
 }

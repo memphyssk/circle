@@ -558,10 +558,9 @@ func (b *Board) reconnectDue(account string, now time.Time) {
 			}
 		}
 		c := Card{Kind: "message", Source: reconnectSource, Name: p.Name, Account: account, URL: p.Profile, Profile: p.Profile,
-			Title: "Catch up with " + p.Name, Reason: fmt.Sprintf("Your %d-day check-in is due.", p.Cadence)}
+			Title: "Catch up with " + p.Name, Reason: fmt.Sprintf("Your %d-day check-in is due.", p.Cadence), EvidenceID: p.ID}
 		if topic != "" {
 			c.Target = "Recent topic in both of your public posts · " + topic
-			c.Body = "What’s changed in how you think about " + topic + " lately? I’d love to hear your take."
 		} else {
 			if strings.TrimSpace(p.Note) == "" {
 				// An agent can choose a reason from attributed public evidence. Do
@@ -571,7 +570,6 @@ func (b *Board) reconnectDue(account string, now time.Time) {
 			note := strings.TrimSpace(p.Note)
 			c.Target = "Personal check-in"
 			c.Reason += " Contact context · " + clip(note, 120)
-			c.Body = "What’s taking most of your attention these days? I’d love to catch up."
 		}
 		if b.socialCheck(c) != nil || b.add(c, now) != nil {
 			continue

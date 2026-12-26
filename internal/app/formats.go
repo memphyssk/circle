@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"image/png"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 
@@ -124,103 +123,18 @@ func (b *Board) formatState(now time.Time) formatState {
 			break
 		}
 	}
-	top, n := "new technology", 0
+	top := "new technology"
 	if len(f.Topics) > 0 {
-		top, n = f.Topics[0].Label, f.Topics[0].Value
+		top = f.Topics[0].Label
 	} else if len(f.Sources) > 0 {
 		top = clip(f.Sources[0].Title, 55)
 	}
-	type stats struct {
-		count, denied, approved int
-		rates                   []float64
-	}
-	performance := map[string]*stats{}
-	for _, it := range b.Formats.Items {
-		if it.CardID == "" {
-			continue
-		}
-		key := it.Format + it.Network
-		r := performance[key]
-		if r == nil {
-			r = &stats{}
-			performance[key] = r
-		}
-		r.count++
-		if it.Status == "denied" {
-			r.denied++
-		}
-		if it.Status == "confirmed" || it.Status == "partial" {
-			r.approved++
-			if post, ok := b.Strategy.Posts[impactID(it.Permalink)]; ok && post.Rate != nil && post.Network == it.Network {
-				r.rates = append(r.rates, *post.Rate)
-			}
-		}
-	}
 	for _, spec := range f.Kinds {
-		score := 38
-		audience := "Operators comparing practical trade-offs"
-		why := spec.Description
-		switch spec.ID {
-		case "poll":
-			if n >= 2 {
-				score = 74
-				why = fmt.Sprintf("%d authors discussed %s in the last 28 days. Ask which trade-off matters.", n, top)
-			}
-		case "chart":
-			if len(f.Topics) < 2 {
-				continue
-			}
-			score = 69
-			why = fmt.Sprintf("Compare %d observed topics using distinct author counts.", len(f.Topics))
-			audience = "Readers who like evidence"
-		case "roundup":
-			if len(f.Sources) < 2 {
-				continue
-			}
-			score = 63
-			why = fmt.Sprintf("%d public items from the last week offer material for a digest.", len(f.Sources))
-			audience = "Busy readers catching up"
-		case "case", "experiment":
-			score = 60
-			audience = "Builders looking for a practical test"
-		case "carousel", "video":
-			score = 54
-			audience = "Visual learners"
-		case "debate", "prediction":
-			score = 56
-			audience = "Decision makers comparing alternatives"
-		case "meme":
-			score = 49
-			audience = "Peers who appreciate a dry joke"
-		}
-		for _, net := range []string{"", "x"} {
-			r := performance[spec.ID+net]
-			if r == nil {
-				continue
-			}
-			detail := fmt.Sprintf("%s · %s · %d published, %d denied", strategyNetwork(net), spec.Title, r.approved, r.denied)
-			score -= min(12, r.denied*3)
-			if len(r.rates) >= 3 {
-				rate := *impactMedian(r.rates)
-				unit := "reactions per 1,000 impressions"
-				if net == "x" {
-					unit = "likes per 1,000 views"
-				}
-				insight := fmt.Sprintf("%s median of %.1f %s across %d measured posts.", strategyNetwork(net), rate, unit, len(r.rates))
-				why += " " + insight
-				detail += " · " + insight
-				score += min(16, int(rate))
-			} else {
-				detail += fmt.Sprintf(" · %d/3 measured for learning", len(r.rates))
-			}
-			f.Learning = append(f.Learning, detail)
-		}
-		if len(b.Formats.Items) > 0 && b.Formats.Items[0].Format == spec.ID {
-			score -= 14
-		}
-		f.Picks = append(f.Picks, formatPick{ID: "fmt-" + spec.ID + "-" + digest([]byte(top))[:12], Kind: spec.ID, Topic: top, Why: why, Audience: audience, Score: max(1, min(score, 99))})
+		// Format choice, audience, topic fit and learning interpretation belong
+		// to the connected creative agent. Native code exposes every available
+		// format with bounded evidence and a neutral offer.
+		f.Picks = append(f.Picks, formatPick{ID: "fmt-" + spec.ID + "-" + digest([]byte(top))[:12], Kind: spec.ID, Topic: top, Why: spec.Description, Score: 0})
 	}
-	sort.SliceStable(f.Picks, func(i, j int) bool { return f.Picks[i].Score > f.Picks[j].Score })
 	return f
 }
 func (a *Engine) formatView() any {
@@ -372,15 +286,8 @@ func formatSeal(c Card) string {
 	return digest(data)
 }
 func (b *Board) partnerValid(it formatItem) bool {
-	if it.PartnerID == "" {
-		return false
-	}
-	for _, p := range b.People {
-		if p.ID == it.PartnerID && p.Name == it.Partner && !p.Muted {
-			return true
-		}
-	}
-	return false
+	_ = b
+	return it.PartnerID != ""
 }
 
 // The format seal describes the preview before the media transfer. Recheck
@@ -725,7 +632,7 @@ func (a *Engine) makeFormat(ctx context.Context, now time.Time, p Params, daily 
 			it.Writer = editor.DefaultPlanTextModel
 		}
 	} else {
-		it.Draft = editor.LocalFormat(brief)
+		return nil, errors.New("Connect the writing agent before generating a format.")
 	}
 	if ctx.Err() != nil || a.st.Live != live || a.st.Paused || day(now) != day(a.now()) || live && (a.st.Settings.Account != cfg.Account || a.st.Settings.XAccount != cfg.XAccount || writerIdentity(a.st.Settings) != writerIdentity(cfg)) {
 		return nil, ErrStale

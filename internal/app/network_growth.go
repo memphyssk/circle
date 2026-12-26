@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sort"
 	"strings"
 	"time"
 
@@ -165,7 +164,6 @@ type growthProspect struct {
 	post       Observation
 	profile    editor.NetworkCandidate
 	owner, key string
-	priority   int
 }
 type growthIndex struct {
 	unavailable map[string]bool
@@ -235,17 +233,10 @@ func (a *Engine) growthProspects(now time.Time, interests string) []growthProspe
 		}
 	}
 	view := b.growthView(now)
-	terms := map[string]bool{}
-	for _, term := range scoutLabels(interests) {
-		terms[term] = true
-	}
 	var pool []growthProspect
 	for profile, posts := range idx.byAuthor {
 		var p growthProspect
 		for _, src := range posts {
-			if src.At < now.Add(-14*24*time.Hour).UnixMilli() {
-				continue
-			}
 			if p.source.ID == "" {
 				p.owner = scoutOwner(cfg, true, src.Network)
 				if view.room(src.Network) <= 0 {
@@ -261,16 +252,7 @@ func (a *Engine) growthProspects(now time.Time, interests string) []growthProspe
 				}
 				p.profile = editor.NetworkCandidate{Site: site, Name: src.Name, Title: growthHeadline(z.titles[profile], src)}
 			}
-			if src.Name != p.source.Name {
-				p.profile.Posts = nil
-				break
-			}
 			p.profile.Posts = append(p.profile.Posts, src.Text)
-			for _, term := range scoutLabels(src.Text) {
-				if terms[term] {
-					p.priority++
-				}
-			}
 			if len(p.profile.Posts) == 5 {
 				break
 			}
@@ -279,18 +261,6 @@ func (a *Engine) growthProspects(now time.Time, interests string) []growthProspe
 			pool = append(pool, p)
 		}
 	}
-	// Rank only to allocate profile reads. No keyword, score or title can
-	// select the person for delivery. Only the evaluator can do that.
-	sort.Slice(pool, func(i, j int) bool {
-		a, b := pool[i], pool[j]
-		if a.priority != b.priority {
-			return a.priority > b.priority
-		}
-		if a.source.At != b.source.At {
-			return a.source.At > b.source.At
-		}
-		return a.source.ID < b.source.ID
-	})
 	visits := map[string]int{}
 	const batchSize = linkedInInviteLimit + xFollowLimit
 	out := make([]growthProspect, 0, batchSize)
@@ -487,13 +457,12 @@ func (p growthProspect) card(m editor.NetworkMatch, g growthSettings) Card {
 	src := p.source
 	sc := &scoutBinding{ID: scoutID(p.owner, src.Profile), Owner: p.owner, Profile: src.Profile, Name: src.Name, Action: "connect", Source: src.ID, URL: src.URL,
 		Growth: true, Automatic: g.mode(src.Network) == "auto", Headline: p.profile.Title, Topic: m.Topic}
-	c := Card{Scout: sc, Account: p.owner, Profile: src.Profile, URL: src.Profile, Name: src.Name, Network: src.Network, Kind: "connect", Body: "Connect",
+	c := Card{Scout: sc, Account: p.owner, Profile: src.Profile, URL: src.Profile, Name: src.Name, Network: src.Network, Kind: "connect",
 		EvidenceID: p.post.ID, Target: strings.TrimSpace(p.post.Text), Title: "Connect with " + src.Name, Source: src.URL,
 		Reason: clip(p.profile.Title, 120) + " · " + m.Topic + " — " + m.Reason}
 	if src.Network == "x" {
 		sc.Action = "follow"
 		c.Kind = "follow"
-		c.Body = "Follow"
 		c.Title = "Follow " + src.Name + " on X"
 	} else if g.Note && m.Note != "" {
 		c.Kind = "invitation"

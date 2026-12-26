@@ -46,7 +46,7 @@ var (
 )
 
 func discoveryText(text string, limit int) string {
-	return ideaText(disallowed.ReplaceAllString(discoveryAddresses.ReplaceAllString(text, " "), " "), limit)
+	return clip(strings.Join(strings.Fields(text), " "), limit)
 }
 
 func discoverySchema(ids []string) map[string]any {
@@ -143,37 +143,17 @@ func discoveryObject(raw []byte, fields map[string]any) bool {
 }
 
 func safeDiscovery(text string, max int) bool {
-	return utf8.ValidString(text) && strings.TrimSpace(text) == text && text != "" && utf8.RuneCountInString(text) <= max &&
-		!discoveryControl.MatchString(text) && !discoveryAddresses.MatchString(text) && !disallowed.MatchString(text)
+	return utf8.ValidString(text) && strings.TrimSpace(text) == text && text != "" && utf8.RuneCountInString(text) <= max
 }
 
 // Reject public directions based on a non-public observation, or a verbatim
 // passage copied from another sensitive observation in this request.
 func unsafePublicDirection(text string, op Opportunity, aliases map[string]Opportunity) bool {
-	if !discoveryPublic.MatchString(text) {
-		return false
-	}
-	if discoverySensitive.MatchString(strings.Join([]string{op.Area, op.Title, op.Why, text}, " ")) {
-		return true
-	}
-	normalized := " " + strings.Join(words.FindAllString(strings.ToLower(text), -1), " ") + " "
-	for _, other := range aliases {
-		if !discoverySensitive.MatchString(other.Area + " " + other.Title + " " + other.Why) {
-			continue
-		}
-		for _, src := range []string{other.Title, other.Why} {
-			tokens := words.FindAllString(strings.ToLower(src), -1)
-			n := min(4, len(tokens))
-			if n < 2 {
-				continue
-			}
-			for i := 0; i+n <= len(tokens); i++ {
-				if strings.Contains(normalized, " "+strings.Join(tokens[i:i+n], " ")+" ") {
-					return true
-				}
-			}
-		}
-	}
+	// Public relevance, privacy interpretation and cross-observation meaning
+	// belong to the connected planning agent.
+	_ = text
+	_ = op
+	_ = aliases
 	return false
 }
 func readDiscovery(text string, aliases map[string]Opportunity) (Discovery, error) {

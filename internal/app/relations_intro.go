@@ -197,15 +197,15 @@ func (b *Board) introAction(p Params, method string, s *State, now time.Time) er
 		if !s.Live {
 			account = "Demo profile"
 		}
-		body := "You both agreed to connect about " + v.Topic + ". Here’s " + other.Name + "’s profile — " + other.Profile + "\n\nI hope you find the conversation useful."
+		body := ""
 		title := "Introduce " + other.Name + " to " + a.Name
 		reason := "You recorded permission from both contacts."
 		if ask {
-			body = "Would you be open to meeting someone who shares your interest in " + v.Topic + "? If you both agree, may I share your LinkedIn profile with them?"
+			body = ""
 			title = "Ask " + a.Name + " about an introduction"
 			reason = "This asks for permission to share a LinkedIn profile."
 		}
-		c := Card{Account: account, Kind: "message", Source: introSource + "/" + v.ID, Profile: a.Profile, URL: a.Profile, Name: a.Name, Body: body, Title: title, Target: title + " · " + v.Topic, Reason: reason}
+		c := Card{Account: account, Kind: "message", Source: introSource + "/" + v.ID, Profile: a.Profile, URL: a.Profile, Name: a.Name, Body: body, Title: title, Target: title + " · " + v.Topic, Reason: reason, EvidenceID: v.ID}
 		if err := c.validate(); err != nil {
 			return err
 		}

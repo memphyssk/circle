@@ -2,7 +2,6 @@ package app
 
 import (
 	"errors"
-	"sort"
 	"strings"
 	"time"
 )
@@ -69,66 +68,16 @@ func (b *Board) setReviewPlan(p ReviewPlan) error {
 	return nil
 }
 
-// Order is identical on desktop and Telegram. Stable ties preserve creation
-// order. Use the planner's existing boosts and measured area preference.
+// Order is identical on desktop and Telegram. Semantic priority belongs to
+// the connected planning agent, so native code preserves the board order.
 func (b *Board) reviewOrder(now time.Time) []Card {
 	var cards []Card
-	scores := map[string]int{}
-	weights := b.hubLearning(now)
-	starred := map[string]bool{}
-	for _, p := range b.People {
-		if p.Star && !p.Muted {
-			for _, key := range []string{p.Profile, p.XProfile, p.Email} {
-				if key != "" {
-					starred[key] = true
-				}
-			}
-		}
-	}
 	for _, c := range b.Cards {
 		if c.Status != "review" || c.Day != day(now) {
 			continue
 		}
 		cards = append(cards, c)
-		base, why := b.cardPriority(c, now)
-		if reason := c.displayReason(); reason != "" {
-			why += " · " + clip(reason, 180)
-		}
-		score := base + weights[hubArea(c)]
-		switch c.Kind {
-		case "post":
-			score += 30
-		case "reply":
-			score += 32
-		case "email", "message":
-			score += 22
-		case "comment", "discussion":
-			score += 18
-		case "reaction":
-			score += 5
-		}
-		if c.At > 0 && c.At <= now.Add(45*time.Minute).UnixMilli() {
-			score += 18
-		}
-		if starred[c.Profile] || starred[c.Name] {
-			score += 14
-		}
-		if c.Feedback != "" && c.Rev > 1 {
-			score += 45
-		}
-		if c.FormatID != "" && c.Manual {
-			score -= 25
-		}
-		if b.Hub.Last > now.Add(-24*time.Hour).UnixMilli() {
-			for _, p := range b.Hub.Picks {
-				if p.ID == relKey("today", c.ID, c.Title, why) {
-					score += p.Boost
-				}
-			}
-		}
-		scores[c.ID] = score
 	}
-	sort.SliceStable(cards, func(i, j int) bool { return scores[cards[i].ID] > scores[cards[j].ID] })
 	return cards
 }
 

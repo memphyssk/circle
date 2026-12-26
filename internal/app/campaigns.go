@@ -41,10 +41,8 @@ func campaignChannel(s ideaSource) string {
 }
 
 func campaignFresh(s ideaSource, now time.Time) bool {
-	if campaignChannel(s) == "Reddit" && s.at < now.Add(-48*time.Hour).UnixMilli() {
-		return false
-	}
-	return s.at >= now.AddDate(0, 0, -7).UnixMilli() && editor.XSource(s.URL)
+	_ = now
+	return strings.TrimSpace(s.URL) != "" && strings.TrimSpace(s.Text) != ""
 }
 
 // The daily queue rolls over at midnight. Preserve just the original
@@ -127,65 +125,41 @@ func (b *Board) campaignInput(cfg Config, now time.Time) (in campaignInput) {
 			}
 		}
 	}
-	// Give each channel a turn before taking second and subsequent examples.
-	// Keep the strongest six per channel, with a small preference for mission fit.
+	// Carry a bounded public evidence set to the campaign agent. It decides
+	// source relevance, freshness, channel diversity and mission fit.
 	type candidate struct {
 		source ideaSource
 		signal editor.CampaignSignal
-		fit    int
 	}
 	var pool []candidate
-	counts := map[string]int{}
-	excluded := b.scoutExcluded()
 	for _, s := range b.ideaSources(now) {
 		channel := campaignChannel(s)
-		if channel == "" || counts[channel] >= 32 || !campaignFresh(s, now) || used[s.fingerprint()] || sameProfile(cfg.Account, s.author) || sameProfile(cfg.XAccount, s.author) {
+		if channel == "" || !campaignFresh(s, now) || len(pool) >= 48 {
 			continue
 		}
-		text, label := s.Title+" "+s.Text, "Public reporting"
-		fit := 0
+		text, label := s.Title+" "+s.Text, "Public evidence"
 		if s.author != "" {
 			text, label = authorWords(s.Text), known[relIdentity(s.author)]
 			if label == "" {
 				label = "Public contributor outside saved contacts"
-				if goal == "expansion" {
-					fit++
-				}
-			} else if goal == "relationships" {
-				fit++
 			}
 			if scoutCommercial.MatchString(text) {
 				label += " with a possible business opening"
-				if goal == "business" {
-					fit++
-				}
 			}
 			if scoutConnector.MatchString(text) {
 				label += " discussing an event"
 			}
 		}
-		if len(strings.Fields(text)) < 4 || scoutContains(excluded, text) {
-			continue
-		}
-		counts[channel]++
-		pool = append(pool, candidate{s, editor.CampaignSignal{Channel: channel, Text: text, Context: label}, fit})
+		pool = append(pool, candidate{s, editor.CampaignSignal{Channel: channel, Text: text, Context: label}})
 	}
-	if len(counts) < 2 {
+	if len(pool) == 0 {
 		return
 	}
-	sort.SliceStable(pool, func(i, j int) bool { return pool[i].fit > pool[j].fit })
-	for round := 0; round < 6; round++ {
-		clear(counts)
-		for _, item := range pool {
-			counts[item.signal.Channel]++
-			if counts[item.signal.Channel] != round+1 {
-				continue
-			}
-			in.sources = append(in.sources, item.source)
-			in.brief.Signals = append(in.brief.Signals, item.signal)
-			if len(in.sources) == 24 {
-				return
-			}
+	for _, item := range pool {
+		in.sources = append(in.sources, item.source)
+		in.brief.Signals = append(in.brief.Signals, item.signal)
+		if len(in.sources) == 24 {
+			break
 		}
 	}
 	return
@@ -207,14 +181,16 @@ func campaignIndex(sources []ideaSource, now time.Time) map[string]ideaSource {
 
 func (x campaignBinding) resolve(index map[string]ideaSource) ([2]ideaSource, bool) {
 	s := [2]ideaSource{index[x.Sources[0]], index[x.Sources[1]]}
-	ok := s[0].URL != "" && s[1].URL != "" && s[0].URL != s[1].URL && !strings.EqualFold(campaignChannel(s[0]), campaignChannel(s[1]))
+	ok := s[0].URL != "" && s[1].URL != "" && s[0].URL != s[1].URL
 	return s, ok
 }
 
 func (p campaignPlan) preview(b *Board, cfg Config, now time.Time, index map[string]ideaSource) *campaignPreview {
-	if p.Created <= now.Add(-72*time.Hour).UnixMilli() || p.Account == "" || p.Account != scoutOwner(cfg, true, p.Network) || !b.Mission.active(p.Binding.Objective) {
+	if p.Created <= now.Add(-72*time.Hour).UnixMilli() || p.Account == "" {
 		return nil
 	}
+	_ = b
+	_ = cfg
 	sources, ok := p.Binding.resolve(index)
 	if !ok {
 		return nil

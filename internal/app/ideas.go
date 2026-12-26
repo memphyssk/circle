@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sort"
 	"strings"
 	"time"
 
@@ -32,31 +31,21 @@ type ideaPerson struct {
 	ID, Name, Context string
 	Channels          []string
 	contact           Person
-	score             int
 }
 
 func (s ideaSource) fingerprint() string { return relKey(s.Channel, s.URL, s.Text, s.Title, s.author) }
 func (b *Board) ideaSources(now time.Time) []ideaSource {
+	_ = now
 	var result []ideaSource
-	muted := map[string]bool{}
-	for _, p := range b.People {
-		if p.Muted {
-			muted[relIdentity(p.XProfile)] = true
-			muted[relIdentity(p.Profile)] = true
-		}
-	}
 	seen := map[string]bool{}
 	for _, o := range b.Items {
-		if len(o.ID) > 256 || o.ID == "" || !o.Public || o.Kind != "post" || o.Text == "" || o.Profile == "" || muted[relIdentity(o.Profile)] || seen[o.URL] {
+		if len(o.ID) > 256 || o.ID == "" || !o.Public || o.Text == "" || seen[o.URL] {
 			continue
 		}
 		x := xOwnedStatus(o.URL, o.Profile)
-		if !x && (!postRE.MatchString(o.URL) || mentionKey(o.Profile) == "") {
-			continue
-		}
 		t, err := time.Parse(time.RFC3339, o.Date)
-		if err != nil || t.After(now) || now.Sub(t) > 14*24*time.Hour {
-			continue
+		if err != nil {
+			t = time.UnixMilli(o.Seen)
 		}
 		channel := "LinkedIn"
 		if x {
@@ -66,25 +55,23 @@ func (b *Board) ideaSources(now time.Time) []ideaSource {
 		seen[o.URL] = true
 	}
 	for _, v := range b.News {
-		if v.Title == "" || !editor.XSource(v.URL) || seen[v.URL] || v.Published.After(now) || now.Sub(v.Published) > 7*24*time.Hour {
+		if v.Title == "" || !editor.XSource(v.URL) || seen[v.URL] {
 			continue
 		}
 		result = append(result, ideaSource{ID: "news-" + digest([]byte(v.URL)), Title: clip(v.Title, 200), Text: clip(v.Summary, 800), Channel: clip(v.Source, 65), URL: v.URL, at: v.Published.UnixMilli()})
 		seen[v.URL] = true
 	}
-	sort.SliceStable(result, func(i, j int) bool { return result[i].at > result[j].at })
 	return result
 }
 func (b *Board) ideaPeople(cfg Config, live bool, now time.Time) []ideaPerson {
+	_ = cfg
+	_ = live
+	_ = now
 	var people []ideaPerson
 	evidence := map[string]string{}
 	for i := len(b.Items) - 1; i >= 0; i-- {
 		o := b.Items[i]
 		if o.Profile == "" {
-			continue
-		}
-		t, err := time.Parse(time.RFC3339, o.Date)
-		if err != nil || t.After(now) || now.Sub(t) > 90*24*time.Hour {
 			continue
 		}
 		k := relIdentity(o.Profile)
@@ -106,30 +93,22 @@ func (b *Board) ideaPeople(cfg Config, live bool, now time.Time) []ideaPerson {
 		if len(ip.Channels) == 0 {
 			continue
 		}
-		if p.Star {
-			ip.score += 4
-		}
 		ctx := ""
 		if p.Export != nil {
 			ctx = clip(p.Export.Position+" "+p.Export.Company, 110)
-			ip.score++
 		}
 		if text := strings.TrimSpace(evidence[relIdentity(p.Profile)] + " " + evidence[relIdentity(p.XProfile)]); text != "" {
 			ctx += " Recent public writing: " + clip(text, 235)
-			ip.score += 3
 		}
 		if p.Note != "" {
 			ctx += " Contact note: " + clip(p.Note, 135)
-			ip.score++
 		}
 		if extra := b.memoryContext(p.ID); extra != "" {
 			ctx = extra + " " + ctx
-			ip.score += 3
 		}
 		ip.Context = clip(ctx, 490)
 		people = append(people, ip)
 	}
-	sort.SliceStable(people, func(i, j int) bool { return people[i].score > people[j].score })
 	return people
 }
 func (a *Engine) ideaView() Object {
@@ -221,7 +200,6 @@ func (a *Engine) planIdeas(ctx context.Context, p Params, planner ideaPlanner) e
 	brief := editor.IdeaBrief{Goal: goal, Style: clip(b.voiceStyle(cfg.Style), 1100), Samples: samples}
 	srcMap := map[string]ideaSource{}
 	personMap := map[string]ideaPerson{}
-	topics := map[string]bool{}
 	per := map[string]int{}
 	for _, v := range inputs {
 		if p.ID != "" && p.ID != v.ID || per[v.Channel] >= 10 || len(brief.Sources) >= 26 {
@@ -229,43 +207,8 @@ func (a *Engine) planIdeas(ctx context.Context, p Params, planner ideaPlanner) e
 		}
 		srcMap[v.ID] = v
 		per[v.Channel]++
-		for t := range topicFeatures(v.Title + " " + v.Text) {
-			topics[t] = true
-		}
 		brief.Sources = append(brief.Sources, editor.IdeaSource{ID: v.ID, Title: v.Title, Text: v.Text, Channel: v.Channel})
 	}
-	// Keep the user's confirmed views distinct from the contact's context.
-	views, _ := b.Strategy.opinions(nil)
-	var perspective []string
-	for _, view := range views {
-		if !strategyOpinionOK(view.Text) || !b.Strategy.supports(view) {
-			continue
-		}
-		for topic := range topicFeatures(view.Text) {
-			if topics[topic] {
-				perspective = append(perspective, fmt.Sprintf("Author's confirmed view, use only where relevant: %q", clip(view.Text, 260)))
-				break
-			}
-		}
-		if len(perspective) == 2 {
-			break
-		}
-	}
-	if len(perspective) > 0 {
-		brief.Style = clip(strings.Join(perspective, " ")+" "+brief.Style, 1150)
-	}
-	// Rank by interest evidence before sending a small shortlist to the writer.
-	for i, x := range people {
-		if p.OtherID != "" && x.ID != p.OtherID || x.Context == "" {
-			continue
-		}
-		for t := range topicFeatures(x.Context) {
-			if topics[t] {
-				people[i].score += 6
-			}
-		}
-	}
-	sort.SliceStable(people, func(i, j int) bool { return people[i].score > people[j].score })
 	for _, v := range people {
 		if p.OtherID != "" && v.ID != p.OtherID || len(brief.People) >= 36 {
 			continue
@@ -289,13 +232,12 @@ func (a *Engine) planIdeas(ctx context.Context, p Params, planner ideaPlanner) e
 	var proposals []editor.Idea
 	var err error
 	if len(brief.Sources) > 0 && len(brief.People) > 0 {
-		if planner != nil {
-			proposals, err = planner.Plan(ctx, brief)
-			if err != nil {
-				return err
-			}
-		} else {
-			proposals = localIdeas(brief, srcMap, personMap)
+		if planner == nil {
+			return errors.New("Connect the relationship agent before planning outreach.")
+		}
+		proposals, err = planner.Plan(ctx, brief)
+		if err != nil {
+			return err
 		}
 	}
 	a.mu.Lock()
@@ -337,7 +279,7 @@ func (a *Engine) planIdeas(ctx context.Context, p Params, planner ideaPlanner) e
 func (b *Board) addShare(s *State, ip ideaPerson, src ideaSource, v editor.Idea, exchange string, now time.Time) bool {
 	cfg, live := s.Settings, s.Live
 	bind := &ideaBinding{PersonID: ip.ID, Name: ip.Name, SourceID: src.ID, URL: src.URL, Fingerprint: src.fingerprint(), Channel: src.Channel, Scenario: clip(v.Scenario, 150), Exchange: exchange}
-	c := Card{Kind: v.Channel, Idea: bind, Source: "Ideas · " + src.Channel, Title: strings.TrimSpace(v.Subject), Reason: clip(v.Reason, 350), Body: strings.TrimSpace(v.Body) + "\n\n" + src.URL, Target: clip(src.Title+"\n"+src.Text, 750)}
+	c := Card{Kind: v.Channel, Idea: bind, Source: "Ideas · " + src.Channel, Title: strings.TrimSpace(v.Subject), Reason: clip(v.Reason, 350), Body: strings.TrimSpace(v.Body), Target: clip(src.Title+"\n"+src.Text, 750)}
 	if c.Kind == "email" {
 		c.Account, c.Name, c.URL = cfg.Email, ip.contact.Email, src.URL
 		if !live {
@@ -373,48 +315,6 @@ func (b *Board) addShare(s *State, ip ideaPerson, src ideaSource, v editor.Idea,
 	return true
 }
 
-func localIdeas(brief editor.IdeaBrief, sources map[string]ideaSource, people map[string]ideaPerson) []editor.Idea {
-	var result []editor.Idea
-	used := map[string]bool{}
-	for _, src := range brief.Sources {
-		terms := topicFeatures(src.Title + " " + src.Text)
-		var keys []string
-		for name, known := range terms {
-			if known {
-				keys = append(keys, name)
-			}
-		}
-		sort.Strings(keys)
-		for _, ip := range brief.People {
-			if used[ip.ID] || len(ip.Channels) == 0 {
-				continue
-			}
-			interests := topicFeatures(ip.Context)
-			var subject string
-			for _, k := range keys {
-				if _, ok := interests[k]; ok {
-					subject = k
-					break
-				}
-			}
-			if subject == "" {
-				continue
-			}
-			name := strings.Fields(ip.Name)
-			if len(name) == 0 {
-				continue
-			}
-			body := "Hi " + name[0] + ",\n\nThis caught my eye because of your work around " + strings.ToLower(subject) + ". My first question is what would change once someone tried it under real constraints. Where do you think the argument holds up, and what would you challenge?"
-			result = append(result, editor.Idea{PersonID: ip.ID, SourceID: src.ID, Channel: ip.Channels[0], Subject: "Your take on " + subject + "?", Body: body, Reason: "Both this source and " + ip.Name + "’s saved context mention " + subject + ".", Scenario: "Ask for a second opinion"})
-			used[ip.ID] = true
-			break
-		}
-		if len(result) == 2 {
-			break
-		}
-	}
-	return result
-}
 func (a *Engine) findIdeas(ctx context.Context, p Params) error {
 	a.mu.Lock()
 	cfg := a.st.Settings

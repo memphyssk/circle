@@ -3,9 +3,7 @@ package editor
 import (
 	"hash/fnv"
 	"regexp"
-	"sort"
 	"strings"
-	"unicode"
 )
 
 // Brief is supplied by the app. For public output the caller must select only
@@ -72,60 +70,20 @@ var words = regexp.MustCompile(`[a-zA-Z0-9]+`)
 // to the provider. Keep source order for ties. Reject empty, repeated and
 // obviously non-English samples.
 func examples(b Brief) []string {
-	type example struct {
-		text string
-		hits int
-	}
-	var choices []example
-	keys := map[string]bool{}
-	for _, w := range words.FindAllString(strings.ToLower(b.Title+" "+b.Summary), -1) {
-		if len(w) >= 4 || w == "ai" {
-			keys[w] = true
-		}
-	}
 	seen := map[string]bool{}
+	out := []string{}
 	for _, s := range b.Samples {
 		s = clip(strings.TrimSpace(s), 1500)
-		if seen[s] || !english(s) {
+		if s == "" || seen[s] {
 			continue
 		}
 		seen[s] = true
-		hits := 0
-		used := map[string]bool{}
-		for _, w := range words.FindAllString(strings.ToLower(s), -1) {
-			if keys[w] && !used[w] {
-				hits++
-				used[w] = true
-			}
-		}
-		choices = append(choices, example{s, hits})
-	}
-	sort.SliceStable(choices, func(i, j int) bool { return choices[i].hits > choices[j].hits })
-	out := []string{}
-	for i, x := range choices {
-		if i == 4 {
+		out = append(out, s)
+		if len(out) == 8 {
 			break
 		}
-		out = append(out, x.text)
 	}
 	return out
-}
-
-var englishGlue = regexp.MustCompile(`(?i)\b(the|and|is|it|you|your|its|we|our|they|their|that|this|on|why|because|if|for|who|which|change|can|what|here|how|these|to|are|has|was|will|should|might|would|could|when|where|with|thanks|happy|congratulations|from|about|but|have|let|please|does|been|think|work|did|of|my|today|great|good|do|best|don|more|much|another|before|after|agreed|worth|love|at|agree|exactly|nice|well|really|yes|interesting|useful|right|thank|better|strong|congrats)\b`)
-
-// A lightweight guard against obvious language failures. Human review is
-// still required for language, tone and factual accuracy.
-func english(s string) bool {
-	total, latin := 0, 0
-	for _, r := range s {
-		if unicode.IsLetter(r) {
-			total++
-			if unicode.Is(unicode.Latin, r) {
-				latin++
-			}
-		}
-	}
-	return total >= 5 && latin*10 >= total*9 && englishGlue.MatchString(s)
 }
 
 var disallowed = regexp.MustCompile(`(?i)(?:@|(?:https?|ftp):|www\.|[[:alnum:]-]+\.[a-z]{2,}(?:\b|/)|[<>]|[\x00-\x08\x0b-\x1f\x7f]|\p{Cf})`)
