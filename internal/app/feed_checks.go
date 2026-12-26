@@ -434,6 +434,14 @@ func (a *Engine) feedDiagnostics(totals map[string]*feedNetwork) string {
 			events = append(events, dated{time.UnixMilli(s.When).UTC().Format(time.RFC3339), r})
 		}
 	}
+	for _, n := range totals {
+		// A historical agent stop is resolved once every collected row has an
+		// analysis and no retry remains. Keep the diagnostics aligned with the
+		// live queue so the UI does not report an outage after recovery.
+		if n.Pending == 0 && n.Retrying == 0 {
+			n.Status = ""
+		}
+	}
 	current := map[string]Object{}
 	for site, n := range totals {
 		current[site] = Object{"tab": a.feedTabState(site), "total": n.Total, "pending": n.Pending, "analyzed": n.Analyzed}

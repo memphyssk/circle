@@ -1072,8 +1072,22 @@ func (a *Engine) feedView() Object {
 			batch, key := a.feedRetryBatch(site)
 			network.RetryBatch, network.RetryKey = len(batch), key
 		}
+		// A prior scan can retain an agent-stop label after every collected row
+		// has been analyzed. Do not present that historical stop as a live outage
+		// once the network has no pending or deferred work.
+		if network.Pending == 0 && network.Retrying == 0 {
+			network.Status = ""
+		}
 	}
 	diagnostics := a.feedDiagnostics(totals)
+	// feedDiagnostics derives the latest scan label from historical records.
+	// Reapply the live queue state after that pass so a drained network cannot
+	// keep showing an old agent-unavailable label.
+	for _, network := range totals {
+		if network.Pending == 0 && network.Retrying == 0 {
+			network.Status = ""
+		}
+	}
 	return Object{"Previews": a.st.Real.visiblePreviews(cfg.Account, a.now()), "Reporting": a.reportingView(), "Networks": totals, "Diagnostics": diagnostics, "Enabled": !cfg.FeedDisabled, "Alerts": !cfg.FeedQuiet, "External": !cfg.FeedOffline, "Active": a.busy["feedScan"], "Status": status, "LastScan": last, "Total": len(f.posts), "Analyzed": analyzed, "Pending": len(f.posts) - analyzed, "Today": today, "Posts": posts, "Scans": f.scans, "Trends": f.trends, "Discover": f.discover}
 }
 

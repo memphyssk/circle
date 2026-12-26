@@ -54,7 +54,10 @@
    const last=n.LastScan?`${latest?lanes.get(latest.Lane)+" · ":""}${when(n.LastScan)} · ${count(n.LastNew)} new${latest?.Carried?" · "+count(latest.Carried)+" carried forward":""}`:"No scans yet";
    // The reader agent owns lane completion and coverage meaning. The view
    // shows its supplied status without synthesizing an incomplete lane.
-   const status=unavailable?problem:n.Status||"";
+   // A historical scan can retain an agent-stop message after the queue has
+   // drained. The live counters are the current state exposed by the agent,
+   // so do not render that old label once no work remains.
+   const status=unavailable?problem:(n.Pending===0&&n.Retrying===0?"":n.Status||"");
    const retry=n.RetryKey && n.RetryBatch && f.Enabled && !a.mismatch ?
      `<button type="button" class="btn flat" data-feed="analysis-retry" data-value="${site}" data-batch="${esc(n.RetryKey)}" title="Queue previously collected posts for another OpenAI analysis. Uses your plan or API. No browser scan.">Retry analysis for ${plural(n.RetryBatch,"post")}</button>`:"";
    const action=!unavailable && state.Config?.NavigatorEnabled===false?btn("accounts","Connect OpenAI","settings","","astra"):
