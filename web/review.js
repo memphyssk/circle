@@ -1,7 +1,7 @@
 "use strict";
 // Queue membership follows the engine's delivery outcome. An approval, an
 // attempted send or a closed card is never proof of publication.
-const deliveryProblem=c=>["failed","unknown","partial"].includes(c.Status);
+const deliveryProblem=c=>["failed","error","unknown","partial"].includes(c.Status);
 const awaitingDelivery=c=>["approved","sending","linking"].includes(c.Status);
 const inReview=c=>c.Status==="review"||c.Status==="handoff"||deliveryProblem(c)||awaitingDelivery(c);
 const verifiedDelivery=c=>c.Status==="confirmed";
@@ -14,7 +14,7 @@ function deliveryStatus(c){
   case "sending":return "Sending…";
   case "linking":return "Sending follow-up…";
   case "handoff":return "Ready to copy";
-  case "failed":return "Delivery failed";
+  case "failed":case "error":return "Delivery failed";
   case "unknown":return "Delivery unconfirmed";
   case "partial":return "Follow-up incomplete";
   case "confirmed":return "Verified";

@@ -396,5 +396,19 @@ func (a *Engine) sendX(ctx context.Context, c Card, link bool) (string, string, 
 	// result intact so the agent's decision reaches the Mac unchanged.
 	// The provider URL identifies the newly created object. Receipt is
 	// supporting evidence for the parent and must not replace the new result.
-	return r.Status, clip(r.Reason, 240), firstNonEmpty(r.URL, r.Receipt)
+	return deliveryResultStatus(r.Status), clip(r.Reason, 240), firstNonEmpty(r.URL, r.Receipt)
+}
+
+// The bridge uses error for a failed execute exchange. Keep that transport
+// value out of the durable review state so the existing recovery workflow can
+// surface and retry the unfinished delivery.
+func deliveryResultStatus(status string) string {
+	switch status {
+	case "error":
+		return "failed"
+	case "confirmed", "unknown", "partial", "failed":
+		return status
+	default:
+		return "unknown"
+	}
 }

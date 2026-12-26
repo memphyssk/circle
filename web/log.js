@@ -5,7 +5,7 @@
   const sites = {circle:"Circle", chrome:"Chrome", x:"X", linkedin:"LinkedIn", reddit:"Reddit",
     openai:"OpenAI", gmail:"Gmail", threads:"Threads", telegram:"Telegram", cloud:"Cloud", news:"News"};
   const outcomes = {info:"Info", start:"Started", done:"Done", failed:"Failed", blocked:"Blocked", unknown:"Uncertain"};
-  const issues = new Set(["failed","blocked","unknown"]);
+  const issues = new Set(["failed","blocked","unknown","error"]);
   const limit = 800;
   const stamp = date => [date.getHours(),date.getMinutes(),date.getSeconds()].map(v=>String(v).padStart(2,"0")).join(":") +
     "." + String(date.getMilliseconds()).padStart(3,"0");

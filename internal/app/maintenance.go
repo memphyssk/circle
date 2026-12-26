@@ -120,7 +120,7 @@ func (a *Engine) expireStaleDrafts(now time.Time) {
 }
 
 func (c Card) needsDeliveryCheck() bool {
-	return c.Status == "failed" || c.Status == "unknown" || c.Status == "partial"
+	return c.Status == "failed" || c.Status == "error" || c.Status == "unknown" || c.Status == "partial"
 }
 
 // Derived from current state instead of accumulated error strings. No raw

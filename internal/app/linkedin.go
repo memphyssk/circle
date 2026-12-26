@@ -486,7 +486,7 @@ func (a *Engine) sendLinkedIn(ctx context.Context, c Card, link bool) (string, s
 	// The publishing and verification agents own the meaning of the result,
 	// including account, destination, parent, attachment and receipt checks.
 	// Preserve the provider's observation without a second native verdict.
-	return r.Status, clip(r.Reason, 240), firstNonEmpty(r.Receipt, r.URL)
+	return deliveryResultStatus(r.Status), clip(r.Reason, 240), firstNonEmpty(r.Receipt, r.URL)
 }
 
 func firstNonEmpty(values ...string) string {

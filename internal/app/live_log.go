@@ -224,10 +224,20 @@ func (a *Engine) logBrowser(raw []byte) {
 		v.Step != nil && (*v.Step < 1 || *v.Step > 1000000) {
 		return
 	}
-	if v.Issue != "" && (profileIssue[v.Issue] == "" || v.Site != "linkedin" || v.Event != "result" ||
-		v.Action != "read" || !slices.Contains([]string{"owner", "own", "feed", "recent", "relevant"}, v.Page) || v.Count != nil || v.Pixels != nil || v.Step != nil ||
-		(v.Status != "failed" && v.Status != "blocked" && v.Status != "info")) {
-		return
+	if v.Issue != "" {
+		// Browser execution failures are short-lived diagnostics for the live
+		// log. Feed issue codes retain their fixed vocabulary, while a failed
+		// publishing result may carry the bounded bridge reason so the next
+		// debugging pass can identify the failing agent branch.
+		publishFailure := v.Site == "x" || v.Site == "linkedin"
+		if len(v.Issue) > 220 || v.Event != "result" || v.Action != "execute" || !publishFailure ||
+			(v.Status != "failed" && v.Status != "blocked" && v.Status != "unknown") {
+			if profileIssue[v.Issue] == "" || v.Site != "linkedin" || v.Event != "result" ||
+				v.Action != "read" || !slices.Contains([]string{"owner", "own", "feed", "recent", "relevant"}, v.Page) || v.Count != nil || v.Pixels != nil || v.Step != nil ||
+				(v.Status != "failed" && v.Status != "blocked" && v.Status != "info") {
+				return
+			}
+		}
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -276,6 +286,7 @@ func (a *Engine) logBrowser(raw []byte) {
 	case "result":
 		if v.Action == "execute" {
 			action = "Browser response"
+			detail = v.Issue
 		} else {
 			action = "Read result"
 			detail = profileIssue[v.Issue]

@@ -85,7 +85,7 @@ function liveLog(job,event,action,status,url,metrics={}) {
         (job.cancelled && event!=='result')) return false;
     const packet={type:'liveLog',installation,site:job.site,event,action,status,page:logPage(job,url||job.route)};
     if (job.ownerSource && matchesTab(job,url||job.route)) packet.page=job.ownerSource;
-    if (metrics.issue && event==='result') packet.issue=metrics.issue;
+    if (metrics.issue && event==='result') packet.issue=B.clip(metrics.issue,220);
     if (job.kind==='post' && ['action','click','tool'].includes(event)) packet.page='composer';
     if (metrics.count!==undefined) packet.count=metrics.count;
     if (metrics.pixels!==undefined) packet.pixels=metrics.pixels;
@@ -1195,6 +1195,7 @@ async function receive(cmd, channel) {
       step:output.scan?.seen,
       pixels:output.scan?.batches
     };
+    if (job.write && output.status !== 'confirmed') resultMetrics.issue = B.clip(output.reason,220);
     liveLog(job,'result',job.write?'execute':'read',outcome,job.route,resultMetrics);
     active = null;
     post(channel, output);

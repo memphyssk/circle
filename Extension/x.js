@@ -662,9 +662,17 @@
   // The approval names a status, not a particular rendering of the
   // author's name, post text or reply heading. Ignore embedded quotes.
   function statusParent(url) {
-    // The agent interprets the visible conversation. The adapter exposes the
-    // first rendered status as context when a permalink is not available.
-    return one(timelinePosts(primary()));
+    // The agent interprets the visible conversation. Keep the approved
+    // permalink as an observation anchor when X renders several articles,
+    // then expose the first visible article as context if the permalink has
+    // not painted yet. `one()` returned null for a multi-article status page,
+    // which made a valid reply editor look like a missing surface.
+    const posts=timelinePosts(primary());
+    if (url) {
+      const exact=posts.find(node=>evidenceStatus(node)?.url===url);
+      if (exact) return exact;
+    }
+    return posts[0] || null;
   }
   const audienceControls = '[data-testid="tweetAudienceSelector"],[data-testid="audienceSelector"],' +
     '[aria-label*="audience" i],[aria-label*="choose community" i],[aria-label*="choose a community" i]';
@@ -1233,7 +1241,7 @@
       if(!options.length)fail(problem||'The X composer did not become ready.');
       return {box,options,summary:info.join(' '),problem,evidence:composerEvidence(cmd,box,typed)};
     }
-    for(let i=0;Date.now()<job.deadline;i++){
+    for(let i=0;Date.now()<job.expires;i++){
       const before=observe();
       const decision=await choose(cmd,before.summary,before.options,before.evidence,before.problem);
       const after=observe();
@@ -1531,7 +1539,7 @@
       }
       fail('X could not focus the verified reply editor.');
     }
-    for(let i=0;Date.now()<job.deadline;i++){
+    for(let i=0;Date.now()<job.expires;i++){
       const before=await settled();
       const decision=await choose(cmd,before.summary,before.options,before.evidence,before.problem);
       if(decision.action==='wait'){
@@ -1597,7 +1605,7 @@
     if(!job.managed || !globalThis.CirclePublisher?.choose)
       fail('Use the Circle agent to follow an X profile.');
     const target=handle(cmd.profile);
-    for(let step=0;Date.now()<job.deadline;step++){
+    for(let step=0;Date.now()<job.expires;step++){
       ensure();
       const view=followView(cmd);
       const options=[];
