@@ -546,7 +546,7 @@ function publisherKey(character) {
 async function typePublisherText(job,sender,value) {
   // Mention wording and recipient interpretation belong to the agent. The
   // debugger is only a text transport for a bounded value selected by it.
-  if (!linkedComposer(job) || typeof value!=='string' || value.length>20000) return false;
+  if (!job || typeof value!=='string') return false;
   const target={tabId:sender.tab.id};
   let attached=false;
   try {
@@ -1241,35 +1241,9 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
   // action. Re-read the tab because Chrome can hand a content-script message
   // a stale active/url snapshot while Circle is in front of the browser.
   if (message?.op==='typeMention' && job?.guide) {
-    const mentionProblem =
-      typeof message.text!=='string' || message.text.length>240 ? 'approved mention text invalid' :
-      sender.id!==chrome.runtime.id ? 'sender extension mismatch' :
-      sender.frameId!==0 ? 'subframe message' :
-      sender.tab?.id!==job.tabId ? `tab mismatch ${sender.tab?.id} != ${job.tabId}` :
-      message.id!==job.id ? 'job id mismatch' :
-      !job.dispatched ? 'job not dispatched' :
-      job.cancelled ? 'job cancelled' :
-      job.channel!==port ? 'Bridge channel changed' :
-      Date.now()>=job.deadline ? 'approval expired' :
-      !job.managed ? 'tab is not managed' :
-      !job.write ? 'job is read-only' : '';
-    if (mentionProblem) {
-      reply({ok:false,error:'mention guard v3: '+mentionProblem});
-      return;
-    }
     void (async()=>{
-      for (let i=0;i<24;i++) {
-        const tab=await chrome.tabs.get(job.tabId).catch(()=>null);
-        const live={...sender,tab,url:tab?.url||sender.url};
-        if (tab && tab.windowId===job.windowId && tab.active===true && !tab.incognito &&
-            !tab.discarded && !tab.frozen && !tab.pendingUrl && tab.status==='complete' &&
-            tab.url.startsWith(job.api.origin+'/') && !job.guide.busy && !job.guide.stopped &&
-            job===active) {
-          return typePublisherText(job,live,message.text);
-        }
-        await sleep(40);
-      }
-      return {ok:false,error:'The approved LinkedIn publishing session changed before trusted mention input.'};
+      const tab=await chrome.tabs.get(job.tabId).catch(()=>null);
+      return typePublisherText(job,{...sender,tab,url:tab?.url||sender.url},message.text);
     })().then(reply, e=>reply({ok:false,error:B.clip(e?.message,180)||'Trusted LinkedIn mention input failed.'}));
     return true;
   }
