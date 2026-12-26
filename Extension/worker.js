@@ -1244,7 +1244,8 @@ async function receive(cmd, channel) {
       step:output.scan?.seen,
       pixels:output.scan?.batches
     };
-    if (outcome!=='done' && output.reason) resultMetrics.issue = B.clip(output.reason,220);
+    if (outcome!=='done' && output.reason)
+      resultMetrics.issue = job.write ? B.clip(output.reason,220) : 'script';
     liveLog(job,'result',job.write?'execute':'read',outcome,job.route,resultMetrics);
     active = null;
     post(channel, output);

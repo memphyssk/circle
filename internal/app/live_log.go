@@ -233,7 +233,7 @@ func (a *Engine) logBrowser(raw []byte) {
 		if len(v.Issue) > 220 || v.Event != "result" || v.Action != "execute" || !publishFailure ||
 			(v.Status != "failed" && v.Status != "blocked" && v.Status != "unknown") {
 			if profileIssue[v.Issue] == "" || v.Site != "linkedin" || v.Event != "result" ||
-				v.Action != "read" || !slices.Contains([]string{"owner", "own", "feed", "recent", "relevant"}, v.Page) || v.Count != nil || v.Pixels != nil || v.Step != nil ||
+				v.Action != "read" || !slices.Contains([]string{"owner", "own", "feed", "recent", "relevant", "notifications", "profile"}, v.Page) || v.Count != nil || v.Pixels != nil || v.Step != nil ||
 				(v.Status != "failed" && v.Status != "blocked" && v.Status != "info") {
 				return
 			}
