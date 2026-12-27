@@ -185,6 +185,36 @@ func retryableFeedRead(err error) bool {
 	return false
 }
 
+// A feed response can contain useful observations while the continuation
+// agent is temporarily unavailable. Keep that transport-level condition
+// retryable without turning a partial browser response into a durable scan.
+type retryableFeedObservation struct{ cause error }
+
+func (e retryableFeedObservation) Error() string {
+	if e.cause == nil {
+		return "partial feed observation"
+	}
+	return "partial feed observation: " + e.cause.Error()
+}
+
+func (e retryableFeedObservation) Unwrap() error { return e.cause }
+
+func isRetryableFeedObservation(err error) bool {
+	var observation retryableFeedObservation
+	return errors.As(err, &observation)
+}
+
+func retryableFeedScan(r Reply, req feedRequest) error {
+	if req.Lane == "" || r.Status != "ok" || r.Scan == nil || !r.Scan.Partial {
+		return nil
+	}
+	stop := strings.TrimSpace(r.Scan.Stop)
+	if stop != "agent unavailable" && stop != "agent action unavailable" {
+		return nil
+	}
+	return retryableFeedObservation{cause: errors.New(stop)}
+}
+
 func feedBound(n int) int { return max(0, min(1000000, n)) }
 func (a *Engine) describeScan(s *feedScan, b *feedScan, trace feedTrace, now time.Time) {
 	s.Version = bridge.TabVersion
@@ -375,12 +405,25 @@ func (a *Engine) scanFeedsFor(ctx context.Context, deep bool, only string, auto 
 			halted[l.site] = true
 			continue
 		}
-		run := context.WithValue(ctx, feedCtxKey{}, req)
 		var e error
-		if l.site == "x" {
-			e = a.readX(run, "feed", "")
-		} else {
-			e = a.read(run, "feed", "")
+		const maxAttempts = 3
+		for attempt := 0; attempt < maxAttempts; attempt++ {
+			run := context.WithValue(ctx, feedCtxKey{}, req)
+			run = context.WithValue(run, feedAttemptKey{}, attempt)
+			run = context.WithValue(run, feedAttemptLimitKey{}, maxAttempts)
+			if l.site == "x" {
+				e = a.readX(run, "feed", "")
+			} else {
+				e = a.read(run, "feed", "")
+			}
+			if e == nil || !retryableFeedRead(e) || attempt == maxAttempts-1 {
+				break
+			}
+			select {
+			case <-ctx.Done():
+				e = ctx.Err()
+			case <-time.After(time.Duration(attempt+1) * 2 * time.Second):
+			}
 		}
 		// A partial observation is evidence for the reader agent. It decides
 		// whether to continue, change surface or finish on its next turn.

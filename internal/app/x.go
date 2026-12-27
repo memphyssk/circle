@@ -288,7 +288,8 @@ func (a *Engine) readXWindow(ctx context.Context, source, profile string, all bo
 	r, err := a.exchange(ctx, cmd, nil, deadline)
 	if req.Lane != "" {
 		defer func() {
-			if resultErr != nil {
+			attempt, limit := feedAttempt(ctx)
+			if resultErr != nil && !(isRetryableFeedObservation(resultErr) && limit > 0 && attempt < limit-1) {
 				a.recordFeedFailure("x", cfg, req, r, trace, resultErr)
 			}
 		}()
@@ -343,6 +344,9 @@ func (a *Engine) readXWindow(ctx context.Context, source, profile string, all bo
 		return nil
 	})
 	if err == nil && r.Status == "ok" {
+		if retry := retryableFeedScan(r, req); retry != nil {
+			return retry
+		}
 		if req.Lane != "" {
 			err = a.recordTimedFeed("x", req, r, a.now(), trace)
 		} else if source == "profile" && a.Hello.Version == bridge.TabVersion {

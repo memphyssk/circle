@@ -301,7 +301,8 @@ func (a *Engine) readLinkedIn(ctx context.Context, source, profile string, pin *
 	r, err := a.exchange(ctx, cmd, nil, deadline)
 	if req.Lane != "" {
 		defer func() {
-			if resultErr != nil {
+			attempt, limit := feedAttempt(ctx)
+			if resultErr != nil && !(isRetryableFeedObservation(resultErr) && limit > 0 && attempt < limit-1) {
 				a.recordFeedFailure("linkedin", cfg, req, r, trace, resultErr)
 			}
 		}()
@@ -421,6 +422,9 @@ func (a *Engine) readLinkedIn(ctx context.Context, source, profile string, pin *
 		return nil
 	})
 	if err == nil && r.Status == "ok" {
+		if retry := retryableFeedScan(r, req); retry != nil {
+			return retry
+		}
 		if req.Lane != "" {
 			err = a.recordTimedFeed("linkedin", req, r, a.now(), trace)
 		} else if source == "profile" && a.Hello.Version == bridge.TabVersion {

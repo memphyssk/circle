@@ -542,6 +542,14 @@ type feedRequest struct {
 	Deep bool
 }
 type feedCtxKey struct{}
+type feedAttemptKey struct{}
+type feedAttemptLimitKey struct{}
+
+func feedAttempt(ctx context.Context) (int, int) {
+	attempt, _ := ctx.Value(feedAttemptKey{}).(int)
+	limit, _ := ctx.Value(feedAttemptLimitKey{}).(int)
+	return attempt, limit
+}
 
 func (a *Engine) xQueueClear(owner string) bool {
 	for _, post := range a.feed.posts {

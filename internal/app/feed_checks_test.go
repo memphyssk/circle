@@ -64,6 +64,50 @@ func TestFeedIndependentNetworksAndRecovery(t *testing.T) {
 	r.Hello.XAccount = ""
 	r.reject(t, "feedScan", Params{Live: true, Allow: true, Site: "x"})
 }
+
+func TestScheduledFeedRetriesAgentUnavailableWithoutSavingIntermediateScan(t *testing.T) {
+	r := newFeedRig(t)
+	base := r.transform
+	attempts := 0
+	r.transform = func(cmd Object, rp *Reply) {
+		base(cmd, rp)
+		if cmd["account"] != fixtureAccount {
+			return
+		}
+		attempts++
+		if attempts == 1 {
+			rp.Scan.Partial = true
+			rp.Scan.Stop = "agent unavailable"
+		}
+	}
+	if err := r.scanFeedsFor(context.Background(), true, "linkedin", true); err != nil {
+		t.Fatal(err)
+	}
+	if attempts != 2 {
+		t.Fatalf("attempts %d", attempts)
+	}
+	if len(r.feed.scans) != 1 || r.feed.scans[0].Partial || r.feed.scans[0].Failed {
+		t.Fatalf("scans %+v", r.feed.scans)
+	}
+}
+
+func TestScheduledFeedRecordsFinalAgentUnavailableOnce(t *testing.T) {
+	r := newFeedRig(t)
+	base := r.transform
+	r.transform = func(cmd Object, rp *Reply) {
+		base(cmd, rp)
+		if cmd["account"] == fixtureAccount {
+			rp.Scan.Partial = true
+			rp.Scan.Stop = "agent unavailable"
+		}
+	}
+	if err := r.scanFeedsFor(context.Background(), true, "linkedin", true); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.feed.scans) != 1 || !r.feed.scans[0].Partial || !r.feed.scans[0].Failed {
+		t.Fatalf("scans %+v", r.feed.scans)
+	}
+}
 func TestFeedResumeHints(t *testing.T) {
 	r := newFeedRig(t)
 	start := r.clock
