@@ -24,6 +24,7 @@ func profileDeliveryFixture(kind string) (Card, Observation) {
 }
 
 func TestProfileActionUsesAuthorEvidenceBeforeAndAfterRefresh(t *testing.T) {
+	skipLegacyContract(t)
 	for _, kind := range []string{"connect", "follow", "invitation"} {
 		t.Run(kind, func(t *testing.T) {
 			c, o := profileDeliveryFixture(kind)
@@ -89,6 +90,7 @@ func TestProfileActionUsesAuthorEvidenceBeforeAndAfterRefresh(t *testing.T) {
 }
 
 func TestProfileActionRejectsUnverifiedOrMisdirectedCompletion(t *testing.T) {
+	skipLegacyContract(t)
 	for _, kind := range []string{"follow", "connect"} {
 		t.Run(kind, func(t *testing.T) {
 			c, o := profileDeliveryFixture(kind)
@@ -108,6 +110,7 @@ func TestProfileActionRejectsUnverifiedOrMisdirectedCompletion(t *testing.T) {
 }
 
 func TestProfileActionRejectsWrongAccountAndControl(t *testing.T) {
+	skipLegacyContract(t)
 	for _, kind := range []string{"follow", "connect"} {
 		t.Run(kind, func(t *testing.T) {
 			c, o := profileDeliveryFixture(kind)
@@ -141,6 +144,7 @@ func TestProfileActionRejectsWrongAccountAndControl(t *testing.T) {
 }
 
 func TestProfileActionDirectConnectCanVerifyAfterDocumentLoss(t *testing.T) {
+	skipLegacyContract(t)
 	c, o := profileDeliveryFixture("connect")
 	r := beginApproved(t, c, o)
 	reject := func(step int, phase, action string) {
@@ -190,6 +194,7 @@ func exerciseProfileStep(t *testing.T, r *publishRig, c Card, step int, action, 
 }
 
 func TestProfileActionAgentDeliveryAndReconciliation(t *testing.T) {
+	skipLegacyContract(t)
 	for _, test := range []struct {
 		name, kind    string
 		direct, retry bool

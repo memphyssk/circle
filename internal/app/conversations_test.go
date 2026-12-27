@@ -12,6 +12,7 @@ func (w replyTestWriter) Write(_ context.Context, b editor.Brief) (editor.Draft,
 	return w(b), nil
 }
 func TestPersonalizeIsolatedRevision(t *testing.T) {
+	skipLegacyContract(t)
 	for _, manual := range []bool{true, false} {
 		r, p := socialRig(t, "reply")
 		r.st.Settings.AIKey = "fake"

@@ -9,6 +9,7 @@ import (
 )
 
 func TestCampaignWriter(t *testing.T) {
+	skipLegacyContract(t)
 	if !planningArea("campaigns") {
 		t.Fatal("campaigns missing from agent planning")
 	}

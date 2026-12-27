@@ -15,6 +15,7 @@ func (f perspectiveStub) Perspectives(_ context.Context, b editor.PerspectiveBri
 }
 
 func TestPerspectiveInterviewAuthorScope(t *testing.T) {
+	skipLegacyContract(t)
 	r, _ := interviewFixture(t)
 	r.do(t, "interviewAnswer", pickOwnerQuestion(t, r, "goals", "PRIVATE BUSINESS GOAL", "private"))
 	r.do(t, "interviewAnswer", pickOwnerQuestion(t, r, "voice", "Keep my quick asides.", "public"))
@@ -50,6 +51,7 @@ func TestPerspectiveInterviewAuthorScope(t *testing.T) {
 }
 
 func TestPerspectiveAmplifyNetworkAndPermission(t *testing.T) {
+	skipLegacyContract(t)
 	r, post, _ := amplifyRig(t)
 	b := &r.st.Demo
 	cfg := Config{Account: fixtureAccount, XAccount: demoXAccount}

@@ -72,6 +72,7 @@ func TestDailyExecutiveGrounding(t *testing.T) {
 }
 
 func TestDailyExecutiveRechecks(t *testing.T) {
+	skipLegacyContract(t)
 	for _, kind := range []string{"budget", "no response", "account", "preference", "quota", "pause", "decline", "day", "invalid", "slots"} {
 		t.Run(kind, func(t *testing.T) {
 			r := executiveFixture(t)

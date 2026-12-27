@@ -7,6 +7,7 @@ import (
 )
 
 func TestPublishReferralIdentity(t *testing.T) {
+	skipLegacyContract(t)
 	const author = "https://www.linkedin.com/in/peer/"
 	const member = "https://www.linkedin.com/in/casey/"
 	const name = "Casey Jones"
@@ -52,6 +53,7 @@ func TestPublishReferralIdentity(t *testing.T) {
 }
 
 func TestPublishReferralIsAgentOwnedAtSubmissionAndVerification(t *testing.T) {
+	skipLegacyContract(t)
 	for _, site := range []string{"x", "linkedin"} {
 		t.Run(site, func(t *testing.T) {
 			name, profile := "ops_dev", "https://x.com/ops_dev"

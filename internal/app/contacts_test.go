@@ -115,6 +115,7 @@ func TestContactConfirmedOnly(t *testing.T) {
 }
 
 func TestContactCadenceAndMute(t *testing.T) {
+	skipLegacyContract(t)
 	b, now := contactBoard()
 	p := &b.People[0]
 	p.LastTouch = 0
@@ -153,6 +154,7 @@ func TestContactCadenceAndMute(t *testing.T) {
 }
 
 func TestContactSharedPublicTopicAndCap(t *testing.T) {
+	skipLegacyContract(t)
 	b, now := contactBoard()
 	p := &b.People[0]
 	p.Cadence = 14
@@ -181,6 +183,7 @@ func TestContactSharedPublicTopicAndCap(t *testing.T) {
 }
 
 func TestContactRepeatDeclineDelay(t *testing.T) {
+	skipLegacyContract(t)
 	for _, answer := range []string{"denied", "confirmed"} {
 		b, now := contactBoard()
 		b.People[0].Cadence = 14

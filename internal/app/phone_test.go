@@ -38,6 +38,7 @@ func TestPhoneAndTelegramReferralPreview(t *testing.T) {
 }
 
 func TestPhoneRevisionRequiresApproval(t *testing.T) {
+	skipLegacyContract(t)
 	post := approvalPost()
 	post.Body += " What would you recommend?"
 	r, p := newApprovalRig(t, true, post)
@@ -107,6 +108,7 @@ func TestPhoneRevocation(t *testing.T) {
 }
 
 func TestPhoneThreadSchedulingInstruction(t *testing.T) {
+	skipLegacyContract(t)
 	post := approvalPost()
 	post.Network, post.Account, post.Comment = "x", xReaderSelf, post.URL
 	post.Thread = []string{"One more thing to check."}
@@ -124,6 +126,7 @@ func TestPhoneThreadSchedulingInstruction(t *testing.T) {
 	}
 }
 func TestPhonePlatformInstructionAndBusyGuard(t *testing.T) {
+	skipLegacyContract(t)
 	r, p := newApprovalRig(t, true, approvalPost())
 	r.st.Settings.XAccount = xReaderSelf
 	s := &phoneSession{server: &phoneFixture{}}

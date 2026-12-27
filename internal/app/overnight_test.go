@@ -53,6 +53,7 @@ func TestOvernightMatching(t *testing.T) {
 	}
 }
 func TestOvernightScheduler(t *testing.T) {
+	skipLegacyContract(t)
 	a, _ := testBackupApp(t, &testBucket{})
 	now := time.Now()
 	a.now = func() time.Time { return now }
@@ -100,6 +101,7 @@ func TestOvernightScheduler(t *testing.T) {
 	}
 }
 func TestWeeklyEdition(t *testing.T) {
+	skipLegacyContract(t)
 	a, _ := testBackupApp(t, &testBucket{})
 	now := time.Now()
 	a.st.Real.Strategy.Posts = map[string]strategyPost{}

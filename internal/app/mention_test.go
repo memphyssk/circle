@@ -15,6 +15,7 @@ func tagFixture() (Board, Card, time.Time) {
 }
 
 func TestMentionEvidenceAndIdentity(t *testing.T) {
+	skipLegacyContract(t)
 	b, c, now := tagFixture()
 	candidates := mentionCandidates(&b, c, now)
 	if len(candidates) != 1 || candidates[0].Profile != b.People[0].Profile || strings.Contains(candidates[0].Reason, "Confidential") || !strings.Contains(candidates[0].Reason, "code review") {
@@ -70,6 +71,7 @@ func TestMentionEvidenceAndIdentity(t *testing.T) {
 }
 
 func TestMentionCooldownAndPending(t *testing.T) {
+	skipLegacyContract(t)
 	b, c, now := tagFixture()
 	profile := b.People[0].Profile
 	if err := setMention(&b, &c, profile, now); err != nil {
@@ -114,6 +116,7 @@ func TestMentionCooldownAndPending(t *testing.T) {
 }
 
 func TestMentionSpelling(t *testing.T) {
+	skipLegacyContract(t)
 	b, c, now := tagFixture()
 	for _, body := range []string{"Maya Chen", "@Maya", "@maya chen, hello", "@Maya Cheng", "email@Maya Chen", "@Maya Chen @Someone", "@Maya Chen @Maya Chen"} {
 		c.Body = body

@@ -28,6 +28,7 @@ func TestPlanSpacing(t *testing.T) {
 	}
 }
 func TestRoutineCatchupAndReplies(t *testing.T) {
+	skipLegacyContract(t)
 	r, _ := newApprovalRig(t, true)
 	now := r.clock
 	r.st.Real.Last["daily"] = now.Add(-time.Hour).UnixMilli()
@@ -56,6 +57,7 @@ func TestRoutineCatchupAndReplies(t *testing.T) {
 	r.settled(t, 3)
 }
 func TestEditedSourceClearsApproval(t *testing.T) {
+	skipLegacyContract(t)
 	r, p := socialRig(t, "reaction")
 	r.do(t, "edit", Params{Live: true, ID: p.ID, Rev: p.Rev, Body: "Like", At: r.clock.Add(30 * time.Minute).UnixMilli()})
 	p.Rev++

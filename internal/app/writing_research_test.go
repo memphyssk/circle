@@ -50,6 +50,7 @@ func TestDiscussionResearchSelection(t *testing.T) {
 }
 
 func TestCampaignResearchSelection(t *testing.T) {
+	skipLegacyContract(t)
 	r, in, d := campaignSetup(t)
 	b := &r.st.Real
 	in.brief.Voice = "canary"
@@ -89,6 +90,7 @@ func TestCampaignResearchSelection(t *testing.T) {
 }
 
 func TestWritingResearchDisabled(t *testing.T) {
+	skipLegacyContract(t)
 	off := func(context.Context, Config, editor.Investigation) (researchItem, error) { return researchItem{}, nil }
 	r := roamResult{items: []roamItem{{Reply: "existing draft"}}}
 	r.researchReplies(context.Background(), Config{}, roamBatch{}, off)

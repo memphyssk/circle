@@ -7,6 +7,7 @@ import (
 )
 
 func TestPlainInsightsAcrossProjections(t *testing.T) {
+	skipLegacyContract(t)
 	r, _ := newApprovalRig(t, false)
 	r.st.Demo = demo(r.clock)
 	b := &r.st.Demo

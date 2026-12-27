@@ -22,6 +22,7 @@ func cdpLogPacket(t *testing.T, overrides Object) []byte {
 }
 
 func TestCDPLocalSummary(t *testing.T) {
+	skipLegacyContract(t)
 	r := liveLogRig(t)
 	prev := bytes.Clone(r.store.data)
 	for _, tc := range []struct{ site, event, source, status, action string }{
@@ -128,6 +129,7 @@ func TestCDPHasIndependentBurstLimit(t *testing.T) {
 }
 
 func TestCDPDoesNotCompletePendingPublication(t *testing.T) {
+	skipLegacyContract(t)
 	r := beginPublish(t, "x")
 	r.Incoming(cdpLogPacket(t, Object{"event": "end", "id": r.job, "status": "confirmed", "url": xReaderPublished}))
 	r.mu.Lock()

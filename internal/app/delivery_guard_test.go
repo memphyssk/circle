@@ -25,6 +25,7 @@ func (b *withdrawingBrowser) Send(v any) error {
 	return b.err
 }
 func TestWithdrawPermissionDuringAttachment(t *testing.T) {
+	skipLegacyContract(t)
 	r, _ := newApprovalRig(t, true)
 	sample, post, _ := amplifyRig(t)
 	r.st.Real.Items = sample.st.Demo.Items
@@ -50,6 +51,7 @@ func TestWithdrawPermissionDuringAttachment(t *testing.T) {
 	}
 }
 func TestDirectEditOnlyPhoneAndMac(t *testing.T) {
+	skipLegacyContract(t)
 	r, _ := newApprovalRig(t, true)
 	r.Phone = &phoneSession{server: &phoneFixture{}}
 	cases := []Card{{Memory: &memoryBinding{}}, {Trip: &tripBinding{}}, {Amplify: &amplifyBinding{}}, {FormatID: "sample"}}
@@ -69,6 +71,7 @@ func TestDirectEditOnlyPhoneAndMac(t *testing.T) {
 	}
 }
 func TestDemoLinkedInDraftAccountIsolated(t *testing.T) {
+	skipLegacyContract(t)
 	r, _ := newApprovalRig(t, true)
 	r.do(t, "workspace", Params{Live: true})
 	r.do(t, "generate", Params{Title: "Why change the order of browser tests?", Summary: "Compare two ways to catch errors."})

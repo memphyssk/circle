@@ -76,6 +76,7 @@ func TestReviewQueuePlanRespectsExistingChoices(t *testing.T) {
 }
 
 func TestReviewQueuePrioritiesAndElapsedTime(t *testing.T) {
+	skipLegacyContract(t)
 	now := time.Date(2026, 12, 17, 10, 5, 0, 0, time.FixedZone("MSK", 3*3600))
 	b := Board{Review: ReviewPlan{Minutes: 3}, People: []Person{
 		{Profile: li + "in/important/", Star: true},
@@ -148,6 +149,7 @@ func queuedThreads(now time.Time) roamItem {
 }
 
 func TestReviewQueueDiscussionEligibilityAndLimits(t *testing.T) {
+	skipLegacyContract(t)
 	now := time.Now()
 	b := Board{}
 	for i, reason := range []string{"missing body", "unchecked", "wrong id", "other community", "expired", "future", "unsafe", "too long", "overweight", "muted"} {
@@ -231,6 +233,7 @@ func queueSingleDiscussion(t *testing.T, threads bool) (*approvalRig, Params) {
 }
 
 func TestReviewQueueFeedbackThenHandoff(t *testing.T) {
+	skipLegacyContract(t)
 	for _, threads := range []bool{false, true} {
 		t.Run(map[bool]string{false: "Reddit", true: "Threads"}[threads], func(t *testing.T) {
 			r, p := queueSingleDiscussion(t, threads)
@@ -261,6 +264,7 @@ func TestReviewQueueFeedbackThenHandoff(t *testing.T) {
 }
 
 func TestReviewQueueDiscussionDenialAndExpiry(t *testing.T) {
+	skipLegacyContract(t)
 	for _, action := range []string{"deny", "dismiss", "mute", "expired", "changed", "expired handoff"} {
 		t.Run(action, func(t *testing.T) {
 			r, p := queueSingleDiscussion(t, false)

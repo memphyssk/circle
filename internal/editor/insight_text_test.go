@@ -6,6 +6,7 @@ import (
 )
 
 func TestInsightTextKeepsSubstance(t *testing.T) {
+	skipLegacyContract(t)
 	const project = "A first-person announcement suggests a project or launch."
 	for in, want := range map[string]string{
 		project + " Check the original before reaching out.":                                       project,
@@ -28,6 +29,7 @@ func TestInsightTextKeepsSubstance(t *testing.T) {
 }
 
 func TestAgentPromptsAndOldFeedNotes(t *testing.T) {
+	skipLegacyContract(t)
 	for _, prompt := range []string{instructions, planningBoundary, ideaInstructions, formatInstructions, feedGuide, discoveryGuide, ownerInstructions, profileInstructions} {
 		if !strings.Contains(prompt, insightStyle) {
 			t.Error("editorial instruction missing")

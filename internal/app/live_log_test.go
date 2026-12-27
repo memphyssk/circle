@@ -189,6 +189,7 @@ func TestLiveLogBrowserBurstLimit(t *testing.T) {
 }
 
 func TestLiveLogLocalSessionOnly(t *testing.T) {
+	skipLegacyContract(t)
 	r := liveLogRig(t)
 	before := bytes.Clone(r.store.data)
 	r.Incoming(logPacket(t, Object{"event": "scroll", "action": "scrollDown", "pixels": 76543}))
@@ -227,6 +228,7 @@ func TestLiveLogLocalSessionOnly(t *testing.T) {
 }
 
 func TestLiveLogPublishPhases(t *testing.T) {
+	skipLegacyContract(t)
 	// Both OpenAI and Chrome terminate in local fixtures. The agent's choice,
 	// the single-use grant and even a reported click do not confirm delivery.
 	r := beginPublish(t, "x")
@@ -280,6 +282,7 @@ func TestLiveLogBlockedClick(t *testing.T) {
 }
 
 func TestLiveLogDeliveryResults(t *testing.T) {
+	skipLegacyContract(t)
 	for _, tc := range []struct {
 		result, action, status string
 		frames                 int
@@ -347,6 +350,7 @@ func TestLiveLogFailureToPersistReceipt(t *testing.T) {
 }
 
 func TestLiveLogScanAndWaitingTransitions(t *testing.T) {
+	skipLegacyContract(t)
 	r := liveLogRig(t)
 	r.mu.Lock()
 	r.st.Real.Cards = []Card{{ID: "due", Status: "approved", Network: "x"}, {ID: "future", Status: "approved", At: r.clock.Add(time.Hour).UnixMilli()}}

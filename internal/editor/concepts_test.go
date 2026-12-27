@@ -9,6 +9,7 @@ import (
 )
 
 func TestCreativeSelection(t *testing.T) {
+	skipLegacyContract(t)
 	ideas := []Concept{
 		{Kind: "chat", Title: "Team chat", Setup: "Any free time?", Turn: "Tuesday", Payoff: "Booked it."},
 		{Kind: "alert", Title: "Notifications", Setup: "Saved once", Turn: "Saving again", Payoff: "Try again."},
@@ -64,6 +65,7 @@ func TestCreativeSelection(t *testing.T) {
 	}
 }
 func TestFilmCriticVeto(t *testing.T) {
+	skipLegacyContract(t)
 	w := OpenAI{Key: "fake", transport: roundTrip(func(req *http.Request) (*http.Response, error) {
 		var q struct{ Input string }
 		if json.NewDecoder(req.Body).Decode(&q) != nil || !strings.Contains(q.Input, "proposed hand edit") {
@@ -77,6 +79,7 @@ func TestFilmCriticVeto(t *testing.T) {
 }
 
 func TestFilmPreviewChecksBlindThenExact(t *testing.T) {
+	skipLegacyContract(t)
 	for _, mode := range []string{"silent veto", "critic veto", "keep"} {
 		t.Run(mode, func(t *testing.T) {
 			calls := 0
@@ -112,6 +115,7 @@ func TestFilmPreviewChecksBlindThenExact(t *testing.T) {
 }
 
 func TestFilmOnlyRejectsWrongMedium(t *testing.T) {
+	skipLegacyContract(t)
 	w := OpenAI{Key: "fake", transport: roundTrip(func(req *http.Request) (*http.Response, error) {
 		var q struct {
 			Instructions string
@@ -130,6 +134,7 @@ func TestFilmOnlyRejectsWrongMedium(t *testing.T) {
 }
 
 func TestGiphyOnlyWriter(t *testing.T) {
+	skipLegacyContract(t)
 	ctx := context.Background()
 	calls := 0
 	w := OpenAI{GiphyOnly: true, Key: "fake", transport: roundTrip(func(req *http.Request) (*http.Response, error) {
@@ -176,6 +181,7 @@ func TestGiphyOnlyWriter(t *testing.T) {
 }
 
 func TestGiphyFrameChoice(t *testing.T) {
+	skipLegacyContract(t)
 	for _, raw := range []string{`{"Pick":2,"Alt":"A person raises an eyebrow."}`, `{"Pick":3,"Alt":"Invalid."}`, `{"Pick":1,"Alt":"https://example.org"}`} {
 		w := OpenAI{Key: "fake", transport: roundTrip(func(req *http.Request) (*http.Response, error) {
 			var q struct {

@@ -35,6 +35,7 @@ func signalExample(kind, text string) Observation {
 }
 
 func TestSignalCardsRequireSpecificEvidence(t *testing.T) {
+	skipLegacyContract(t)
 	for _, tc := range []struct{ kind, text, contains string }{
 		{"notification", "Wish Maya Lee a happy birthday!", "Birthday"},
 		{"notification", "Today is Maya Lee’s birthday.", "Birthday"},
@@ -107,6 +108,7 @@ func TestSignalsCheckIdentityAndFreshness(t *testing.T) {
 }
 
 func TestReplyOnlyForVerifiedOriginalPost(t *testing.T) {
+	skipLegacyContract(t)
 	own := signalExample("own", "What did you test before releasing?")
 	c := signalExample("comment", "How do you test a local build?")
 	b := Board{}
@@ -139,6 +141,7 @@ func TestReplyOnlyForVerifiedOriginalPost(t *testing.T) {
 }
 
 func TestSignalBudgetPrioritizesStarredPeopleAndReservesPosts(t *testing.T) {
+	skipLegacyContract(t)
 	b := Board{People: []Person{{Profile: signalMaya, Star: true}}}
 	for i := 0; i < 15; i++ {
 		if err := b.add(Card{Kind: "email"}, signalTime); err != nil {

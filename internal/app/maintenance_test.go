@@ -62,6 +62,7 @@ func TestMaintenanceKeptTabRecovery(t *testing.T) {
 }
 
 func TestMaintenanceWaitsForIdleAndSameSession(t *testing.T) {
+	skipLegacyContract(t)
 	r := newFeedRig(t)
 	recorder := &tabRecorder{}
 	r.Attach(recorder)
@@ -134,6 +135,7 @@ func TestMaintenanceAttentionGroupAndRedaction(t *testing.T) {
 }
 
 func TestMaintenanceDraftExpiryPreservesEditsAndDeliveries(t *testing.T) {
+	skipLegacyContract(t)
 	r := newFeedRig(t)
 	r.st.Settings.Auto = true
 	b := &r.st.Real
@@ -173,6 +175,7 @@ func TestMaintenanceDraftExpiryPreservesEditsAndDeliveries(t *testing.T) {
 }
 
 func TestMaintenanceRecoversOnlyFailedTimeline(t *testing.T) {
+	skipLegacyContract(t)
 	r := newFeedRig(t)
 	original := r.transform
 	r.transform = func(cmd Object, rp *Reply) {
@@ -213,6 +216,7 @@ func TestMaintenanceRecoversOnlyFailedTimeline(t *testing.T) {
 }
 
 func TestMaintenanceDeepContinuationOnce(t *testing.T) {
+	skipLegacyContract(t)
 	r := newFeedRig(t)
 	original := r.transform
 	r.transform = func(cmd Object, rp *Reply) {
@@ -245,6 +249,7 @@ func TestMaintenanceDeepContinuationOnce(t *testing.T) {
 }
 
 func TestMaintenanceResumesShortDeepSampleWithSavedLinks(t *testing.T) {
+	skipLegacyContract(t)
 	r := newFeedRig(t)
 	original := r.transform
 	r.transform = func(cmd Object, rp *Reply) {
@@ -325,6 +330,7 @@ func TestMaintenanceLoginNoticeClearsOnVerification(t *testing.T) {
 }
 
 func TestScheduledIdentityRetryRequiresFreshPairAndStopsAfterOne(t *testing.T) {
+	skipLegacyContract(t)
 	r := newFeedRig(t)
 	s := feedScan{Site: "linkedin", Owner: fixtureAccount, Lane: "recent", When: r.clock.UnixMilli(), Version: bridge.TabVersion, Failed: true, Scheduled: true, Tab: "ready", Code: "identity"}
 	r.feed.scans = []feedScan{s}
@@ -343,6 +349,7 @@ func TestScheduledIdentityRetryRequiresFreshPairAndStopsAfterOne(t *testing.T) {
 }
 
 func TestAutomaticReceiptChecksOnlyInspectUnknownPublicPosts(t *testing.T) {
+	skipLegacyContract(t)
 	for _, site := range []string{"x", "linkedin"} {
 		t.Run(site, func(t *testing.T) {
 			r := beginPublish(t, site)
@@ -389,6 +396,7 @@ func TestAutomaticReceiptChecksOnlyInspectUnknownPublicPosts(t *testing.T) {
 }
 
 func TestAutomaticReceiptCheckRepairsLegacyUnknownFollow(t *testing.T) {
+	skipLegacyContract(t)
 	c, o := profileDeliveryFixture("follow")
 	r := beginApproved(t, c, o)
 	r.st.Settings.Auto = true

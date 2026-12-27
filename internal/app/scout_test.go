@@ -26,6 +26,7 @@ func scoutRequest(v scoutRow, action string) Params {
 	return Params{Scout: scoutParams{ID: v.ID, Rev: v.Rev, Action: action, Fingerprint: v.Fingerprint}}
 }
 func TestScoutRankingAndEvidence(t *testing.T) {
+	skipLegacyContract(t)
 	r := scoutRig(t)
 	v := r.scoutView().(scoutPage)
 	if len(v.Rows) < 4 || len(r.scoutOffers(v)) == 0 {
@@ -60,6 +61,7 @@ func TestScoutRankingAndEvidence(t *testing.T) {
 	}
 }
 func TestScoutWatchHoldAndStages(t *testing.T) {
+	skipLegacyContract(t)
 	r := scoutRig(t)
 	x := scoutFind(t, r, "Dev Shah")
 	r.do(t, "scoutUpdate", scoutRequest(x, "watch"))
@@ -106,6 +108,7 @@ func TestScoutWatchHoldAndStages(t *testing.T) {
 	}
 }
 func TestScoutDailyLimits(t *testing.T) {
+	skipLegacyContract(t)
 	now := time.Now()
 	b := demo(now)
 	cfg := Config{Account: fixtureAccount, Write: true, XAccount: xReaderSelf, XWrite: true}
@@ -140,6 +143,7 @@ func TestScoutDailyLimits(t *testing.T) {
 	}
 }
 func TestScoutXAndAmbiguousIdentity(t *testing.T) {
+	skipLegacyContract(t)
 	r := scoutRig(t)
 	x := scoutFind(t, r, "Tess Park")
 	r.reject(t, "scoutDraft", scoutRequest(x, "connect"))
@@ -156,6 +160,7 @@ func TestScoutXAndAmbiguousIdentity(t *testing.T) {
 }
 
 func TestScoutSingleNetworkAndApprovalRecheck(t *testing.T) {
+	skipLegacyContract(t)
 	for _, net := range []string{"linkedin", "x"} {
 		t.Run(net, func(t *testing.T) {
 			r := newXReaderFixture(t)

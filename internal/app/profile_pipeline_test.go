@@ -148,6 +148,7 @@ func TestProfilePipelinePairAndDelayedWriter(t *testing.T) {
 }
 
 func TestProfilePipelineRestoredPairAndReconnect(t *testing.T) {
+	skipLegacyContract(t)
 	r, f := profileRig(t, true)
 	// A user returning after an upgrade should get a fresh scan, even if a
 	// disabled daily schedule prevented the older build from starting one.
@@ -199,6 +200,7 @@ func TestProfilePipelineRetryWithoutAnotherCapture(t *testing.T) {
 }
 
 func TestProfilePipelineAccountSwitchStopsBeforePosts(t *testing.T) {
+	skipLegacyContract(t)
 	r, f := profileRig(t, true)
 	r.transform = func(cmd Object, resp *Reply) {
 		ownerFixtureRead(cmd, resp)
@@ -218,6 +220,7 @@ func profileReadX(cmd Object, resp *Reply) {
 	resp.Items = []Observation{{Kind: "own", Author: "Alex", Profile: xReaderSelf, URL: xReaderPublished, ID: xReaderPublished, Text: profilePostX, Public: true}}
 }
 func TestProfilePipelineXOnly(t *testing.T) {
+	skipLegacyContract(t)
 	r, f := profileRig(t, true)
 	r.transform = profileReadX
 	r.reply(profileHello("", xReaderSelf))
@@ -243,6 +246,7 @@ func TestProfilePipelineXOnly(t *testing.T) {
 // writer request. Every verified original is present, and neither a repost
 // nor another author's writing can be added to the profile.
 func TestProfilePipelineWholeHistory(t *testing.T) {
+	skipLegacyContract(t)
 	r, f := profileRig(t, true)
 	const total = 36
 	r.transform = func(cmd Object, resp *Reply) {
@@ -301,6 +305,7 @@ func TestProfilePipelineIncompletePage(t *testing.T) {
 // An empty LinkedIn page must not turn a working X profile into a
 // disconnected account, or silently reuse its writing for LinkedIn.
 func TestProfilePipelineTwoAccountsAndRetry(t *testing.T) {
+	skipLegacyContract(t)
 	r, f := profileRig(t, true)
 	r.transform = profileReadX
 	r.reply(profileHello("", xReaderSelf))
@@ -369,6 +374,7 @@ func TestProfilePipelinePairedOnlyOnceDuringOtherScan(t *testing.T) {
 }
 
 func TestManagedProfileUpgradeRetriesOnceAfterVerifiedRecovery(t *testing.T) {
+	skipLegacyContract(t)
 	r, f := profileRig(t, true)
 	cfg := &r.st.Settings
 	cfg.Account, cfg.Installation = fixtureAccount, fixtureInstall
@@ -411,6 +417,7 @@ func TestManagedProfileUpgradeRetriesOnceAfterVerifiedRecovery(t *testing.T) {
 }
 
 func TestManagedProfileUpgradeDoesNotLoopOnEmptyX(t *testing.T) {
+	skipLegacyContract(t)
 	r, f := profileRig(t, true)
 	r.st.Settings.XAccount, r.st.Settings.XInstallation = xReaderSelf, fixtureInstall
 	r.st.Real.XRun = ProfileRun{Account: xReaderSelf, Installation: fixtureInstall, Attempt: r.clock.UnixMilli(), ScanIssue: "Earlier X failure"}

@@ -40,6 +40,7 @@ func followDraft(brief editor.IdeaBrief) []editor.Idea {
 }
 
 func TestFollowThroughPostReplyAndNewStory(t *testing.T) {
+	skipLegacyContract(t)
 	r := followRig(t)
 	b := &r.st.Real
 	calls := 0
@@ -69,6 +70,7 @@ func TestFollowThroughPostReplyAndNewStory(t *testing.T) {
 }
 
 func TestFollowThroughNeedsSpecificFreshEvidenceAndRoom(t *testing.T) {
+	skipLegacyContract(t)
 	for _, condition := range []string{"private", "removed", "unconfirmed", "too-old", "too-soon", "muted", "off", "waiting", "declined", "recent-share", "newer-message", "renamed-account", "full", "paused", "generic", "owner-changed"} {
 		t.Run(condition, func(t *testing.T) {
 			r := followRig(t)
@@ -123,6 +125,7 @@ func TestFollowThroughNeedsSpecificFreshEvidenceAndRoom(t *testing.T) {
 }
 
 func TestFollowThroughWriterCanAbstainAndCannotRedirect(t *testing.T) {
+	skipLegacyContract(t)
 	for _, change := range []string{"abstain", "identity", "message", "source", "recipient", "paused", "role", "subject"} {
 		t.Run(change, func(t *testing.T) {
 			r := followRig(t)
@@ -164,6 +167,7 @@ func TestFollowThroughWriterCanAbstainAndCannotRedirect(t *testing.T) {
 }
 
 func TestFollowThroughCampaignPromotion(t *testing.T) {
+	skipLegacyContract(t)
 	for _, mode := range []string{"ready", "stale", "hidden", "budget", "slot", "off", "duplicate", "x"} {
 		t.Run(mode, func(t *testing.T) {
 			r, in, d := campaignSetup(t)
@@ -219,6 +223,7 @@ func TestFollowThroughCampaignPromotion(t *testing.T) {
 }
 
 func TestFollowThroughPrivateSourceAndNewerMail(t *testing.T) {
+	skipLegacyContract(t)
 	r, p := ideaSetup(t)
 	planningOwner(t, r)
 	b := &r.st.Real

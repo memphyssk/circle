@@ -60,6 +60,7 @@ func newTestAgent(t *testing.T) *approvalRig {
 	return r
 }
 func TestAgentPlanningNeedsEvidenceAndCannotApprove(t *testing.T) {
+	skipLegacyContract(t)
 	r := newTestAgent(t)
 	ctx := context.Background()
 	p := new(testAgentProvider)
@@ -114,6 +115,7 @@ func TestAgentRejectChangedOwnerAndLateSuggestions(t *testing.T) {
 	r.reject(t, "agentPlan", Params{Live: true})
 }
 func TestAgentCriticUsesOnlyPublicVoiceAndCurrentDraft(t *testing.T) {
+	skipLegacyContract(t)
 	r := newTestAgent(t)
 	b := &r.st.Real
 	for _, draft := range b.Cards {

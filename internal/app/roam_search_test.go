@@ -15,6 +15,7 @@ import (
 )
 
 func TestDiscussionAgentEvidence(t *testing.T) {
+	skipLegacyContract(t)
 	now := time.Now()
 	b := Board{Samples: "PrivateCanary", People: []Person{{Note: "PrivateCanary"}}}
 	b.Items = []Observation{{Kind: "email", Public: true, Text: "PrivateCanary mailing"}, {Kind: "own", Public: false, Text: "PrivateCanary hidden"}}

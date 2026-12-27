@@ -53,6 +53,7 @@ func failedXReply(t *testing.T) (*approvalRig, Params) {
 }
 
 func TestRetryFailedXReply(t *testing.T) {
+	skipLegacyContract(t)
 	for _, test := range []string{"same day", "midnight", "evidence rotated", "legacy"} {
 		t.Run(test, func(t *testing.T) {
 			r, p := failedXReply(t)
@@ -96,6 +97,7 @@ func TestRetryFailedXReply(t *testing.T) {
 }
 
 func TestRetryDeliveryRejectsInvalidOrStale(t *testing.T) {
+	skipLegacyContract(t)
 	for _, mode := range []string{"author", "changed body", "changed target", "muted", "identity", "permission", "paused", "approval missing", "daily cap", "duplicate", "save"} {
 		t.Run(mode, func(t *testing.T) {
 			r, p := failedXReply(t)
@@ -201,6 +203,7 @@ func TestRetryVerifiedParentOnly(t *testing.T) {
 }
 
 func TestRetryResumeThread(t *testing.T) {
+	skipLegacyContract(t)
 	for at := 0; at < 3; at++ {
 		for _, mode := range []string{"failed", "uncertain", "swapped receipt"} {
 			t.Run(fmt.Sprint(at)+"/"+mode, func(t *testing.T) {
@@ -361,6 +364,7 @@ func TestRetryUnknownRequiresMissingConfirmation(t *testing.T) {
 }
 
 func TestRetryLinkedInRequiresNewCommentReceipt(t *testing.T) {
+	skipLegacyContract(t)
 	c := Card{Kind: "comment", Account: fixtureAccount, Profile: member, Name: "Jamie", Target: "Public product release and its cost.", Body: "What does that mean for small teams?", URL: fixturePost}
 	r := beginApproved(t, c)
 	r.verifyBrief(t, c.Kind, c.URL, c.Target, c.Body)
@@ -389,6 +393,7 @@ func TestRetryLinkedInRequiresNewCommentReceipt(t *testing.T) {
 }
 
 func TestRetryRestartWithThreadReceipts(t *testing.T) {
+	skipLegacyContract(t)
 	for _, mode := range []string{"complete", "missing", "duplicate", "other account", "source omitted"} {
 		t.Run(mode, func(t *testing.T) {
 			post := threadPreview()

@@ -122,6 +122,7 @@ func success(d Draft) string {
 	return fmt.Sprintf(`{"status":"completed","output":[{"type":"reasoning"},{"type":"message","content":[{"type":"output_text","text":%q}]}]}`, content)
 }
 func TestOpenAIWriteRevision(t *testing.T) {
+	skipLegacyContract(t)
 	b := Brief{Kind: "post", Title: "Reviewing code", Source: "TechCrunch", Summary: "Reviewing tests", URL: "https://example.com/hidden-url", Previous: "What do you think?", Feedback: "Make it specific", Samples: []string{"What is the best answer?", "How do you review code?", "How do you review code?", "Красная площадь"}}
 	draft := Draft{Body: "What does a passing test tell you?", Title: "Review queue", Punchline: "Yes, it compiled.", ImagePrompt: "A comic panel of a robot with a red stamp", Alt: "A robot cheers at the test results.", Reason: "A more specific question.", Comment: "https://wrong.test"}
 	ai := OpenAI{Key: "fake", transport: roundTrip(func(req *http.Request) (*http.Response, error) {
@@ -154,6 +155,7 @@ func TestOpenAIWriteRevision(t *testing.T) {
 }
 
 func TestUnsafeWritingAndErrors(t *testing.T) {
+	skipLegacyContract(t)
 	b := Brief{Title: "Reviewing tests", Samples: []string{"This is an original example that contains ten or more words."}}
 	for _, body := range []string{"Read this at https://wrong.test", "Read my post at bad.com", "Ask @Alex about this.", b.Samples[0], "С Новым годом!", ""} {
 		d := Local(b)

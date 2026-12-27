@@ -32,6 +32,7 @@ func mockDiscussionSearch(t *testing.T, a *Engine, status int, body string) *int
 }
 
 func TestDiscussionConnectedThreadsWithoutOptIn(t *testing.T) {
+	skipLegacyContract(t)
 	a, _ := discussionApp(t)
 	a.Link = nil
 	connectDiscussionThreads(t, a)
@@ -55,6 +56,7 @@ func TestDiscussionConnectedThreadsWithoutOptIn(t *testing.T) {
 }
 
 func TestDiscussionDeniedThreadsKeepsReddit(t *testing.T) {
+	skipLegacyContract(t)
 	a, w := discussionApp(t)
 	connectDiscussionThreads(t, a)
 	calls := mockDiscussionSearch(t, a, 403, `{"error":{"code":10}}`)

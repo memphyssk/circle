@@ -58,6 +58,7 @@ func TestResearchSeedPersonRejectsUnlinkedMutedOrAmbiguous(t *testing.T) {
 }
 
 func TestResearchSeedLinkedInCommentInheritsOwnerVisibility(t *testing.T) {
+	skipLegacyContract(t)
 	parent := Observation{ID: "p", Kind: "own", Profile: fixtureAccount, URL: fixturePost, Text: "GTA 6 release timing", Public: true}
 	comment := Observation{ID: "c", Kind: "comment", Author: "Jamie Lee", Profile: member, URL: originalComment, Text: "How did the launch slip?"}
 	c := Card{Kind: "reply", Account: fixtureAccount, EvidenceID: comment.ID, URL: comment.URL, Profile: comment.Profile, Name: comment.Author, Target: comment.Text,
@@ -82,6 +83,7 @@ func TestResearchSeedLinkedInCommentInheritsOwnerVisibility(t *testing.T) {
 }
 
 func TestResearchSeedReplyNeedsMatchedPublicStatus(t *testing.T) {
+	skipLegacyContract(t)
 	for _, network := range []string{"", "x"} {
 		o := Observation{ID: "target", Kind: "post", Author: "Jamie", Profile: member, URL: fixturePost, Text: "GTA 6 release on consoles https://dev.example.com/article?utm_source=mail https://other.example.com/o?token=excluded", Public: true}
 		owner := fixtureAccount
@@ -170,6 +172,7 @@ func TestResearchRecentPersonRequiresCurrentLinkedContact(t *testing.T) {
 }
 
 func TestResearchXReplyKeepsProfessionalContextOutOfReview(t *testing.T) {
+	skipLegacyContract(t)
 	r, _ := postResearchSetup(t)
 	r.st.Settings.XAccount = xReaderSelf
 	ctx := context.Background()

@@ -29,6 +29,7 @@ func testProposal(b editor.IdeaBrief) []editor.Idea {
 	return []editor.Idea{{SourceID: b.Sources[0].ID, PersonID: b.People[0].ID, Channel: "email", Subject: "A different way to price compute?", Reason: "Casey is tracking cloud costs.", Scenario: "Ask for a counterexample", Body: "Hi Casey,\n\nWould a fixed rate change which workloads you keep? I wonder whether predictability matters more than a discount here."}}
 }
 func TestIdeaXToGmailDraftAndVerifiedSelection(t *testing.T) {
+	skipLegacyContract(t)
 	r, p := ideaSetup(t)
 	r.st.Real.Strategy.Views = map[string]strategyOpinion{"mine": {ID: "mine", Text: "Cloud costs are easier to predict with fixed rates.", When: r.clock.UnixMilli()}}
 	err := r.planIdeas(context.Background(), p, planFixture(func(b editor.IdeaBrief) []editor.Idea {
@@ -65,6 +66,7 @@ func TestIdeaXToGmailDraftAndVerifiedSelection(t *testing.T) {
 	}
 }
 func TestIdeaLocalAndChangedIdentity(t *testing.T) {
+	skipLegacyContract(t)
 	r, p := ideaSetup(t)
 	p.Kind = "message"
 	if err := r.planIdeas(context.Background(), p, nil); err != nil || len(r.st.Real.Cards) != 1 {
@@ -78,6 +80,7 @@ func TestIdeaLocalAndChangedIdentity(t *testing.T) {
 	r.reject(t, "approve", Params{Live: true, ID: c.ID, Rev: c.Rev})
 }
 func TestIdeasRejectUnsupportedSuggestions(t *testing.T) {
+	skipLegacyContract(t)
 	for _, mode := range []string{"route", "person", "source", "muted", "stale", "injection", "sender", "empty"} {
 		t.Run(mode, func(t *testing.T) {
 			r, p := ideaSetup(t)

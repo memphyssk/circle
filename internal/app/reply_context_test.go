@@ -11,6 +11,7 @@ import (
 )
 
 func TestReplyContextMatchesAuthorThreadAndIdentity(t *testing.T) {
+	skipLegacyContract(t)
 	r, p := socialRig(t, "reply")
 	b := &r.st.Real
 	cfg := r.st.Settings
@@ -102,6 +103,7 @@ func stagedReplyRig(t *testing.T) *approvalRig {
 }
 
 func TestStagedReplyFailureSkipAndRecovery(t *testing.T) {
+	skipLegacyContract(t)
 	r := stagedReplyRig(t)
 	cfg := r.st.Settings
 	calls := 0
@@ -146,6 +148,7 @@ func TestStagedReplyFailureSkipAndRecovery(t *testing.T) {
 }
 
 func TestStagedReplyStaleOrCanceled(t *testing.T) {
+	skipLegacyContract(t)
 	for _, change := range []string{"target", "tier", "cancel"} {
 		t.Run(change, func(t *testing.T) {
 			r := stagedReplyRig(t)

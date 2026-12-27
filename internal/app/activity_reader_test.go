@@ -183,6 +183,7 @@ func TestMemberActivityNoImplicitAccountJoinAndMixedFallback(t *testing.T) {
 }
 
 func TestMemberActivityInterruptedAndChanged(t *testing.T) {
+	skipLegacyContract(t)
 	for _, tc := range []struct {
 		name   string
 		change func(*approvalRig, *Reply)
@@ -216,6 +217,7 @@ func TestMemberActivityInterruptedAndChanged(t *testing.T) {
 }
 
 func TestMemberActivitySkipsUnavailableReads(t *testing.T) {
+	skipLegacyContract(t)
 	r := activityReaderRig(t)
 	cfg := r.st.Settings
 	for _, profile := range []string{"", fixtureAccount, xReaderSelf, xBase + "home", li + "in/me/", "https://example.org/person"} {

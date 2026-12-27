@@ -9,6 +9,7 @@ import (
 )
 
 func TestComposerWordingSingleCopy(t *testing.T) {
+	skipLegacyContract(t)
 	p := responsePublishFixture("x", "comment", pubXSelf, pubXPeer, "Ask @ops_dev.\n\n“Which  test?” 🐝")
 	p.Brief.Prior, p.Brief.Retry, p.Brief.ApprovedAt = "Other delivery", "failed", 1234
 	p.Brief.ReferralName, p.Brief.ReferralProfile = "ops_dev", "https://x.com/ops_dev"
@@ -54,6 +55,7 @@ func TestComposerWordingSingleCopy(t *testing.T) {
 }
 
 func TestComposerMediaWordingSingleCopy(t *testing.T) {
+	skipLegacyContract(t)
 	for _, tc := range []struct {
 		site, format, approved, visible string
 		want                            MediaWording

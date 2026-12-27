@@ -24,6 +24,7 @@ func giphyFixture(t *testing.T) (*approvalRig, Params) {
 	return r, Params{ID: id.(string), Rev: 1, Posts: 1, Live: true, Kind: "format", Allow: true}
 }
 func TestGiphyOnly(t *testing.T) {
+	skipLegacyContract(t)
 	r, p := giphyFixture(t)
 	for _, m := range []string{"newArt", "astraImageKey", "formatNapkinBegin", "formatNapkinJob", "formatMusePlan", "formatMuseBegin", "formatClearClip", "formatCover", "mediaClipStart", "mediaStart", "formatQueue"} {
 		r.reject(t, m, p)

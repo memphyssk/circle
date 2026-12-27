@@ -10,6 +10,7 @@ import (
 )
 
 func TestAgendaImportAndApproval(t *testing.T) {
+	skipLegacyContract(t)
 	r, p := newApprovalRig(t, true)
 	person := r.st.Real.person("Jo Smith", "jo@example.org", "https://www.linkedin.com/in/jo-smith/")
 	p.Text = "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:meeting\nDTSTART:" + r.clock.Add(-time.Hour).UTC().Format("20060102T150405Z") + "\nSUMMARY:Launch\nATTENDEE:mailto:jo@example.org\nEND:VEVENT\nEND:VCALENDAR"

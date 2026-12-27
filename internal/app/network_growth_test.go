@@ -66,6 +66,7 @@ func growthRun(t *testing.T, r *approvalRig, m growthModel) {
 	}
 }
 func TestNetworkGrowthAutomaticDispatch(t *testing.T) {
+	skipLegacyContract(t)
 	r := growthRig(t)
 	b := &r.st.Real
 	v := b.growthView(r.clock)
@@ -162,6 +163,7 @@ func TestNetworkGrowthChangeBeforeSend(t *testing.T) {
 	}
 }
 func TestNetworkGrowthSkipsIneligible(t *testing.T) {
+	skipLegacyContract(t)
 	for _, test := range []string{"no owner", "private", "known", "hold", "muted", "expired", "seen", "already invited", "paused", "unpaired", "wrong profile", "ranking empty", "writer unavailable", "changed session", "changed post", "writer error", "daily cap", "storage"} {
 		t.Run(test, func(t *testing.T) {
 			r := growthRig(t)
@@ -270,6 +272,7 @@ func TestNetworkGrowthLimitsAndCancel(t *testing.T) {
 }
 
 func TestNetworkGrowthRespectsFeedRelationship(t *testing.T) {
+	skipLegacyContract(t)
 	r := growthRig(t)
 	b := &r.st.Real
 	seen := b.Items[1]

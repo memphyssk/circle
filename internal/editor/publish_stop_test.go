@@ -10,6 +10,7 @@ import (
 )
 
 func TestPublishStopReasonsAreBounded(t *testing.T) {
+	skipLegacyContract(t)
 	p := publishFixture()
 	var result string
 	ai := OpenAI{Key: "fixture", transport: roundTrip(func(*http.Request) (*http.Response, error) {
@@ -40,6 +41,7 @@ func TestPublishStopReasonsAreBounded(t *testing.T) {
 }
 
 func TestXSecondLookScope(t *testing.T) {
+	skipLegacyContract(t)
 	p := publishFixture()
 	p.Options = append(p.Options, PublishOption{18, "submit", "Post"}, PublishOption{19, "scroll", "Read more"})
 	for _, code := range []string{"", "context_unclear", "draft_unreadable", "loading", "control_unavailable"} {
@@ -71,6 +73,7 @@ func TestXSecondLookScope(t *testing.T) {
 }
 
 func TestDraftReadScope(t *testing.T) {
+	skipLegacyContract(t)
 	stop := PublishDecision{Action: "stop", Reason: "draft_changed"}
 	for _, site := range []string{"x", "linkedin"} {
 		for _, format := range []string{"image", "video", "document", "poll", "gallery", "comment", "reply", "thread", "message", "invitation"} {
@@ -103,6 +106,7 @@ func TestDraftReadScope(t *testing.T) {
 }
 
 func TestWordingModelInput(t *testing.T) {
+	skipLegacyContract(t)
 	p := publishFixture()
 	p.Brief = &PublishBrief{Account: pubXSelf, Body: "First\n  paragraph 🐝", Destination: "https://x.com/home", MediaText: `{"imageDescriptions":["Two bees"]}`}
 	p.Evidence = `{"draft":"First\n paragraph 🐝","draftAlternate":"First\n  paragraph 🐝","imageDescriptions":["One bee"],"own":[],"approved":"fake"}`

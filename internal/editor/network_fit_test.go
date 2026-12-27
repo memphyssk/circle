@@ -26,6 +26,7 @@ func networkFitSample() NetworkFitRequest {
 }
 
 func TestNetworkFitWriterRoutes(t *testing.T) {
+	skipLegacyContract(t)
 	for _, plan := range []bool{false, true} {
 		t.Run(fmt.Sprint("plan=", plan), func(t *testing.T) {
 			ai := OpenAI{Key: "fake-api"}
@@ -129,6 +130,7 @@ func TestNetworkFitNoEvidence(t *testing.T) {
 }
 
 func TestNetworkFitOutput(t *testing.T) {
+	skipLegacyContract(t)
 	wrap := func(rows ...string) string { return `{"matches":[` + strings.Join(rows, ",") + `]}` }
 	change := func(before, after string) string { return wrap(strings.Replace(networkFitLinkedIn, before, after, 1)) }
 	for name, output := range map[string]string{

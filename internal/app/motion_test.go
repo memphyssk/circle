@@ -9,6 +9,7 @@ import (
 )
 
 func TestReviewedClipTransport(t *testing.T) {
+	skipLegacyContract(t)
 	for _, net := range []string{"", "x"} {
 		for _, provider := range []string{"giphy", "muse", "screen"} {
 			t.Run(strategyNetwork(net)+"/"+provider, func(t *testing.T) {

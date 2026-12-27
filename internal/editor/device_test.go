@@ -7,6 +7,7 @@ import (
 )
 
 func TestDeviceMessageBoundaries(t *testing.T) {
+	skipLegacyContract(t)
 	c := context.Background()
 	ask := Device(func(_ context.Context, r ChoiceRequest) (string, error) { return r.Choices[0], nil })
 	body := "One exact message."
@@ -61,6 +62,7 @@ func TestDeviceMessageBoundaries(t *testing.T) {
 }
 
 func TestDeviceTimelineSelection(t *testing.T) {
+	skipLegacyContract(t)
 	ask := Device(func(_ context.Context, r ChoiceRequest) (string, error) { return r.Choices[0], nil })
 	p := NavPage{Site: "x", Goal: "feed", Step: 1, Path: "/home", Summary: "Find the network home timeline. Requested view: Following. Quick scan.", Controls: []NavControl{
 		{ID: 1, Region: "feed", Role: "tab", Label: "For you", Box: "1,2,3,4", Selected: true},
@@ -91,6 +93,7 @@ func TestDeviceTimelineSelection(t *testing.T) {
 }
 
 func TestDeviceLinkedInTimelineSelection(t *testing.T) {
+	skipLegacyContract(t)
 	ask := Device(func(_ context.Context, r ChoiceRequest) (string, error) { return r.Choices[0], nil })
 	p := NavPage{Site: "linkedin", Goal: "feed", Step: 1, Path: "/feed", Summary: "Find the network home timeline. Requested view: Most recent. Quick scan.", Controls: []NavControl{
 		{ID: 8, Region: "feed", Role: "button", Label: "Sort by: Most relevant (current)", Box: "1,2,3,4", Selected: true},

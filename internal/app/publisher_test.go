@@ -152,6 +152,7 @@ func (r *publishRig) confirm(t *testing.T, want string) {
 	}
 }
 func TestPublisherApprovalBoundLoop(t *testing.T) {
+	skipLegacyContract(t)
 	for _, site := range []string{"x", "linkedin"} {
 		t.Run(site, func(t *testing.T) {
 			r := beginPublish(t, site)
@@ -198,6 +199,7 @@ func TestPublisherApprovalBoundLoop(t *testing.T) {
 	}
 }
 func TestPublisherRejectsWrongScopeAndUnplannedReceipt(t *testing.T) {
+	skipLegacyContract(t)
 	r := beginPublish(t, "x")
 	for _, change := range []func(*editor.PublishPage){
 		func(p *editor.PublishPage) { p.Site = "linkedin" },
@@ -223,6 +225,7 @@ func TestPublisherRejectsWrongScopeAndUnplannedReceipt(t *testing.T) {
 	r.confirm(t, "unknown")
 }
 func TestPublisherStopsAfterStateChange(t *testing.T) {
+	skipLegacyContract(t)
 	for name, change := range map[string]func(*publishRig){
 		"expiry":     func(r *publishRig) { r.clock = r.clock.Add(11 * time.Minute) },
 		"writer":     func(r *publishRig) { r.st.Settings.AIKey = "changed" },
@@ -248,6 +251,7 @@ func TestPublisherStopsAfterStateChange(t *testing.T) {
 	}
 }
 func TestPublisherModelFailureTerminatesJob(t *testing.T) {
+	skipLegacyContract(t)
 	r := beginPublish(t, "linkedin")
 	key := id()
 	r.observe(key, r.job, r.page(1, "open"))

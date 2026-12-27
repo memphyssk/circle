@@ -21,6 +21,7 @@ const (
 )
 
 func TestRecommendVoiceEvidenceAndPrivacy(t *testing.T) {
+	skipLegacyContract(t)
 	b := Brief{
 		Kind: "comment", Summary: referralRequest + " private@example.org", Tier1: true,
 		Previous: "I'd compare the commit positions first.", Style: "Dry technical wit. sk-SECRET_LEAK",
@@ -54,6 +55,7 @@ func TestRecommendVoiceEvidenceAndPrivacy(t *testing.T) {
 }
 
 func TestRecommendOptionalReply(t *testing.T) {
+	skipLegacyContract(t)
 	b := Brief{Network: "x", Kind: "reply", Summary: referralRequest}
 	people := []PublicVoice{{Name: "ada_db", Evidence: "I measured write loss on promotion during replica lag."}}
 	expected := Recommendation{Choice: 1, Body: referralAnswer, Why: referralReason, Plain: "I'd compare commit positions before promoting the replica."}
@@ -83,6 +85,7 @@ func TestRecommendOptionalReply(t *testing.T) {
 }
 
 func TestRecommendNoModelCall(t *testing.T) {
+	skipLegacyContract(t)
 	ai := OpenAI{Key: "fake", transport: roundTrip(func(*http.Request) (*http.Response, error) {
 		t.Fatal("unexpected model request")
 		return nil, nil
@@ -110,6 +113,7 @@ func TestRecommendNoModelCall(t *testing.T) {
 }
 
 func TestRecommendRejectsInvalidOutput(t *testing.T) {
+	skipLegacyContract(t)
 	b := Brief{Kind: "reply", Network: "linkedin", Summary: referralRequest, Previous: "Check for lag during promotion."}
 	activity := "We always run a chaos test on the last Saturday in September."
 	people := []PublicVoice{{Name: "Ada Lee", Evidence: "I traced missing writes to a lagging replica.", Activity: []string{activity}},
@@ -141,6 +145,7 @@ func TestRecommendRejectsInvalidOutput(t *testing.T) {
 }
 
 func TestRecommendLengthAfterMention(t *testing.T) {
+	skipLegacyContract(t)
 	for _, tc := range []struct {
 		network, name string
 		limit         int

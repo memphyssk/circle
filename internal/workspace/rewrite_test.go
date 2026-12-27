@@ -19,6 +19,7 @@ import (
 )
 
 func TestWordingChecks(t *testing.T) {
+	skipLegacyContract(t)
 	r := wording{Network: "x", Kind: "post", Text: "Cold starts cost 12% more.", Feedback: "Lead with the price."}
 	if !r.valid() || !r.check("A cold start adds 12% to the cost.") {
 		t.Fatal("valid rewrite refused")

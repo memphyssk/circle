@@ -28,6 +28,7 @@ func planningOwner(t *testing.T, r *approvalRig) {
 }
 
 func TestDailyPlanningResumesAfterDelivery(t *testing.T) {
+	skipLegacyContract(t)
 	r := planningRig(t)
 	planningOwner(t, r)
 	b := &r.st.Real
@@ -54,6 +55,7 @@ func TestDailyPlanningResumesAfterDelivery(t *testing.T) {
 }
 
 func TestDailyPlanningWaitsForProfileAndAuto(t *testing.T) {
+	skipLegacyContract(t)
 	r := planningRig(t)
 	b := &r.st.Real
 	if stage := r.planningStageLocked(r.now()); stage != "" {

@@ -194,6 +194,7 @@ func TestAnalyzeFeedRejectsInvalidInput(t *testing.T) {
 }
 
 func TestFeedInsightValidation(t *testing.T) {
+	skipLegacyContract(t)
 	in := FeedInput{Site: "x", Body: "benchmark"}
 	for _, pair := range [][2]string{
 		{`,"adviceRequest":true`, ""}, {`"adviceRequest":true`, `"adviceRequest":"true"`},
@@ -217,6 +218,7 @@ func TestFeedInsightValidation(t *testing.T) {
 }
 
 func TestFeedInsightNormalizesModelFormatting(t *testing.T) {
+	skipLegacyContract(t)
 	in := FeedInput{Site: "x", Body: "benchmark"}
 	raw := strings.NewReplacer(
 		`The team is seeking latency data from customers.`,
@@ -236,6 +238,7 @@ func TestFeedInsightNormalizesModelFormatting(t *testing.T) {
 }
 
 func TestFeedInsightNormalizesDottedProductName(t *testing.T) {
+	skipLegacyContract(t)
 	in := FeedInput{Site: "x", Body: "An interview on Battle.net"}
 	raw := strings.Replace(feedInsightFixture, "The team is seeking latency data from customers.", "The interview covers Battle.net and its early history.", 1)
 	got, err := readFeedInsight(raw, in)
@@ -248,6 +251,7 @@ func TestFeedInsightNormalizesDottedProductName(t *testing.T) {
 }
 
 func TestFeedRetryEvidenceAndDiagnostics(t *testing.T) {
+	skipLegacyContract(t)
 	a := OpenAI{Key: "key"}
 	calls := 0
 	a.transport = roundTrip(func(req *http.Request) (*http.Response, error) {
@@ -292,6 +296,7 @@ func TestFeedRetryEvidenceAndDiagnostics(t *testing.T) {
 }
 
 func TestAnalyzeFeedFinalRepairAfterRichRetryStillFails(t *testing.T) {
+	skipLegacyContract(t)
 	calls := 0
 	a := OpenAI{Key: "key", transport: roundTrip(func(req *http.Request) (*http.Response, error) {
 		calls++

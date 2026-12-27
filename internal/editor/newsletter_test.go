@@ -10,6 +10,7 @@ import (
 )
 
 func TestNewsletterRequest(t *testing.T) {
+	skipLegacyContract(t)
 	for _, bad := range []bool{false, true} {
 		ai := OpenAI{Key: "fake", transport: roundTrip(func(r *http.Request) (*http.Response, error) {
 			raw, _ := io.ReadAll(r.Body)

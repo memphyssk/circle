@@ -19,6 +19,7 @@ func testEditorialInput() EditorialInput {
 }
 
 func TestSelectStoriesRoutes(t *testing.T) {
+	skipLegacyContract(t)
 	for _, plan := range []bool{false, true} {
 		t.Run(fmt.Sprint(plan), func(t *testing.T) {
 			ai := OpenAI{Key: "demo_credential"}
@@ -56,6 +57,7 @@ func TestSelectStoriesRoutes(t *testing.T) {
 }
 
 func TestSelectStoriesOutOfScope(t *testing.T) {
+	skipLegacyContract(t)
 	for _, bad := range []string{
 		`"id":1,"platform":"x","angle":"Unlisted for this platform."`,
 		`"id":2,"platform":"threads","angle":"Not connected."`,

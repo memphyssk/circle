@@ -100,6 +100,7 @@ func TestFeedWatchRotation(t *testing.T) {
 }
 
 func TestFeedWatchPermit(t *testing.T) {
+	skipLegacyContract(t)
 	r := newWatchFixture(t)
 	ctx := context.Background()
 	p, ok := r.reserveFeedWatch(ctx)

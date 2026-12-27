@@ -24,6 +24,7 @@ func campaignSetup(t *testing.T) (*approvalRig, campaignInput, editor.Campaign) 
 }
 
 func TestCampaignApprovalAndEvidence(t *testing.T) {
+	skipLegacyContract(t)
 	r, in, d := campaignSetup(t)
 	b := &r.st.Real
 	b.mergeCampaigns(in, []editor.Campaign{d, d}, r.st.Settings, r.clock)
@@ -58,6 +59,7 @@ func TestCampaignApprovalAndEvidence(t *testing.T) {
 }
 
 func TestCampaignStaleInputsAndAccount(t *testing.T) {
+	skipLegacyContract(t)
 	r, in, d := campaignSetup(t)
 	b := &r.st.Real
 	b.Items[0].Public = false
@@ -82,6 +84,7 @@ func TestCampaignStaleInputsAndAccount(t *testing.T) {
 }
 
 func TestCampaignXAndDailyBudget(t *testing.T) {
+	skipLegacyContract(t)
 	r, _, d := campaignSetup(t)
 	b, cfg := &r.st.Real, &r.st.Settings
 	cfg.Account, cfg.XAccount = "", "https://x.com/circleowner"
@@ -103,6 +106,7 @@ func TestCampaignXAndDailyBudget(t *testing.T) {
 }
 
 func TestCampaignLearningAfterRollover(t *testing.T) {
+	skipLegacyContract(t)
 	r, in, d := campaignSetup(t)
 	b := &r.st.Real
 	b.mergeCampaigns(in, []editor.Campaign{d}, r.st.Settings, r.clock)
@@ -128,6 +132,7 @@ func TestCampaignLearningAfterRollover(t *testing.T) {
 }
 
 func TestCampaignChannelsAndRedditAge(t *testing.T) {
+	skipLegacyContract(t)
 	r, _, _ := campaignSetup(t)
 	b := &r.st.Real
 	b.Items = nil

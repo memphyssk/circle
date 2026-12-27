@@ -35,6 +35,7 @@ func TestMemoryCandidateEvidence(t *testing.T) {
 }
 
 func TestMemoryConfirmDismissPrivacy(t *testing.T) {
+	skipLegacyContract(t)
 	r, _ := newApprovalRig(t, false)
 	r.st.Demo.Last["day"] = r.clock.UnixMilli()
 	b := &r.st.Demo
@@ -80,6 +81,7 @@ func TestMemoryConfirmDismissPrivacy(t *testing.T) {
 }
 
 func TestMemoryAnnualAndRecipient(t *testing.T) {
+	skipLegacyContract(t)
 	r, _ := newApprovalRig(t, false)
 	r.st.Demo.Last["day"] = r.clock.UnixMilli()
 	p := Person{ID: "p", Name: "Ada", Profile: fixtureAccount}

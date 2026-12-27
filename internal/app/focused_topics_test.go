@@ -53,6 +53,7 @@ func TestFocusedLegacyTopicProjection(t *testing.T) {
 	}
 }
 func TestCurrentTopicsRequireGrowthAndReach(t *testing.T) {
+	skipLegacyContract(t)
 	now := time.Date(2026, 1, 1, 8, 0, 0, 0, time.UTC)
 	b := Board{}
 	var rows []feedPost

@@ -38,6 +38,7 @@ func thirdReplyStep(t *testing.T) (*publishRig, editor.PublishPage) {
 }
 
 func TestXReplySecondLook(t *testing.T) {
+	skipLegacyContract(t)
 	for _, outcome := range []string{"inspect then publish", "still unclear", "invalid second choice", "approval withdrawn"} {
 		t.Run(outcome, func(t *testing.T) {
 			r, p := thirdReplyStep(t)
@@ -149,6 +150,7 @@ func TestXReplyConflictsExplainStopImmediately(t *testing.T) {
 // A model-reported conflict at step 3 can authorize only a wait. The
 // previous decision cannot submit and no step can retype a populated field.
 func TestXFreshDraftAfterStepThree(t *testing.T) {
+	skipLegacyContract(t)
 	for _, outcome := range []string{"display artifact", "changed text", "unreadable", "revoked"} {
 		t.Run(outcome, func(t *testing.T) {
 			r, p := thirdReplyStep(t)

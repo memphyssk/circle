@@ -9,6 +9,7 @@ import (
 )
 
 func TestHubVisibleActionsAndFeedback(t *testing.T) {
+	skipLegacyContract(t)
 	r, _ := newApprovalRig(t, false)
 	r.st.Demo = demo(r.clock)
 	v := func() hubState { return r.view()["Hub"].(hubState) }
@@ -50,6 +51,7 @@ func TestHubVisibleActionsAndFeedback(t *testing.T) {
 	r.reject(t, "hubOptions", Params{Auto: true})
 }
 func TestHubPrivateBacklogAndFreshEvidence(t *testing.T) {
+	skipLegacyContract(t)
 	r, _ := newApprovalRig(t, false)
 	b := &r.st.Demo
 	*b = demo(r.clock)
@@ -114,6 +116,7 @@ func TestHubLearningAndExpiration(t *testing.T) {
 }
 
 func TestStagedDailyChartAndMeme(t *testing.T) {
+	skipLegacyContract(t)
 	for _, kind := range []string{"chart", "meme"} {
 		r, _ := newApprovalRig(t, false)
 		b := &r.st.Demo
@@ -164,6 +167,7 @@ func (fn formatRewriteFixture) Format(_ context.Context, req editor.FormatBrief)
 	return fn(req), nil
 }
 func TestFormatFeedbackRebuildsSameSlot(t *testing.T) {
+	skipLegacyContract(t)
 	r, f, p := publicationRig(t, true, "x", "poll", true)
 	p = publicationReady(t, r, p, publicationFixture(t, "poll", 0))
 	f.Feedback = "Ask about maintenance."

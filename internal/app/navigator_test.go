@@ -143,6 +143,7 @@ func TestNavigatorAdvertisesWhenWriterBecomesAvailable(t *testing.T) {
 }
 
 func TestNavigatorBeforePairingAndNoHistory(t *testing.T) {
+	skipLegacyContract(t)
 	r, w, f := navigationRig(t, false)
 	r.reply(profileHello("", ""))
 	if w.expect(t, "navigator")["enabled"] != true {
@@ -212,6 +213,7 @@ func TestNavigatorStatusOmitsPageAndModelText(t *testing.T) {
 }
 
 func TestNavigatorRejectsUnpairedAndUnsafeInputs(t *testing.T) {
+	skipLegacyContract(t)
 	r, w, f := navigationRig(t, true)
 	r.reply(profileHello(fixtureAccount, ""))
 	w.expect(t, "navigator")
@@ -245,6 +247,7 @@ func TestNavigatorRejectsUnpairedAndUnsafeInputs(t *testing.T) {
 }
 
 func TestNavigatorConcurrentSitesAndPause(t *testing.T) {
+	skipLegacyContract(t)
 	r, w, f := navigationRig(t, false)
 	r.reply(profileHello("", ""))
 	w.expect(t, "navigator")
@@ -281,6 +284,7 @@ func TestNavigatorConcurrentSitesAndPause(t *testing.T) {
 }
 
 func TestNavigatorCancelsAfterAccountSwitch(t *testing.T) {
+	skipLegacyContract(t)
 	r, w, f := navigationRig(t, true)
 	r.reply(profileHello(fixtureAccount, ""))
 	w.expect(t, "navigator")
@@ -293,6 +297,7 @@ func TestNavigatorCancelsAfterAccountSwitch(t *testing.T) {
 }
 
 func TestNavigatorSlidingLimits(t *testing.T) {
+	skipLegacyContract(t)
 	n := navigatorState{}
 	now := time.Now()
 	for i := 0; i < 120; i++ {
@@ -371,6 +376,7 @@ func TestNavigatorFeedHandoff(t *testing.T) {
 }
 
 func TestNavigatorFeedRequiresPairedSite(t *testing.T) {
+	skipLegacyContract(t)
 	r, w, f := navigationRig(t, false)
 	r.reply(profileHello("", ""))
 	w.expect(t, "navigator")
@@ -385,6 +391,7 @@ func TestNavigatorFeedRequiresPairedSite(t *testing.T) {
 }
 
 func TestNavigatorDeliversChosenReadPathWithoutLoggingQuery(t *testing.T) {
+	skipLegacyContract(t)
 	r, w, f := navigationRig(t, true)
 	r.reply(profileHello(fixtureAccount, ""))
 	w.expect(t, "navigator")

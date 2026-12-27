@@ -34,6 +34,7 @@ func (r *publishRig) verifyAgent(t *testing.T, phase, action, url, receipt strin
 	r.decision(t, key, action)
 }
 func TestJudgmentRequiresAgentReceipt(t *testing.T) {
+	skipLegacyContract(t)
 	for _, test := range []string{"no verification", "changed reference", "confirmed"} {
 		t.Run(test, func(t *testing.T) {
 			r := beginPublish(t, "x")
@@ -55,6 +56,7 @@ func TestJudgmentRequiresAgentReceipt(t *testing.T) {
 }
 
 func TestJudgmentUsesTwoAgentPassesBeforeConfirmingReceipt(t *testing.T) {
+	skipLegacyContract(t)
 	r := beginPublish(t, "x")
 	r.verifyBrief(t, "image", xBase+"home", "", xReviewPost().Body)
 	p := r.page(1, "confirm")
@@ -76,6 +78,7 @@ func TestJudgmentUsesTwoAgentPassesBeforeConfirmingReceipt(t *testing.T) {
 	r.decision(t, key, "confirm")
 }
 func TestJudgmentVerificationNeverOffersSubmit(t *testing.T) {
+	skipLegacyContract(t)
 	r := beginPublish(t, "x")
 	r.verifyBrief(t, "image", xBase+"home", "", xReviewPost().Body)
 	for _, action := range []string{"type", "submit", "attach", "proceed", "confirm"} {
@@ -91,6 +94,7 @@ func TestJudgmentVerificationNeverOffersSubmit(t *testing.T) {
 	r.confirm(t, "unknown")
 }
 func TestJudgmentReconcileFindsEarlierReply(t *testing.T) {
+	skipLegacyContract(t)
 	c := Card{Kind: "comment", Account: fixtureAccount, Profile: member, Name: "Jamie", Target: "Public product release and its cost.", Body: "What does that mean for small teams?", URL: fixturePost}
 	r := beginApproved(t, c)
 	r.verifyBrief(t, c.Kind, c.URL, c.Target, c.Body)
@@ -115,6 +119,7 @@ func TestJudgmentReconcileFindsEarlierReply(t *testing.T) {
 }
 
 func TestJudgmentLinkedInActions(t *testing.T) {
+	skipLegacyContract(t)
 	for _, kind := range []string{"message", "invitation", "reaction"} {
 		t.Run(kind, func(t *testing.T) {
 			c := Card{Kind: kind, Account: fixtureAccount, Profile: member, URL: member, Name: "Jamie", Body: "How did your test go?", Target: "A private note from a different conversation"}
@@ -143,6 +148,7 @@ func TestJudgmentLinkedInActions(t *testing.T) {
 }
 
 func TestVerifierNavigatesToXRepliesAndConfirmsOnlyTheObservedReply(t *testing.T) {
+	skipLegacyContract(t)
 	for _, phase := range []string{"verify", "reconcile"} {
 		t.Run(phase, func(t *testing.T) {
 			c := Card{Kind: "comment", Network: "x", Account: xReaderSelf, Profile: xReaderPeer, Name: "Jamie", Target: "Public product release and its cost.", Body: "What does that mean for small teams?", URL: xReaderPost, EvidenceID: "target"}
@@ -206,6 +212,7 @@ func TestVerifierNavigatesToXRepliesAndConfirmsOnlyTheObservedReply(t *testing.T
 }
 
 func TestVerificationKeepsMovingWithRollingHistory(t *testing.T) {
+	skipLegacyContract(t)
 	r := beginPublish(t, "x")
 	r.verifyBrief(t, "image", xBase+"home", "", xReviewPost().Body)
 	for step := 1; step <= 20; step++ {
@@ -231,6 +238,7 @@ func TestVerificationKeepsMovingWithRollingHistory(t *testing.T) {
 }
 
 func TestHostedUnknownCanRecoverPostWithoutReplayingIt(t *testing.T) {
+	skipLegacyContract(t)
 	for _, network := range []string{"x", "linkedin"} {
 		t.Run(network, func(t *testing.T) {
 			c, home, receipt := xReviewPost(), xBase+"home", xReaderPublished

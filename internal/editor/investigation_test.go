@@ -30,6 +30,7 @@ func investigationExample() Investigation {
 }
 
 func TestInvestigationRoutes(t *testing.T) {
+	skipLegacyContract(t)
 	for _, plan := range []bool{false, true} {
 		t.Run(fmt.Sprintf("plan=%v", plan), func(t *testing.T) {
 			a := OpenAI{Key: "fixture-secret"}

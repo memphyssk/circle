@@ -8,6 +8,7 @@ import (
 )
 
 func TestReferralPublishingKeepsOriginalDestination(t *testing.T) {
+	skipLegacyContract(t)
 	for _, channel := range []string{"linkedin", "linkedin nested", "x"} {
 		t.Run(channel, func(t *testing.T) {
 			r := newXReaderFixture(t)

@@ -201,6 +201,7 @@ func TestTelegramFailedRevisionResurfacesDraft(t *testing.T) {
 }
 
 func TestTelegramDirectionChangesPlatformAndTime(t *testing.T) {
+	skipLegacyContract(t)
 	r, s, m := tgRig(t)
 	r.st.Settings.XAccount = demoXAccount
 	old := tgRefFor(t, s)

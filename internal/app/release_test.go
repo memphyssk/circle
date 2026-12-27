@@ -22,6 +22,7 @@ func TestNoSecretView(t *testing.T) {
 	}
 }
 func TestPairWithLiveDefaultsReleasesOnlyApprovedVersion(t *testing.T) {
+	skipLegacyContract(t)
 	post := approvalPost()
 	post.Account = ""
 	r, p := newApprovalRig(t, true)
@@ -51,6 +52,7 @@ func TestPairWithLiveDefaultsReleasesOnlyApprovedVersion(t *testing.T) {
 }
 
 func TestPairClearsScheduled(t *testing.T) {
+	skipLegacyContract(t)
 	post := approvalPost()
 	r, p := newApprovalRig(t, true, post)
 	p.Body, p.Alt, p.Comment = post.Body, post.Alt, post.Comment

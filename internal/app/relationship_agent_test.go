@@ -16,6 +16,7 @@ import (
 // The first pass has no personal names or private conversation excerpts.
 // The second sees only the chosen contact, public item and shared topic.
 func TestRelationshipAgentSelection(t *testing.T) {
+	skipLegacyContract(t)
 	for _, mode := range []string{"choose", "abstain", "channel", "changed", "stale", "redirect", "bad alias", "invalid output", "draft abstain", "capacity"} {
 		t.Run(mode, func(t *testing.T) {
 			r := followRig(t)

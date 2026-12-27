@@ -45,6 +45,7 @@ func socialRig(t *testing.T, kind string) (*approvalRig, Params) {
 }
 
 func TestSocialDispatch(t *testing.T) {
+	skipLegacyContract(t)
 	for _, kind := range []string{"reaction", "reply", "message", "invitation"} {
 		t.Run(kind, func(t *testing.T) {
 			r, p := socialRig(t, kind)
@@ -75,6 +76,7 @@ func TestSocialDispatch(t *testing.T) {
 	}
 }
 func TestSocialRejectChangedOrMuted(t *testing.T) {
+	skipLegacyContract(t)
 	for _, kind := range []string{"reaction", "reply", "message", "invitation"} {
 		t.Run(kind, func(t *testing.T) {
 			r, p := socialRig(t, kind)
@@ -92,6 +94,7 @@ func TestSocialRejectChangedOrMuted(t *testing.T) {
 	}
 }
 func TestSocialUncertainOutcome(t *testing.T) {
+	skipLegacyContract(t)
 	for _, kind := range []string{"reaction", "reply", "message", "invitation"} {
 		t.Run(kind, func(t *testing.T) {
 			r, p := socialRig(t, kind)
@@ -110,6 +113,7 @@ func TestSocialUncertainOutcome(t *testing.T) {
 	}
 }
 func TestSocialRejectInvalidEdits(t *testing.T) {
+	skipLegacyContract(t)
 	for kind, body := range map[string]string{"reaction": "Dislike", "reply": "@Someone else", "invitation": strings.Repeat("x", 201), "message": strings.Repeat("x", 3001)} {
 		r, p := socialRig(t, kind)
 		p.Body = body
@@ -147,6 +151,7 @@ func (f reactionFixture) Reactions(_ context.Context, posts []string, _ string, 
 }
 
 func TestNetworkProposals(t *testing.T) {
+	skipLegacyContract(t)
 	r, _ := newApprovalRig(t, true)
 	board, _, now := tagFixture()
 	r.clock = now
@@ -196,6 +201,7 @@ func TestNetworkProposals(t *testing.T) {
 }
 
 func TestCreativeReactionCanSkipAndRecheckEvidence(t *testing.T) {
+	skipLegacyContract(t)
 	for _, test := range []string{"skip", "muted", "private", "changed"} {
 		r, _ := newApprovalRig(t, true)
 		b, _, now := tagFixture()

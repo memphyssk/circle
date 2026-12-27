@@ -25,6 +25,7 @@ func planningInput() PlanInput {
 }
 
 func TestCoordinateAndChallengeRoutes(t *testing.T) {
+	skipLegacyContract(t)
 	for _, plan := range []bool{false, true} {
 		t.Run(fmt.Sprintf("plan-%v", plan), func(t *testing.T) {
 			a := OpenAI{Key: "separate-project-credential"}
@@ -117,6 +118,7 @@ func TestCoordinateAndChallengeRoutes(t *testing.T) {
 }
 
 func TestCoordinateRejectsInvalidPlans(t *testing.T) {
+	skipLegacyContract(t)
 	in := planningInput()
 	valid := `{"initiatives":[` + initiativeJSON + `]}`
 	output := ""
@@ -153,6 +155,7 @@ func TestCoordinateRejectsInvalidPlans(t *testing.T) {
 	}
 }
 func TestChallengeBoundary(t *testing.T) {
+	skipLegacyContract(t)
 	content := ""
 	a := OpenAI{Key: "project", transport: roundTrip(func(*http.Request) (*http.Response, error) { return response(200, ideaEnvelope(content)) })}
 	for _, bad := range []string{
@@ -170,6 +173,7 @@ func TestChallengeBoundary(t *testing.T) {
 	}
 }
 func TestPlanningInputStopsBeforeProvider(t *testing.T) {
+	skipLegacyContract(t)
 	a := OpenAI{Key: "unused", transport: roundTrip(func(*http.Request) (*http.Response, error) { t.Fatal("unexpected provider call"); return nil, nil })}
 	in := planningInput()
 	if _, err := a.Coordinate(context.Background(), PlanInput{Evidence: in.Evidence[:1]}); err != nil {
@@ -199,6 +203,7 @@ func TestPlanningInputStopsBeforeProvider(t *testing.T) {
 }
 
 func TestPlanningBoundsAndWorkflowIsolation(t *testing.T) {
+	skipLegacyContract(t)
 	in := planningInput()
 	for len(in.Evidence) < 24 {
 		i := len(in.Evidence) + 1

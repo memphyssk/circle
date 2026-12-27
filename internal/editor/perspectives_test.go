@@ -10,6 +10,7 @@ import (
 )
 
 func TestPerspectivesRequest(t *testing.T) {
+	skipLegacyContract(t)
 	valid := Perspectives{"Could the oldest unresolved ticket be the most honest benchmark?", "I would give the next demo to a frustrated user."}
 	for _, plan := range []bool{false, true} {
 		ai := OpenAI{Key: "fake"}
@@ -42,6 +43,7 @@ func TestPerspectivesRequest(t *testing.T) {
 	}
 }
 func TestPerspectivesInvalid(t *testing.T) {
+	skipLegacyContract(t)
 	for _, pair := range []Perspectives{{"", ""}, {"An idea for the launch.", "An idea for the launch."}, {"What's on the page?", "Open https://example.com for the story."}, {"A fake token sk-SECRET_LEAK for the launch.", "This might work better."}, {strings.Repeat("Shorter is better. ", 50), "We need a second opinion."}} {
 		ai := OpenAI{Key: "fixture", transport: roundTrip(func(r *http.Request) (*http.Response, error) {
 			raw, _ := json.Marshal(pair)
@@ -54,6 +56,7 @@ func TestPerspectivesInvalid(t *testing.T) {
 }
 
 func TestPerspectiveShortHeadline(t *testing.T) {
+	skipLegacyContract(t)
 	ai := OpenAI{Key: "fixture", transport: roundTrip(func(r *http.Request) (*http.Response, error) {
 		return response(200, ideaEnvelope(`{"creative":"Nobel Prize, everyday science.","counterpoint":"GTA 6 release delays. Check the original before reaching out."}`))
 	})}

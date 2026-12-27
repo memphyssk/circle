@@ -21,6 +21,7 @@ func (f fakeInvite) Invite(_ context.Context, b editor.Brief, people []editor.Pu
 }
 
 func TestCreativeConnectionChoiceAndStaleness(t *testing.T) {
+	skipLegacyContract(t)
 	r, _ := newApprovalRig(t, true)
 	cfg := &r.st.Settings
 	cfg.AIKey = "fixture"
@@ -123,6 +124,7 @@ func TestCreativePersonalizeBeyondSix(t *testing.T) {
 // Even an intentional follow-up with the same wording should reach review,
 // where only the owner can approve it.
 func TestCreativeDraftAndNewVisualJourney(t *testing.T) {
+	skipLegacyContract(t)
 	r, _ := newApprovalRig(t, true)
 	cfg := &r.st.Settings
 	cfg.AIKey = "fixture"

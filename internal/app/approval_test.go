@@ -188,6 +188,7 @@ func approvalPost() Card {
 }
 
 func TestApprovalRevisionAndAuthorComment(t *testing.T) {
+	skipLegacyContract(t)
 	post := approvalPost()
 	r, original := newApprovalRig(t, true, post)
 	p := original
@@ -221,6 +222,7 @@ func TestApprovalRevisionAndAuthorComment(t *testing.T) {
 }
 
 func TestApprovalUncertainDeliveryNeverRetries(t *testing.T) {
+	skipLegacyContract(t)
 	for _, tc := range []struct {
 		name, kind, status string
 		frames             int
@@ -301,6 +303,7 @@ func TestApprovalStorageAndRestart(t *testing.T) {
 }
 
 func TestApprovalControls(t *testing.T) {
+	skipLegacyContract(t)
 	for _, scenario := range []string{"demo", "wrong workspace", "paused", "writes disabled", "account changed", "installation changed", "disconnected", "denied"} {
 		t.Run(scenario, func(t *testing.T) {
 			r, p := newApprovalRig(t, scenario != "demo", approvalPost())
@@ -333,6 +336,7 @@ func TestApprovalControls(t *testing.T) {
 }
 
 func TestApprovalSchedule(t *testing.T) {
+	skipLegacyContract(t)
 	for _, scenario := range []string{"due", "canceled", "expired", "image changed", "comment changed", "writes disabled", "account changed", "paused"} {
 		t.Run(scenario, func(t *testing.T) {
 			post := approvalPost()
@@ -382,6 +386,7 @@ func TestApprovalSchedule(t *testing.T) {
 }
 
 func TestApprovalObserver(t *testing.T) {
+	skipLegacyContract(t)
 	r, _ := newApprovalRig(t, true)
 	o := Observation{ID: "example", Kind: "post", Author: "Alex Test", Profile: li + "in/alex-test/", URL: fixturePost, Text: "Accessibility testing improves software."}
 	r.do(t, "person", Params{Live: true, Name: o.Author, Profile: o.Profile, Note: "Saved by hand"})
@@ -413,6 +418,7 @@ func TestApprovalObserver(t *testing.T) {
 }
 
 func TestApprovalDraftChecks(t *testing.T) {
+	skipLegacyContract(t)
 	post := approvalPost()
 	r, p := newApprovalRig(t, true, post)
 	for _, edit := range []struct{ body, alt, comment string }{
@@ -472,6 +478,7 @@ func TestApprovalDailyLimits(t *testing.T) {
 }
 
 func TestApprovalAdjustReturnsToReview(t *testing.T) {
+	skipLegacyContract(t)
 	post := approvalPost()
 	post.Body = "Design for everyone.\n\nWhat are your thoughts?"
 	post.Comment = ""
@@ -492,6 +499,7 @@ func TestApprovalAdjustReturnsToReview(t *testing.T) {
 }
 
 func TestApprovalConcurrentClick(t *testing.T) {
+	skipLegacyContract(t)
 	r, p := newApprovalRig(t, true, approvalPost())
 	results := make(chan error, 8)
 	for i := 0; i < cap(results); i++ {

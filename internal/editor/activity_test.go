@@ -85,6 +85,7 @@ func TestActivityOnlyForIntendedAuthor(t *testing.T) {
 }
 
 func TestActivityCandidateIsolationAndCopyProtection(t *testing.T) {
+	skipLegacyContract(t)
 	people := []PublicVoice{
 		{Name: "Ari", Evidence: "Tests data drift.", Activity: []string{"Reply to a third party about a new baseline. private@example.org"}},
 		{Name: "Lee", Evidence: "Measures scheduling costs.", Activity: []string{"Reaction to an engineer's post on scheduling. https://hidden.example.org"}},

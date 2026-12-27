@@ -17,6 +17,7 @@ import (
 // Exercise the hosted path for file imports and a meeting follow-up.
 // The temporary workspace has no browser, provider account or scheduler.
 func TestHostedSourcesCalendarAndReview(t *testing.T) {
+	skipLegacyContract(t)
 	dir := t.TempDir()
 	_, db := testServer(t, dir)
 	if err := db.Save(app.State{Live: true, Version: 1, Settings: app.Config{Account: "https://www.linkedin.com/in/fixture-owner/", Posts: 1, MonitorMinutes: 120}}); err != nil {

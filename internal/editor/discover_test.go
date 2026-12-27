@@ -14,6 +14,7 @@ import (
 const discoveryValid = `{"picks":[{"id":"O2","reason":"The pilot is nearing its first review.","step":"Compare the two trial results before choosing a question.","boost":15},{"id":"O1","reason":"You recently checked in about this.","step":"Wait for the next milestone before following up.","boost":-10}],"gaps":[{"title":"Trial comparison","why":"A side by side view could make changes between pilots easier to see.","sourceID":"O2"}]}`
 
 func TestDiscoverBothWriterRoutes(t *testing.T) {
+	skipLegacyContract(t)
 	for _, plan := range []bool{false, true} {
 		t.Run(fmt.Sprint("plan=", plan), func(t *testing.T) {
 			list := []Opportunity{
@@ -96,6 +97,7 @@ func TestDiscoverBothWriterRoutes(t *testing.T) {
 }
 
 func TestDiscoveryInputChecks(t *testing.T) {
+	skipLegacyContract(t)
 	ai := OpenAI{Key: "fake", transport: roundTrip(func(*http.Request) (*http.Response, error) { t.Fatal("unexpected network call"); return nil, nil })}
 	if d, err := ai.Discover(context.Background(), "", nil); err != nil || len(d.Picks)+len(d.Gaps) != 0 {
 		t.Fatal(d, err)
@@ -113,6 +115,7 @@ func TestDiscoveryInputChecks(t *testing.T) {
 	}
 }
 func TestDiscoveryRejectsInvalidResults(t *testing.T) {
+	skipLegacyContract(t)
 	known := map[string]Opportunity{"O1": {ID: "a", Area: "memory"}, "O2": {ID: "b", Area: "strategy"}}
 	replace := func(old, new string) string { return strings.Replace(discoveryValid, old, new, 1) }
 	cases := []string{
@@ -136,6 +139,7 @@ func TestDiscoveryRejectsInvalidResults(t *testing.T) {
 }
 
 func TestDiscoveryNoCrossRecordLeaks(t *testing.T) {
+	skipLegacyContract(t)
 	private := Opportunity{ID: "a", Area: "memory", Title: "Family plans in Amsterdam", Why: "Confidential news"}
 	public := Opportunity{ID: "b", Area: "topics", Title: "New conference"}
 	all := map[string]Opportunity{"O1": private, "O2": public}

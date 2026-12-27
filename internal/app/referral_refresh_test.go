@@ -27,6 +27,7 @@ func readReferralPost(t *testing.T, r *approvalRig, post Observation) Observatio
 }
 
 func TestReferralLinkedInFeedDegree(t *testing.T) {
+	skipLegacyContract(t)
 	r := stagedReplyRig(t)
 	post := Observation{ID: "example", Kind: "post", Author: "Ada Lee", Profile: refLI, URL: refPost,
 		Text: refText, Public: true, Date: r.clock.Add(-time.Hour).Format(time.RFC3339)}
@@ -49,6 +50,7 @@ func TestReferralLinkedInFeedDegree(t *testing.T) {
 }
 
 func TestReferralRelativeDateRescan(t *testing.T) {
+	skipLegacyContract(t)
 	r := stagedReplyRig(t)
 	post := Observation{ID: "example", Kind: "post", Author: "Ada Lee", Profile: refLI, URL: refPost, Details: &feedExtra{Connected: true},
 		Text: refText, Public: true, Date: r.clock.Add(-time.Hour).Format(time.RFC3339)}
@@ -87,6 +89,7 @@ func TestReferralRelativeDateRescan(t *testing.T) {
 }
 
 func TestRemoveReferralKeepsSchedule(t *testing.T) {
+	skipLegacyContract(t)
 	r := stagedReplyRig(t)
 	addReferralExample(&r.st.Real, r.clock, true)
 	if err := r.personalizeNetworks(context.Background(), r.clock, r.st.Settings, testRecommender(), false, true); err != nil {

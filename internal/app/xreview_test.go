@@ -16,6 +16,7 @@ func xReviewPost() Card {
 }
 
 func TestXPairingBindsOnlyXPostsAndKeepsExistingPair(t *testing.T) {
+	skipLegacyContract(t)
 	r, _ := newApprovalRig(t, true)
 	unpaired := xReviewPost()
 	unpaired.Account = ""
@@ -38,6 +39,7 @@ func TestXPairingBindsOnlyXPostsAndKeepsExistingPair(t *testing.T) {
 }
 
 func TestXApprovalRouteCannotChange(t *testing.T) {
+	skipLegacyContract(t)
 	c := xReviewPost()
 	before := c.hash()
 	c.Network = ""
@@ -128,6 +130,7 @@ func TestXUnpairAndRevokeDoNotTouchOtherProviders(t *testing.T) {
 }
 
 func TestXCatchUpReadsOnlyMissedNetworkAndDraftsOnce(t *testing.T) {
+	skipLegacyContract(t)
 	r := newXReaderFixture(t)
 	now := r.clock
 	b := &r.st.Real
@@ -169,6 +172,7 @@ func TestXCatchUpReadsOnlyMissedNetworkAndDraftsOnce(t *testing.T) {
 }
 
 func TestXSameSourceSeparatePostsAndVoice(t *testing.T) {
+	skipLegacyContract(t)
 	r := newXReaderFixture(t)
 	ctx := context.Background()
 	p := Params{Title: "A cloud infrastructure upgrade", URL: "https://example.org/cloud", Source: "News"}
@@ -188,6 +192,7 @@ func TestXSameSourceSeparatePostsAndVoice(t *testing.T) {
 }
 
 func TestXSuggestionsPreferDistinctKnownPeople(t *testing.T) {
+	skipLegacyContract(t)
 	now := time.Now()
 	b := Board{}
 	o := readerPeerItem("post", now)

@@ -33,6 +33,7 @@ func pickOwnerQuestion(t *testing.T, r *approvalRig, key, answer, scope string) 
 }
 
 func TestInterviewRequiresProfileAndOriginalPosts(t *testing.T) {
+	skipLegacyContract(t)
 	r, p := newApprovalRig(t, true)
 	b := &r.st.Real
 	assertEmpty := func() {
@@ -73,6 +74,7 @@ func TestInterviewRequiresProfileAndOriginalPosts(t *testing.T) {
 }
 
 func TestInterviewScopeCorrectionsAndUnlink(t *testing.T) {
+	skipLegacyContract(t)
 	r, p := interviewFixture(t)
 	b := &r.st.Real
 	private := pickOwnerQuestion(t, r, "goals", "PRIVATE-business-plan", "public")

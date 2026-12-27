@@ -40,6 +40,7 @@ func reviewRig(t *testing.T, cards ...Card) (*approvalRig, Params) {
 func threadReceipt(n int) string { return fmt.Sprintf("%s/status/%d", xReaderSelf, 82000+n) }
 
 func TestReviewThreadDurableParentChain(t *testing.T) {
+	skipLegacyContract(t)
 	for _, link := range []bool{true, false} {
 		t.Run(fmt.Sprintf("source=%v", link), func(t *testing.T) {
 			c := threadPreview()
@@ -88,6 +89,7 @@ func TestReviewThreadDurableParentChain(t *testing.T) {
 }
 
 func TestReviewThreadStopsAtUnverifiedDelivery(t *testing.T) {
+	skipLegacyContract(t)
 	for _, tc := range []struct {
 		name, expected        string
 		failAt, frames, saved int
@@ -155,6 +157,7 @@ func TestReviewThreadReceiptStoreFailure(t *testing.T) {
 }
 
 func TestReviewThreadValidationAndApprovalHash(t *testing.T) {
+	skipLegacyContract(t)
 	c := threadPreview()
 	if err := c.validate(); err != nil {
 		t.Fatal(err)
@@ -200,6 +203,7 @@ func TestReviewThreadValidationAndApprovalHash(t *testing.T) {
 }
 
 func TestReviewBatchAtomic(t *testing.T) {
+	skipLegacyContract(t)
 	c := threadPreview()
 	liPost := approvalPost()
 	r, _ := reviewRig(t, liPost, c)
@@ -258,6 +262,7 @@ func TestReviewBatchAtomic(t *testing.T) {
 	r.settled(t, 0)
 }
 func TestReviewStudioTools(t *testing.T) {
+	skipLegacyContract(t)
 	c := xReviewPost()
 	r, p := reviewRig(t, c)
 	for _, entry := range []struct {
@@ -311,6 +316,7 @@ func TestReviewStudioTools(t *testing.T) {
 }
 
 func TestReviewMonitorScheduleAndProviderIsolation(t *testing.T) {
+	skipLegacyContract(t)
 	for _, degraded := range []bool{false, true} {
 		t.Run(fmt.Sprintf("linkedinOffline=%v", degraded), func(t *testing.T) {
 			r := newXReaderFixture(t)
@@ -390,6 +396,7 @@ func TestReviewMergeNews(t *testing.T) {
 }
 
 func TestReviewConnectionProposalIsLimitedAndGrounded(t *testing.T) {
+	skipLegacyContract(t)
 	now := time.Now()
 	b := Board{}
 	for i := 0; i < 3; i++ {

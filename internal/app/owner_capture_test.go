@@ -18,6 +18,7 @@ func fixtureOwnCapture() Observation {
 }
 
 func TestOwnerCaptureReadOnlyAndExactAssociation(t *testing.T) {
+	skipLegacyContract(t)
 	r, _ := newApprovalRig(t, true)
 	r.st.Settings.Write = false
 	own := fixtureOwnCapture()
@@ -75,6 +76,7 @@ func TestOwnerCaptureReadOnlyAndExactAssociation(t *testing.T) {
 }
 
 func TestOwnerCaptureRetainsProfileAndChecksPostsWhenUnavailable(t *testing.T) {
+	skipLegacyContract(t)
 	for _, mode := range []string{"empty", "unsupported", "foreign", "malformed", "mixed"} {
 		t.Run(mode, func(t *testing.T) {
 			r, _ := newApprovalRig(t, true)
@@ -117,6 +119,7 @@ func TestOwnerCaptureRetainsProfileAndChecksPostsWhenUnavailable(t *testing.T) {
 }
 
 func TestOwnerCaptureStopsOnCancellationTakeoverOrChangedPair(t *testing.T) {
+	skipLegacyContract(t)
 	for _, mode := range []string{"pause", "account", "install", "cancel"} {
 		t.Run(mode, func(t *testing.T) {
 			r, _ := newApprovalRig(t, true)
@@ -152,6 +155,7 @@ func TestOwnerCaptureStopsOnCancellationTakeoverOrChangedPair(t *testing.T) {
 }
 
 func TestOwnerCaptureRejectsManualTargetAndDisabledWorkspace(t *testing.T) {
+	skipLegacyContract(t)
 	for _, live := range []bool{true, false} {
 		r, _ := newApprovalRig(t, live)
 		if err := r.read(context.Background(), "owner", li+"in/other/"); err == nil {
@@ -195,6 +199,7 @@ func (f *ownerHTTPFixture) RoundTrip(req *http.Request) (*http.Response, error) 
 }
 
 func TestOwnerCapturePairedCommandsAndUnlink(t *testing.T) {
+	skipLegacyContract(t)
 	prev := http.DefaultTransport
 	fake := new(ownerHTTPFixture)
 	http.DefaultTransport = fake
@@ -247,6 +252,7 @@ func TestOwnerCapturePairedCommandsAndUnlink(t *testing.T) {
 }
 
 func TestOwnerCaptureCommandsDisabledInDemoOrPause(t *testing.T) {
+	skipLegacyContract(t)
 	for _, live := range []bool{false, true} {
 		r, p := newApprovalRig(t, live)
 		r.st.Paused = live

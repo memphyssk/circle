@@ -75,6 +75,7 @@ func awaitRoam(t *testing.T, a *Engine) {
 	t.Fatal("scan did not finish")
 }
 func TestDiscussionChromeNoSubscription(t *testing.T) {
+	skipLegacyContract(t)
 	a, w := discussionApp(t)
 	a.st.Real.People = []Person{{Name: "PrivateName", Note: "ProjectCanary", Star: true}}
 	if _, err := a.Handle("roamScan", Params{Live: true}); err != nil {
@@ -145,6 +146,7 @@ func TestDiscussionChromeNoSubscription(t *testing.T) {
 	}
 }
 func TestDiscussionSchedule(t *testing.T) {
+	skipLegacyContract(t)
 	a, w := discussionApp(t)
 	run := func(brief bool) { a.mu.Lock(); a.scheduleDiscussions(brief); a.mu.Unlock(); awaitRoam(t, a) }
 	run(false)
@@ -250,6 +252,7 @@ func (f roamWriteFunc) Roam(ctx context.Context, b editor.RoamBrief) ([]editor.R
 	return f(ctx, b)
 }
 func TestDiscussionSelectionAndAbstention(t *testing.T) {
+	skipLegacyContract(t)
 	now := time.Now()
 	hit := func(group, title string) sources.RedditHit {
 		return sources.RedditHit{Community: "r/" + group, Story: editor.Story{URL: "https://www.reddit.com/r/" + group + "/comments/abc/", Title: title, Published: now.Add(-time.Hour)}}

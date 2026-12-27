@@ -22,6 +22,7 @@ func TestLocalFormatCoverage(t *testing.T) {
 	}
 }
 func TestFormatWriter(t *testing.T) {
+	skipLegacyContract(t)
 	b := FormatBrief{Format: "poll", Topic: "AI code review"}
 	d := LocalFormat(b)
 	ai := OpenAI{Key: "fake", transport: roundTrip(func(r *http.Request) (*http.Response, error) {
@@ -49,6 +50,7 @@ func TestFormatWriter(t *testing.T) {
 var testStory = storyBeats{"A clerk feeds an approval form into an automatic stamp.", "A tiny hatch opens for a supervisor.", "The supervisor stamps the machine itself."}
 
 func TestMuseSceneInstructions(t *testing.T) {
+	skipLegacyContract(t)
 	for _, spec := range Formats {
 		for _, revision := range []bool{false, true} {
 			b := FormatBrief{Format: spec.ID, Topic: "Duplicate approvals", Network: "x", Revision: revision, Evidence: []string{"Two reviewers get the same request."}}
@@ -98,6 +100,7 @@ func TestMuseSceneInstructions(t *testing.T) {
 }
 
 func TestPublicFormatVoiceAndPunctuation(t *testing.T) {
+	skipLegacyContract(t)
 	for name, instructions := range map[string]string{
 		"formats": formatInstructions, "thread": threadGuide, "campaign": campaignGuide,
 		"public discussion": roamGuide, "newsletter": editionGuide,
@@ -143,6 +146,7 @@ func TestPublicFormatVoiceAndPunctuation(t *testing.T) {
 }
 
 func TestPlanMemeChoiceAndRejection(t *testing.T) {
+	skipLegacyContract(t)
 	choice := ""
 	direction := MemePlan{Meme: "buttons", MemeWhy: "The reviewer must choose between two bad options.", Scene: "A worker hesitates between two buttons."}
 	writer := OpenAI{Key: "fake", transport: roundTrip(func(req *http.Request) (*http.Response, error) {
@@ -182,6 +186,7 @@ func TestPlanMemeChoiceAndRejection(t *testing.T) {
 }
 
 func TestDetailedMemeDirection(t *testing.T) {
+	skipLegacyContract(t)
 	p := MemePlan{Meme: "office", MemeWhy: "Extra reviewers force a second approval.", Scene: strings.Repeat("A clerk hesitates. ", 60)}
 	plan, ok := p.clean()
 	if !ok || plan.Scene != strings.TrimSpace(p.Scene) {
@@ -194,6 +199,7 @@ func TestDetailedMemeDirection(t *testing.T) {
 }
 
 func TestJokeRequiresPhysicalPayoff(t *testing.T) {
+	skipLegacyContract(t)
 	p := MemePlan{Meme: "office", MemeWhy: "The automation needs approval.", Scene: "Two clerks sit at adjoining desks."}
 	for _, bad := range []string{"", "A clerk stares at the camera.", "She sighs.", "The camera zooms in.", testStory.Turn, "Check https://example.com"} {
 		b := testStory

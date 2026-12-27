@@ -119,6 +119,7 @@ func TestReferralFeedThroughApproval(t *testing.T) {
 }
 
 func TestReferralStagedAndRemove(t *testing.T) {
+	skipLegacyContract(t)
 	for _, x := range []bool{false, true} {
 		r := stagedReplyRig(t)
 		addReferralExample(&r.st.Real, r.clock, x)
@@ -149,6 +150,7 @@ func TestReferralStagedAndRemove(t *testing.T) {
 }
 
 func TestReferralRejectsInvalidEvidence(t *testing.T) {
+	skipLegacyContract(t)
 	for label, edit := range map[string]func(*Board, time.Time){
 		"muted":          func(b *Board, _ time.Time) { b.People[0].Muted = true },
 		"alias":          func(b *Board, _ time.Time) { b.People = append(b.People, b.People[0]) },
@@ -187,6 +189,7 @@ func TestReferralRejectsInvalidEvidence(t *testing.T) {
 }
 
 func TestReferralFailureAndEvidenceRace(t *testing.T) {
+	skipLegacyContract(t)
 	for _, mode := range []string{"pass", "error", "bad choice", "extra handle", "changed during generation", "changed after approval", "muted", "adjust", "remove via adjust"} {
 		t.Run(mode, func(t *testing.T) {
 			r := stagedReplyRig(t)

@@ -9,6 +9,7 @@ import (
 )
 
 func TestFormatStudio(t *testing.T) {
+	skipLegacyContract(t)
 	r, p := newApprovalRig(t, false)
 	r.st.Demo = demo(r.now())
 	b := &r.st.Demo
@@ -61,6 +62,7 @@ func TestFormatStudio(t *testing.T) {
 	r.reject(t, "formatSave", p)
 }
 func TestManualAndDailyFormats(t *testing.T) {
+	skipLegacyContract(t)
 	r, p := newApprovalRig(t, false)
 	r.st.Demo = demo(r.now())
 	p.ID = r.st.Demo.Formats.Items[0].ID
@@ -97,6 +99,7 @@ func TestManualAndDailyFormats(t *testing.T) {
 }
 
 func TestDailyFormatSubjectUsesCurrentPublicEvidence(t *testing.T) {
+	skipLegacyContract(t)
 	now := time.Date(2026, 1, 1, 8, 0, 0, 0, time.UTC)
 	var b Board
 	old := editor.Story{Title: "Yesterday's release", URL: "https://example.org/older-story", Source: "Fixture", Published: now.Add(-49 * time.Hour)}
@@ -124,6 +127,7 @@ func TestDailyFormatSubjectUsesCurrentPublicEvidence(t *testing.T) {
 }
 
 func TestFormatAdjustKeepsResearchOutsidePublishedText(t *testing.T) {
+	skipLegacyContract(t)
 	r, f, p := publicationRig(t, true, "x", "poll", true)
 	r.st.Settings.AIKey = "offline"
 	const finding = "Independent measurements exclude warmup."

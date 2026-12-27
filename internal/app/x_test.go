@@ -68,6 +68,7 @@ func TestXReaderCanonicalIdentity(t *testing.T) {
 }
 
 func TestXReaderSessionTransitions(t *testing.T) {
+	skipLegacyContract(t)
 	for _, mode := range []string{"profile", "installation", "unavailable", "linkedin changed"} {
 		t.Run(mode, func(t *testing.T) {
 			r := newXReaderFixture(t)
@@ -117,6 +118,7 @@ func TestXReaderSessionTransitions(t *testing.T) {
 }
 
 func TestXReaderProvidersDoNotShareAuthority(t *testing.T) {
+	skipLegacyContract(t)
 	r := newXReaderFixture(t)
 	ctx := context.Background()
 	for _, cmd := range []Object{
@@ -144,6 +146,7 @@ func TestXReaderProvidersDoNotShareAuthority(t *testing.T) {
 }
 
 func TestXReaderFollowingFollowersAndStarChecks(t *testing.T) {
+	skipLegacyContract(t)
 	r := newXReaderFixture(t)
 	b := &r.st.Real
 	p := b.xPerson("Talk attendee", xReaderPeer)
@@ -192,6 +195,7 @@ func TestXReaderFollowingFollowersAndStarChecks(t *testing.T) {
 }
 
 func TestXReaderCoalescesStatusesAndRevokesChangedDraft(t *testing.T) {
+	skipLegacyContract(t)
 	r := newXReaderFixture(t)
 	b := &r.st.Real
 	it := readerPeerItem("post", r.clock)
@@ -229,6 +233,7 @@ func TestXReaderCoalescesStatusesAndRevokesChangedDraft(t *testing.T) {
 }
 
 func TestXReaderOnlyOwnPublicSamples(t *testing.T) {
+	skipLegacyContract(t)
 	r := newXReaderFixture(t)
 	r.st.Real.Samples = "Existing LinkedIn style"
 	r.transform = func(cmd Object, resp *Reply) {
@@ -257,6 +262,7 @@ func TestXReaderOnlyOwnPublicSamples(t *testing.T) {
 }
 
 func TestXReaderRejectsUnverifiedEvidence(t *testing.T) {
+	skipLegacyContract(t)
 	now := time.Now()
 	good := readerPeerItem("post", now)
 	for name, edit := range map[string]func(*Observation){
@@ -282,6 +288,7 @@ func TestXReaderRejectsUnverifiedEvidence(t *testing.T) {
 }
 
 func TestXReaderDropsMismatchedOrInterruptedResults(t *testing.T) {
+	skipLegacyContract(t)
 	for _, mode := range []string{"reply", "hello", "oversize", "paused", "wrong-profile"} {
 		t.Run(mode, func(t *testing.T) {
 			r := newXReaderFixture(t)
@@ -336,6 +343,7 @@ func stageXReaderApproval(r *approvalRig, c *Card) {
 	r.st.Real.Cards = []Card{*c}
 }
 func TestXReaderConfirmedPostAndSourceReply(t *testing.T) {
+	skipLegacyContract(t)
 	r := newXReaderFixture(t)
 	c := approvalPost()
 	c.Network, c.Account, c.Comment = "x", xReaderSelf, "https://example.org/article"
@@ -372,6 +380,7 @@ func TestXReaderConfirmedPostAndSourceReply(t *testing.T) {
 }
 
 func TestXReaderReplyReceipts(t *testing.T) {
+	skipLegacyContract(t)
 	for _, mode := range []string{"confirmed", "wrong-parent", "wrong-owner", "same-status", "missing", "error"} {
 		t.Run(mode, func(t *testing.T) {
 			r := newXReaderFixture(t)

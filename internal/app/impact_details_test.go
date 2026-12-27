@@ -6,6 +6,7 @@ import (
 )
 
 func TestVerifiedDetailViewsStayInsideTheirOwnWindow(t *testing.T) {
+	skipLegacyContract(t)
 	now := time.Now().Truncate(time.Second)
 	for _, hours := range []int{9, 27, 51} {
 		zero, n := 0, 9

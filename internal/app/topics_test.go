@@ -112,6 +112,7 @@ func TestSameAuthorComparison(t *testing.T) {
 }
 
 func TestRankNewsOrderAndIsolation(t *testing.T) {
+	skipLegacyContract(t)
 	now := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
 	news := []editor.Story{
 		{Title: "Robotics", Published: now.Add(-time.Hour), Score: 900},

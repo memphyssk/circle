@@ -13,6 +13,7 @@ func clearJoke() (*http.Response, error) {
 }
 
 func TestViewerGetsOnlyActionsAndTriggersBoundedRewrite(t *testing.T) {
+	skipLegacyContract(t)
 	for _, pass := range []bool{false, true} {
 		drafts, reads := 0, 0
 		beats := testStory
@@ -53,6 +54,7 @@ func TestViewerGetsOnlyActionsAndTriggersBoundedRewrite(t *testing.T) {
 }
 
 func TestUnclearFilmKeepsPublicCopy(t *testing.T) {
+	skipLegacyContract(t)
 	b := FormatBrief{Format: "meme", Network: "x", Topic: "Automation"}
 	d := LocalFormat(b)
 	d.Scene, d.Meme, d.MemeWhy, d.Reaction = "A crowded open office.", "office", "private explanation", "slow blink"

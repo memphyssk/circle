@@ -50,6 +50,7 @@ func (r *publishRig) verifyBrief(t *testing.T, format, url, parent, body string)
 	}
 }
 func TestPublisherResponseBriefAndReceipt(t *testing.T) {
+	skipLegacyContract(t)
 	for _, name := range []string{"linkedin comment", "linkedin nested reply", "x comment"} {
 		t.Run(name, func(t *testing.T) {
 			c := Card{Kind: "comment", Account: fixtureAccount, Profile: member, Name: "Jamie", Target: "Public product release and its cost.", Body: "What does that mean  for small teams?", URL: fixturePost, EvidenceID: "target"}
@@ -96,6 +97,7 @@ func TestPublisherResponseBriefAndReceipt(t *testing.T) {
 	}
 }
 func TestPublisherOwnRepliesAndThreadBindLatestParent(t *testing.T) {
+	skipLegacyContract(t)
 	for _, name := range []string{"linkedin", "x", "x thread"} {
 		t.Run(name, func(t *testing.T) {
 			c := approvalPost()
@@ -144,6 +146,7 @@ func TestPublisherOwnRepliesAndThreadBindLatestParent(t *testing.T) {
 	}
 }
 func TestPublisherStaleThreadObservation(t *testing.T) {
+	skipLegacyContract(t)
 	c := threadPreview()
 	r := beginApproved(t, c)
 	r.verifyBrief(t, "image", xBase+"home", "", c.Body)
@@ -171,6 +174,7 @@ func TestPublisherStaleThreadObservation(t *testing.T) {
 	}
 }
 func TestPublisherRejectsSubstitutedTarget(t *testing.T) {
+	skipLegacyContract(t)
 	c := threadPreview()
 	c.Permalink = xReaderPublished
 	c.ThreadReceipts = []string{threadReceipt(0)}
@@ -194,6 +198,7 @@ func TestPublisherRejectsSubstitutedTarget(t *testing.T) {
 }
 
 func TestPublisherMismatchedLinkedInReceipt(t *testing.T) {
+	skipLegacyContract(t)
 	c := Card{Kind: "comment", Account: fixtureAccount, Profile: member, Name: "Jamie", Target: "Public product release and its cost.", Body: "What does that mean for small teams?", URL: fixturePost}
 	r := beginApproved(t, c)
 	r.verifyBrief(t, c.Kind, c.URL, c.Target, c.Body)

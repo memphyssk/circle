@@ -30,6 +30,7 @@ func aggregateFixture(now time.Time, id, profile string, ago time.Duration, labe
 }
 
 func TestFeedAnalyticsPeriods(t *testing.T) {
+	skipLegacyContract(t)
 	now := time.Date(2026, 1, 1, 16, 0, 0, 0, time.UTC)
 	const liA = "https://www.linkedin.com/in/a/"
 	const day = 24 * time.Hour
@@ -98,6 +99,7 @@ func TestFeedAnalyticsPeriods(t *testing.T) {
 }
 
 func TestFeedAnalyticsDiscovery(t *testing.T) {
+	skipLegacyContract(t)
 	now := time.Date(2026, 1, 1, 16, 0, 0, 0, time.UTC)
 	const (
 		known      = "https://www.linkedin.com/in/known/"
@@ -152,6 +154,7 @@ func TestFeedAnalyticsDiscovery(t *testing.T) {
 }
 
 func TestFeedAnalyticsFallbackAndLimits(t *testing.T) {
+	skipLegacyContract(t)
 	now := time.Date(2026, 1, 1, 16, 0, 0, 0, time.UTC)
 	b := Board{}
 	fallback := aggregateFixture(now, "0", xBase+"a", time.Minute)

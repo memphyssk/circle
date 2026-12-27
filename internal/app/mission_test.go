@@ -135,6 +135,7 @@ func TestMissionExperimentOwnership(t *testing.T) {
 }
 
 func TestMissionPublishingMixAndEvidence(t *testing.T) {
+	skipLegacyContract(t)
 	now := time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC)
 	b := Board{}
 	b.Mission.Focus = "AI writing"

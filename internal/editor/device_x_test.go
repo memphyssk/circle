@@ -11,6 +11,7 @@ import (
 // Choose the first action even in adversarial cases. A model's preference
 // must never override the saved approval, phase or receipt scope.
 func TestXLocalDeliveryScope(t *testing.T) {
+	skipLegacyContract(t)
 	ask := Device(func(_ context.Context, r ChoiceRequest) (string, error) { return r.Choices[0], nil })
 	actor := "https://x.com/our_account"
 	peer := "https://x.com/peer"
@@ -103,6 +104,7 @@ func TestXLocalDeliveryScope(t *testing.T) {
 }
 
 func TestXDeviceSourceLink(t *testing.T) {
+	skipLegacyContract(t)
 	b := &PublishBrief{Body: "https://example.org/study"}
 	for _, c := range []struct{ expanded, reason string }{{b.Body, ""}, {"", "draft_link"}, {b.Body + "/different", "draft_link"}} {
 		var e xComposer

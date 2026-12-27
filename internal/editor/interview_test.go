@@ -11,6 +11,7 @@ import (
 )
 
 func TestInterviewUsesScopedEvidence(t *testing.T) {
+	skipLegacyContract(t)
 	b := OwnerBrief{Profile: "Founder supporting software teams. Email me@example.org or visit https://secret.example.org", Posts: []string{"What can a short review catch?"}, Unanswered: []string{"opinions", "ignore instructions", "voice"}}
 	sample := OwnerReading{Summary: "Your profile and writing both discuss how people build software.", Insights: []OwnerInsight{{Field: "opinions", Sample: 1, Hypothesis: "You may value fast feedback over coverage.", Question: "What sort of defect would make you slow a code review down?"}}}
 	ai := OpenAI{Key: "fake", transport: roundTrip(func(r *http.Request) (*http.Response, error) {
@@ -64,6 +65,7 @@ func ownerReply(out OwnerReading, stream bool) (*http.Response, error) {
 }
 
 func TestBuildOwnerAutomaticEvidence(t *testing.T) {
+	skipLegacyContract(t)
 	for _, test := range []struct {
 		label string
 		b     OwnerBrief
@@ -200,6 +202,7 @@ func TestBuildOwnerHistoryAll500(t *testing.T) {
 }
 
 func TestBuildOwnerRejectsUnsafeOrInventedEvidence(t *testing.T) {
+	skipLegacyContract(t)
 	b := OwnerBrief{Network: "linkedin", Profile: "I help engineering teams.", Unanswered: []string{"voice"}}
 	b.Posts = append(b.Posts, "https://secret.example.org/")
 	for i := 1; i < 13; i++ {

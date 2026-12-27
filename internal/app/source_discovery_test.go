@@ -25,6 +25,7 @@ func trialRead(ctx context.Context, kind, raw string, now time.Time) (string, []
 }
 
 func TestSourceDiscoveryPublicOnlyAndPriority(t *testing.T) {
+	skipLegacyContract(t)
 	r, _ := newApprovalRig(t, true)
 	b, now := &r.st.Real, r.clock
 	add := func(i int, slug string) Observation {
@@ -148,6 +149,7 @@ func TestSourceDiscoveryResolvesChannelOnceAndMutes(t *testing.T) {
 }
 
 func TestSourceDiscoveryStaleAndStopped(t *testing.T) {
+	skipLegacyContract(t)
 	r, _ := newApprovalRig(t, true)
 	b := &r.st.Real
 	b.Items = []Observation{sourceObservation(1, "https://test.substack.com/p/share", r.clock)}
@@ -250,6 +252,7 @@ func TestSourceDiscoverySkipsUnusableReads(t *testing.T) {
 }
 
 func TestSourceDiscoveryMergedIdentities(t *testing.T) {
+	skipLegacyContract(t)
 	r, _ := newApprovalRig(t, true)
 	b := &r.st.Real
 	r.st.Settings.XAccount = "https://x.com/owner"

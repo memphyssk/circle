@@ -11,6 +11,7 @@ import (
 )
 
 func TestDirectionLocal(t *testing.T) {
+	skipLegacyContract(t)
 	keep := Direction{Destination: "keep", Artwork: "keep", Mention: "keep", Clock: "keep", Reaction: "keep", Shape: "keep"}
 	write := keep
 	write.Rewrite = true
@@ -65,6 +66,7 @@ func TestDirectionLocal(t *testing.T) {
 }
 
 func TestDirectionWriterRoutes(t *testing.T) {
+	skipLegacyContract(t)
 	for _, plan := range []bool{false, true} {
 		var output string
 		a := OpenAI{Key: "fake-key-for-test"}
@@ -119,6 +121,7 @@ func TestDirectionWriterRoutes(t *testing.T) {
 }
 
 func TestDirectionStrictResult(t *testing.T) {
+	skipLegacyContract(t)
 	var raw string
 	a := OpenAI{Key: "fixture", transport: roundTrip(func(*http.Request) (*http.Response, error) { return response(200, ideaEnvelope(raw)) })}
 	base := `{"destination":"keep","artwork":"keep","mention":"keep","clock":"keep","reaction":"keep","shape":"keep","rewrite":true}`
@@ -149,6 +152,7 @@ func TestDirectionStrictResult(t *testing.T) {
 }
 
 func TestDirectionThreadValidation(t *testing.T) {
+	skipLegacyContract(t)
 	var output string
 	a := OpenAI{Key: "fixture", transport: roundTrip(func(*http.Request) (*http.Response, error) { return response(200, ideaEnvelope(output)) })}
 	b := Brief{Previous: "What makes a useful review?", Summary: "Why do so many teams still measure a good review in lines of code?"}

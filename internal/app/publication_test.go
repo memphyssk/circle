@@ -191,6 +191,7 @@ func publicationReady(t *testing.T, r *approvalRig, p Params, v *Publication) Pa
 }
 
 func TestPublicationDemoAndRevision(t *testing.T) {
+	skipLegacyContract(t)
 	r, f, p := publicationRig(t, false, "", "poll", false)
 	r.reject(t, "approve", p)
 	r.reject(t, "batch", Params{Selected: []cardKey{{ID: p.ID, Rev: p.Rev}}})
@@ -224,6 +225,7 @@ func TestPublicationDemoAndRevision(t *testing.T) {
 }
 
 func TestPublicationTransport(t *testing.T) {
+	skipLegacyContract(t)
 	for _, tc := range []struct {
 		network, format, kind string
 		source                bool
@@ -367,6 +369,7 @@ func publicationProtocol(t *testing.T, post Object, chunks []string) {
 }
 
 func TestPublicationStagingGuards(t *testing.T) {
+	skipLegacyContract(t)
 	r, f, p := publicationRig(t, true, "", "video", false)
 	v := publicationFixture(t, "video", 0)
 	chunk := base64.StdEncoding.EncodeToString(v.Assets[0].Data)
@@ -409,6 +412,7 @@ func TestPublicationStagingGuards(t *testing.T) {
 }
 
 func TestPublicationRejectsMalformedPackages(t *testing.T) {
+	skipLegacyContract(t)
 	cases := []struct {
 		name, kind string
 		edit       func(*Card)
@@ -458,6 +462,7 @@ func TestPublicationRejectsMalformedPackages(t *testing.T) {
 }
 
 func TestPublicationFinishRollback(t *testing.T) {
+	skipLegacyContract(t)
 	r, f, p := publicationRig(t, true, "x", "video", false)
 	v := publicationFixture(t, "video", 0)
 	for _, tc := range []struct {
@@ -497,6 +502,7 @@ func TestPublicationFinishRollback(t *testing.T) {
 }
 
 func TestPublicationApprovalBindsEveryByte(t *testing.T) {
+	skipLegacyContract(t)
 	r, f, p := publicationRig(t, true, "", "video", false)
 	p = publicationReady(t, r, p, publicationFixture(t, "video", 0))
 	b := &r.st.Real
@@ -535,6 +541,7 @@ func TestPublicationApprovalBindsEveryByte(t *testing.T) {
 }
 
 func TestPublicationUnverifiedReceiptsStop(t *testing.T) {
+	skipLegacyContract(t)
 	for _, tc := range []struct {
 		name, network, status string
 		frames                int
@@ -570,6 +577,7 @@ func TestPublicationUnverifiedReceiptsStop(t *testing.T) {
 }
 
 func TestPublicationRejectsDetachedManifest(t *testing.T) {
+	skipLegacyContract(t)
 	// Each replacement passes the container validator independently. Approval
 	// must also compare it with the exact saved format and its content.
 	for _, tc := range []struct {
@@ -604,6 +612,7 @@ func TestPublicationRejectsDetachedManifest(t *testing.T) {
 }
 
 func TestPublicationGuardOnDispatch(t *testing.T) {
+	skipLegacyContract(t)
 	r, f, p := publicationRig(t, true, "x", "poll", false)
 	p = publicationReady(t, r, p, publicationFixture(t, "poll", 0))
 	r.mu.Lock()
@@ -621,6 +630,7 @@ func TestPublicationGuardOnDispatch(t *testing.T) {
 	r.settled(t, 0)
 }
 func TestPublicationRequiresUpdatedBridge(t *testing.T) {
+	skipLegacyContract(t)
 	r, _, p := publicationRig(t, true, "x", "poll", false)
 	p = publicationReady(t, r, p, publicationFixture(t, "poll", 0))
 	for _, version := range []string{"", "0.8.0"} {

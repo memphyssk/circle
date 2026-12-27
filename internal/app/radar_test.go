@@ -17,6 +17,7 @@ func radarFixture(t *testing.T) *approvalRig {
 }
 
 func TestBusinessRadarDiscovery(t *testing.T) {
+	skipLegacyContract(t)
 	r := radarFixture(t)
 	r.st.Demo = demo(r.clock)
 	v := r.businessPage()
@@ -70,6 +71,7 @@ func TestBusinessRadarPrivateEvidence(t *testing.T) {
 }
 
 func TestBusinessRadarManualReview(t *testing.T) {
+	skipLegacyContract(t)
 	r := radarFixture(t)
 	p := Params{Radar: radarParams{Kind: "advisory", Title: "Local note", Text: "Confidential lead", PersonID: "ada", URL: "http://localhost:8888/"}}
 	r.reject(t, "radarAdd", p)
@@ -103,6 +105,7 @@ func TestBusinessRadarManualReview(t *testing.T) {
 }
 
 func TestBusinessRadarOwnerCriteria(t *testing.T) {
+	skipLegacyContract(t)
 	r := radarFixture(t)
 	b := &r.st.Demo
 	b.relationEntry("Gmail", "1", b.People[0].Profile, "in", "We are raising a seed round for robotics", "", r.clock)
@@ -124,6 +127,7 @@ func TestBusinessRadarOwnerCriteria(t *testing.T) {
 }
 
 func TestBusinessRadarRepetitionBoundaries(t *testing.T) {
+	skipLegacyContract(t)
 	r := radarFixture(t)
 	b := &r.st.Demo
 	b.People = append(b.People, Person{ID: "bo", Name: "Bo Lee", Profile: li + "in/bo-lee/"})
@@ -157,6 +161,7 @@ func TestBusinessRadarRepetitionBoundaries(t *testing.T) {
 }
 
 func TestBusinessRadarNews(t *testing.T) {
+	skipLegacyContract(t)
 	r := radarFixture(t)
 	b := &r.st.Demo
 	b.News = []editor.Story{

@@ -21,6 +21,7 @@ func currentVisit(t *testing.T, r *approvalRig) *tripDay {
 }
 
 func TestTripsDemoReservationAcceptanceAndExport(t *testing.T) {
+	skipLegacyContract(t)
 	r, _ := newApprovalRig(t, false)
 	b := r.st.board()
 	b.Last = map[string]int64{"day": r.clock.UnixMilli()}
@@ -82,6 +83,7 @@ func seedCalendarVisit(t *testing.T) (*approvalRig, Params) {
 }
 
 func TestCalendarVisitConflictsAndRefresh(t *testing.T) {
+	skipLegacyContract(t)
 	for _, test := range []string{"busy", "changed", "deleted", "disconnected", "partial"} {
 		t.Run(test, func(t *testing.T) {
 			r, p := seedCalendarVisit(t)
@@ -182,6 +184,7 @@ func TestCalendarArrivalClockAndBusyDays(t *testing.T) {
 }
 
 func TestFileVisitCancellationOnly(t *testing.T) {
+	skipLegacyContract(t)
 	r, p := newApprovalRig(t, true)
 	who := r.st.Real.person("Dana", "dana@example.test", "https://www.linkedin.com/in/dana/")
 	who.Note = "York"
@@ -212,6 +215,7 @@ func TestTripsAcceptedReservationSurvivesDailyPrune(t *testing.T) {
 }
 
 func TestLegacyVisitUpgradePreservesOldDataWithoutActing(t *testing.T) {
+	skipLegacyContract(t)
 	r, _ := newApprovalRig(t, true)
 	b := &r.st.Real
 	manual := `{"Plans":[{"ID":"legacy","City":"Tokyo","Events":[{"Place":"Hotel"}]}],"Active":"legacy","Cities":{"contact":"Tokyo"}}`

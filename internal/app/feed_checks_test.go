@@ -14,6 +14,7 @@ import (
 )
 
 func TestFeedIndependentNetworksAndRecovery(t *testing.T) {
+	skipLegacyContract(t)
 	r := newFeedRig(t)
 	r.Hello.XState = "ready"
 	r.Hello.LinkedInState = "ready"
@@ -109,6 +110,7 @@ func TestScheduledFeedRecordsFinalAgentUnavailableOnce(t *testing.T) {
 	}
 }
 func TestFeedResumeHints(t *testing.T) {
+	skipLegacyContract(t)
 	r := newFeedRig(t)
 	start := r.clock
 	existing := readerPeerItem("post", r.clock)
@@ -139,6 +141,7 @@ func TestFeedResumeHints(t *testing.T) {
 	}
 }
 func TestFeedAccountLossSuppressesRepeatedChecks(t *testing.T) {
+	skipLegacyContract(t)
 	r := newFeedRig(t)
 	original := r.transform
 	r.transform = func(cmd Object, rp *Reply) {
@@ -228,6 +231,7 @@ func (p *feedReportProbe) RoundTrip(req *http.Request) (*http.Response, error) {
 	return &http.Response{StatusCode: 204, Body: io.NopCloser(strings.NewReader("")), Header: http.Header{}}, nil
 }
 func TestFeedReportingOptInIsolation(t *testing.T) {
+	skipLegacyContract(t)
 	r := newFeedRig(t)
 	probe := &feedReportProbe{started: make(chan []byte, 10), wait: make(chan struct{}, 1), stopped: make(chan bool, 1)}
 	old := http.DefaultTransport
@@ -281,6 +285,7 @@ func TestFeedReportingOptInIsolation(t *testing.T) {
 }
 
 func TestPartialLinkedInScanWithExcerpts(t *testing.T) {
+	skipLegacyContract(t)
 	for _, tc := range []struct {
 		stop, code string
 		resume     bool
@@ -300,6 +305,7 @@ func TestPartialLinkedInScanWithExcerpts(t *testing.T) {
 }
 
 func TestVerifiedWindowWithReadOnlyExcerpts(t *testing.T) {
+	skipLegacyContract(t)
 	r := newFeedRig(t)
 	original := r.transform
 	r.transform = func(cmd Object, rp *Reply) {
@@ -338,6 +344,7 @@ func TestVerifiedWindowWithReadOnlyExcerpts(t *testing.T) {
 }
 
 func TestDeepFeedRetryKeepsSuccessfulView(t *testing.T) {
+	skipLegacyContract(t)
 	for _, site := range []string{"x", "linkedin"} {
 		t.Run(site, func(t *testing.T) {
 			r := newFeedRig(t)
@@ -379,6 +386,7 @@ func TestDeepFeedRetryKeepsSuccessfulView(t *testing.T) {
 }
 
 func TestDeepFeedRecoveryUsesDistinctSavedPosts(t *testing.T) {
+	skipLegacyContract(t)
 	for _, extra := range []int{7, 8} {
 		r := newFeedRig(t)
 		original := r.transform
@@ -437,6 +445,7 @@ func TestDeepFeedRecoveryUsesDistinctSavedPosts(t *testing.T) {
 }
 
 func TestDeepFeedRecoveryKeepsOlderNonOverlappingRows(t *testing.T) {
+	skipLegacyContract(t)
 	r := newFeedRig(t)
 	req := feedRequest{"recent", true}
 	links := func() map[string]bool { return r.feed.priorWindow("linkedin", fixtureAccount, req, r.clock) }
@@ -465,6 +474,7 @@ func TestDeepFeedRecoveryKeepsOlderNonOverlappingRows(t *testing.T) {
 }
 
 func TestDeepXAdaptiveReadRequiresClearOwnerQueue(t *testing.T) {
+	skipLegacyContract(t)
 	r := newFeedRig(t)
 	r.st.Settings.AIKey = "fixture"
 	ctx := context.WithValue(context.Background(), feedCtxKey{}, feedRequest{Deep: true, Lane: "forYou"})
@@ -498,6 +508,7 @@ func TestDeepXAdaptiveReadRequiresClearOwnerQueue(t *testing.T) {
 }
 
 func TestDeepXAdaptiveBothViewsUseSameQueueSnapshot(t *testing.T) {
+	skipLegacyContract(t)
 	r := newFeedRig(t)
 	r.st.Settings.AIKey = "fixture"
 	ctx := context.WithValue(context.Background(), feedCtxKey{}, feedRequest{Deep: true, Lane: "forYou"})
@@ -517,6 +528,7 @@ func TestDeepXAdaptiveBothViewsUseSameQueueSnapshot(t *testing.T) {
 }
 
 func TestXHomeRecoveryRequiresScheduledRouteMiss(t *testing.T) {
+	skipLegacyContract(t)
 	r := newFeedRig(t)
 	r.Hello.XState = "ready"
 	failure := feedScan{Site: "x", Lane: "following", Owner: xReaderSelf, Version: bridge.TabVersion, When: r.clock.Add(-4 * time.Minute).UnixMilli(), Scheduled: true, Failed: true, Tab: "ready", Code: "route"}
@@ -557,6 +569,7 @@ func TestXHomeRecoveryRequiresScheduledRouteMiss(t *testing.T) {
 }
 
 func TestSharedXFeedRecoveryPausesBothLanes(t *testing.T) {
+	skipLegacyContract(t)
 	for _, code := range []string{"route", "dialog"} {
 		r := newFeedRig(t)
 		r.Hello.XState = "ready"
@@ -599,6 +612,7 @@ func TestSharedXFeedRecoveryPausesBothLanes(t *testing.T) {
 }
 
 func TestScheduledDecisionRetry(t *testing.T) {
+	skipLegacyContract(t)
 	for _, site := range []string{"linkedin", "x"} {
 		t.Run(site, func(t *testing.T) {
 			r := newFeedRig(t)

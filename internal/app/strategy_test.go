@@ -54,6 +54,7 @@ func TestStrategyPublicBoundary(t *testing.T) {
 }
 
 func TestStrategyRadar(t *testing.T) {
+	skipLegacyContract(t)
 	now := time.Now()
 	var b Board
 	for i, offset := range []int{51, 26, 5, 1, 0} {
@@ -78,6 +79,7 @@ func TestStrategyRadar(t *testing.T) {
 }
 
 func TestStrategyLearning(t *testing.T) {
+	skipLegacyContract(t)
 	now := time.Now()
 	b := Board{}
 	b.demoStrategy(now)

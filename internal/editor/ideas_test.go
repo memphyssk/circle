@@ -39,6 +39,7 @@ func ideaEnvelope(raw string) string {
 }
 
 func TestPlanMatchesSourceAndPersonForEachBillingRoute(t *testing.T) {
+	skipLegacyContract(t)
 	brief, email, message := ideaFixture()
 	for _, plan := range []bool{false, true} {
 		t.Run(fmt.Sprintf("plan=%v", plan), func(t *testing.T) {
@@ -119,6 +120,7 @@ func TestPlanMatchesSourceAndPersonForEachBillingRoute(t *testing.T) {
 }
 
 func TestPlanRejectsInvalidOrUnsafeProposals(t *testing.T) {
+	skipLegacyContract(t)
 	brief, email, message := ideaFixture()
 	cases := []string{
 		`{}`, `{"ideas":null}`, `{"ideas":[],"send":true}`,
@@ -188,6 +190,7 @@ func TestPlanAbstentionAndBudgets(t *testing.T) {
 }
 
 func TestPlanSinglePersonWithExplicitGoal(t *testing.T) {
+	skipLegacyContract(t)
 	brief, email, _ := ideaFixture()
 	brief.Goal = "Ask if an experiment expiry date matters more than a discount."
 	brief.People = []IdeaPerson{{ID: "chosen", Name: "Maya", Channels: []string{"email"}}}

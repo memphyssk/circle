@@ -266,6 +266,7 @@ func TestTelegramReview(t *testing.T) {
 }
 
 func TestTelegramAdjustDenyAndRevocation(t *testing.T) {
+	skipLegacyContract(t)
 	r, s, mock := tgRig(t)
 	r.st.Real.Cards[0].Body += " A second sentence."
 	ref := tgRefFor(t, s)

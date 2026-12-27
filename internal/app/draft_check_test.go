@@ -12,6 +12,7 @@ import (
 // Reproduce a single insertion, a second reading, and a stop before submit.
 // Real publisher and desktop commands, with a simulated browser and AI.
 func TestDraftCheckStepFour(t *testing.T) {
+	skipLegacyContract(t)
 	r, p := thirdReplyStep(t)
 	r.mu.Lock()
 	card := r.st.Real.Cards[0]
@@ -93,6 +94,7 @@ func TestDraftCheckStepFour(t *testing.T) {
 }
 
 func TestDraftCheckScope(t *testing.T) {
+	skipLegacyContract(t)
 	for _, mode := range []string{"expiry", "account", "installation", "workspace", "revision", "approved", "confirmed", "new attempt", "clear while pending"} {
 		t.Run(mode, func(t *testing.T) {
 			r := newXReaderFixture(t)

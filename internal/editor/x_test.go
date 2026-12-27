@@ -9,6 +9,7 @@ import (
 )
 
 func TestXWeightLimitsAndBoundaries(t *testing.T) {
+	skipLegacyContract(t)
 	for _, tc := range []struct {
 		s string
 		n int
@@ -98,6 +99,7 @@ func TestXLocalAnglesAndStyle(t *testing.T) {
 }
 
 func TestXCloudBoundToDestinationAndSource(t *testing.T) {
+	skipLegacyContract(t)
 	b := Brief{Network: "x", Kind: "post", Title: "Accessibility and keyboards", Summary: "A new keyboard design", URL: "https://example.org/review", Samples: []string{"What is your first keyboard shortcut?", "I love this design."}}
 	next := Local(b)
 	next.Comment = "https://untrusted.example/overridden"

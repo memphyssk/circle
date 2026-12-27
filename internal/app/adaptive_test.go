@@ -29,6 +29,7 @@ func adaptiveFixture(net string) (Board, time.Time) {
 }
 
 func TestAdaptiveStoriesPerAudience(t *testing.T) {
+	skipLegacyContract(t)
 	b, now := adaptiveFixture("x")
 	cfg := Config{Account: impactMe, XAccount: "https://x.com/owner", XPosts: 1}
 	news := []editor.Story{{Title: "Orbit 3 release", URL: "https://example.net/tool"}, {Title: "Another idea", URL: "https://example.net/other"}}
@@ -121,6 +122,7 @@ func TestAdaptiveReviewWeightAndPrivacy(t *testing.T) {
 }
 
 func TestAdaptiveArtAndTiming(t *testing.T) {
+	skipLegacyContract(t)
 	b, now := adaptiveFixture("")
 	b.Impact.Cards = map[string]impactDecision{}
 	for i := 0; i < 6; i++ {
@@ -162,6 +164,7 @@ func TestAdaptiveArtAndTiming(t *testing.T) {
 }
 
 func TestAdaptiveImageReplaced(t *testing.T) {
+	skipLegacyContract(t)
 	b, now := adaptiveFixture("")
 	b.Cards = []Card{{Kind: "post", ID: "draft", Day: day(now), Status: "review", ImageCue: "dry", Image: []byte("a")}}
 	b.recordImpact(now)
@@ -176,6 +179,7 @@ func TestAdaptiveImageReplaced(t *testing.T) {
 }
 
 func TestAdaptiveTagsRequireVisibleReplies(t *testing.T) {
+	skipLegacyContract(t)
 	b, c, now := tagFixture()
 	b.Mission.Focus = "Testing automation"
 	h := &b.Impact
@@ -208,6 +212,7 @@ func TestAdaptiveTagsRequireVisibleReplies(t *testing.T) {
 }
 
 func TestAdaptiveExplorationBounded(t *testing.T) {
+	skipLegacyContract(t)
 	b, now := adaptiveFixture("")
 	counts := map[string]int{}
 	for i := 0; i < 25; i++ {

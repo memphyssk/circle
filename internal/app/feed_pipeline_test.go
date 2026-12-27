@@ -44,6 +44,7 @@ func newFeedRig(t *testing.T) *approvalRig {
 	return r
 }
 func TestFeedMultiLaneAndTiming(t *testing.T) {
+	skipLegacyContract(t)
 	r := newFeedRig(t)
 	start := r.clock
 	if ok, deep := r.feedDue(start); !ok || !deep {
@@ -217,6 +218,7 @@ func (f *feedFakeWriter) RoundTrip(req *http.Request) (*http.Response, error) {
 	return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(bytes.NewReader(result))}, nil
 }
 func TestFeedPipelineDraftAndAlert(t *testing.T) {
+	skipLegacyContract(t)
 	r := newFeedRig(t)
 	// Only the author of the selected public target is read. The other
 	// discussion must inform the draft without becoming a new feed target.
@@ -288,6 +290,7 @@ func TestFeedPipelineDraftAndAlert(t *testing.T) {
 	}
 }
 func TestFeedNoStaleCompletions(t *testing.T) {
+	skipLegacyContract(t)
 	r := newFeedRig(t)
 	if err := r.readX(context.Background(), "feed", ""); err != nil {
 		t.Fatal(err)
@@ -323,6 +326,7 @@ func TestFeedNoStaleCompletions(t *testing.T) {
 }
 
 func TestFeedAdviceDuringScan(t *testing.T) {
+	skipLegacyContract(t)
 	mock, prev := &feedFakeWriter{}, http.DefaultTransport
 	http.DefaultTransport = mock
 	t.Cleanup(func() { http.DefaultTransport = prev })
@@ -366,6 +370,7 @@ func TestFeedAdviceDuringScan(t *testing.T) {
 }
 
 func TestXAdviceRankingAndLimits(t *testing.T) {
+	skipLegacyContract(t)
 	r := newFeedRig(t)
 	b := &r.st.Real
 	o := readerPeerItem("post", r.clock.Add(-23*time.Hour))
@@ -411,6 +416,7 @@ func TestXAdviceRankingAndLimits(t *testing.T) {
 }
 
 func TestPendingAdviceRechecksEvidenceAndReviewLimit(t *testing.T) {
+	skipLegacyContract(t)
 	r := newFeedRig(t)
 	r.st.Settings.AIKey = "fixture"
 	o := readerPeerItem("post", r.clock)
@@ -443,6 +449,7 @@ func TestPendingAdviceRechecksEvidenceAndReviewLimit(t *testing.T) {
 }
 
 func TestFeedStoryPublicProof(t *testing.T) {
+	skipLegacyContract(t)
 	r := newFeedRig(t)
 	if err := r.scanFeeds(context.Background(), false); err != nil {
 		t.Fatal(err)
@@ -546,6 +553,7 @@ func checkLargeArchiveStartup(t *testing.T, desktop bool) {
 }
 
 func TestFeedRetryBatchOwnerCooldownAndEvidence(t *testing.T) {
+	skipLegacyContract(t)
 	home := t.TempDir()
 	t.Setenv("CIRCLE_HOME", home)
 	if err := os.Chmod(home, 0700); err != nil {

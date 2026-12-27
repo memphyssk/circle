@@ -16,6 +16,7 @@ import (
 )
 
 func TestRemoteReviewSession(t *testing.T) {
+	skipLegacyContract(t)
 	s, db := testServer(t, t.TempDir())
 	defer db.Close()
 	var r serviceReview

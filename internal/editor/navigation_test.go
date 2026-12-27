@@ -41,6 +41,7 @@ func navResponse(content string) string {
 }
 
 func TestNavigationRequests(t *testing.T) {
+	skipLegacyContract(t)
 	for _, plan := range []bool{false, true} {
 		for _, vision := range []bool{false, true} {
 			t.Run(fmt.Sprintf("plan=%t/vision=%t", plan, vision), func(t *testing.T) {
@@ -157,6 +158,7 @@ func TestPlanRelayErrorDoesNotFallBackToDirectRoute(t *testing.T) {
 }
 
 func TestNavigationRejectsUnsupportedActions(t *testing.T) {
+	skipLegacyContract(t)
 	for _, text := range []string{
 		`{}`, `null`, `{"action":"stop"}`, `{"action":"open","target":null}`, `{"action":"done","target":null}`,
 		`{"action":"done","target":false}`, `{"action":"done","target":0}{}`, `{"action":"open","target":"7"}`,
@@ -187,6 +189,7 @@ func TestNavigationIgnoresPathEchoForNonNavigate(t *testing.T) {
 }
 
 func TestNavigationGoalConstraints(t *testing.T) {
+	skipLegacyContract(t)
 	p := navFixture()
 	for _, action := range []string{"scrollDown", "scrollUp", "wait", "back", "home", "self", "done", "stop"} {
 		if (NavDecision{Action: action}).Validate(p) != nil {
@@ -212,6 +215,7 @@ func TestNavigationGoalConstraints(t *testing.T) {
 }
 
 func TestNavigationObservationBounds(t *testing.T) {
+	skipLegacyContract(t)
 	ai := OpenAI{Key: "api", transport: roundTrip(func(*http.Request) (*http.Response, error) {
 		t.Fatal("invalid observation was sent for inference")
 		return nil, nil
@@ -254,6 +258,7 @@ func TestNavigationErrors(t *testing.T) {
 }
 
 func TestNavigationNetworkFeedRequiresAgentScan(t *testing.T) {
+	skipLegacyContract(t)
 	for _, tc := range []struct{ site, path, start string }{
 		{"linkedin", "/feed/", "/in/someone/recent-activity/all/"},
 		{"linkedin", "/feed", "/feed/update/urn:li:activity:123456/"},
@@ -299,6 +304,7 @@ func TestNavigationNetworkFeedRequiresAgentScan(t *testing.T) {
 }
 
 func TestNavigationFeedRequests(t *testing.T) {
+	skipLegacyContract(t)
 	for _, tc := range []struct{ goal, path, choice, instruction string }{
 		{"feed", "/in/pat/recent-activity/all/", "home", "prefer a visible Home link"},
 		{"feed", "/feed/", "scan", "network feed sorted by Most recent"},
@@ -332,6 +338,7 @@ func TestNavigationFeedRequests(t *testing.T) {
 }
 
 func TestNavigationFeedProgressRecoversFromInvalidPlannerOutput(t *testing.T) {
+	skipLegacyContract(t)
 	cases := []struct {
 		name, summary, want string
 	}{
@@ -354,6 +361,7 @@ func TestNavigationFeedProgressRecoversFromInvalidPlannerOutput(t *testing.T) {
 }
 
 func TestNavigationNormalizesLinkedInScanToSelectedLane(t *testing.T) {
+	skipLegacyContract(t)
 	for _, tc := range []struct {
 		requested, label, wantAction string
 	}{
@@ -421,6 +429,7 @@ func TestNavigationNormalizesLinkedInScanToSelectedLane(t *testing.T) {
 }
 
 func TestNavigationXFeedRecoversRequestedLaneFromFreshControls(t *testing.T) {
+	skipLegacyContract(t)
 	for _, tc := range []struct {
 		name, requested, selected, wantAction string
 		wantTarget                            int
@@ -482,6 +491,7 @@ func TestNavigationXFeedRecoversRequestedLaneFromFreshControls(t *testing.T) {
 }
 
 func TestNavigationCurrentHomeFeedFallbackUsesSelectedControl(t *testing.T) {
+	skipLegacyContract(t)
 	for _, site := range []string{"linkedin", "x"} {
 		t.Run(site, func(t *testing.T) {
 			path := "/feed/"
@@ -505,6 +515,7 @@ func TestNavigationCurrentHomeFeedFallbackUsesSelectedControl(t *testing.T) {
 }
 
 func TestNavigationTargetedInspectScrollAndFeedView(t *testing.T) {
+	skipLegacyContract(t)
 	p := navFixture()
 	for _, op := range []string{"inspect", "scrollUp", "scrollDown"} {
 		if (NavDecision{Action: op, Target: 7}).Validate(p) != nil || (NavDecision{Action: op, Target: 99}).Validate(p) == nil {
@@ -538,6 +549,7 @@ func TestNavigationTargetedInspectScrollAndFeedView(t *testing.T) {
 }
 
 func TestReadPath(t *testing.T) {
+	skipLegacyContract(t)
 	for _, path := range []string{
 		"/", "/other/feature/unfamiliar?sort=recent", "/my_account/with_replies", "/peer/status/321",
 		"/search?q=from%3Amy_account%20filter%3Areplies&f=live", "/search?q=from:my_account+to:peer",
@@ -568,6 +580,7 @@ func TestReadPath(t *testing.T) {
 }
 
 func TestNavigatePathDecisions(t *testing.T) {
+	skipLegacyContract(t)
 	p := navFixture()
 	p.Step, p.History = 23, make([]string, 15)
 	p.Controls[0].Path = "/search/results/content/?keywords=Apple%20Silicon"

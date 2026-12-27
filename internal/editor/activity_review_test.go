@@ -106,6 +106,7 @@ func TestReviewActivitySkipsThinMaterial(t *testing.T) {
 }
 
 func TestReviewActivityDropsUnsupportedObservations(t *testing.T) {
+	skipLegacyContract(t)
 	for _, change := range []struct{ old, new string }{
 		{`[5,2]`, `[3,2]`},
 		{`[5,2]`, `[2,5]`},

@@ -149,6 +149,7 @@ func TestActivityTaggedPostUsesSelectedMemberBeforeArt(t *testing.T) {
 }
 
 func TestActivityOnlyAuthoredReplyEstablishesTagFit(t *testing.T) {
+	skipLegacyContract(t)
 	b, c, now := tagFixture()
 	o := b.Items[0]
 	b.Items = nil

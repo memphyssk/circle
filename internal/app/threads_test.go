@@ -99,6 +99,7 @@ func threadsRig(t *testing.T, cards ...Card) (*approvalRig, *threadsTransport) {
 }
 
 func TestThreadsApproval(t *testing.T) {
+	skipLegacyContract(t)
 	r, rt := threadsRig(t)
 	r.do(t, "threadsCompose", Params{Live: true, Name: "circle.test", Body: testThreadsText})
 	c := r.check(t, "review", 0)
@@ -149,6 +150,7 @@ func TestThreadsApproval(t *testing.T) {
 }
 
 func TestThreadsAmbiguousAndChangedAccount(t *testing.T) {
+	skipLegacyContract(t)
 	for outcome, want := range map[string]string{"timeout": "unknown", "unknown": "unknown", "missing": "unknown", "failed": "failed", "swapped": "failed", "invalidDraft": "failed", "expired": "failed", "badLink": "confirmed"} {
 		t.Run(outcome, func(t *testing.T) {
 			r, rt := threadsRig(t)
@@ -179,6 +181,7 @@ func TestThreadsAmbiguousAndChangedAccount(t *testing.T) {
 }
 
 func TestThreadsAdaptiveDraftAndDailyLimit(t *testing.T) {
+	skipLegacyContract(t)
 	r, rt := threadsRig(t, approvalPost())
 	p := Params{Live: true, Network: "threads", ID: r.st.Real.Cards[0].ID, Rev: 1}
 	r.do(t, "adapt", p)

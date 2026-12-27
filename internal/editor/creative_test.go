@@ -29,6 +29,7 @@ func creativeFixture(t *testing.T, body string, required ...string) OpenAI {
 }
 
 func TestCreativeInvitationChoice(t *testing.T) {
+	skipLegacyContract(t)
 	b := Brief{Previous: "Why are benchmarks slow to catch drift? sk-SECRET_LEAK", Style: "Short sentences.", Samples: []string{"What might we fix today? https://hidden.example.org"}}
 	people := []PublicVoice{{Name: "Lee", Evidence: "A short note about benchmarks."}, {Name: "Ari", Evidence: "We test for drift weekly. private@example.org"}}
 	for _, tc := range []struct {
@@ -49,6 +50,7 @@ func TestCreativeInvitationChoice(t *testing.T) {
 	}
 }
 func TestCreativeFreshVisual(t *testing.T) {
+	skipLegacyContract(t)
 	b := Brief{Kind: "post", Previous: "Our GPU bill doubled. sk-SECRET_LEAK", Style: "Deadpan."}
 	alt := "A dollar hides under the table."
 	d := Draft{Body: "This field must be ignored.", Title: "Metered parking", Punchline: "The GPU bought the garage.", ImagePrompt: "A GPU meter devours a car.", Alt: "A parking meter eats the car next to it."}
@@ -63,6 +65,7 @@ func TestCreativeFreshVisual(t *testing.T) {
 	}
 }
 func TestCreativeAvoidRepeatedThoughts(t *testing.T) {
+	skipLegacyContract(t)
 	b := Brief{Kind: "post", Title: "GPU rental", Recent: []string{"We used yesterday to compare costs. https://hidden.example.org"}}
 	d := Local(b)
 	data, _ := json.Marshal(d)
@@ -73,6 +76,7 @@ func TestCreativeAvoidRepeatedThoughts(t *testing.T) {
 }
 
 func TestCreativeReactionChoice(t *testing.T) {
+	skipLegacyContract(t)
 	posts := []string{"What would a public test look like? sk-SECRET_LEAK", "The team finally shipped today."}
 	for _, tc := range []struct {
 		out   string

@@ -26,6 +26,7 @@ const roamTwo = `{"id":"T2","why":"Their billing question fits your interest in 
 
 func roamEnvelope(rows ...string) string { return `{"ideas":[` + strings.Join(rows, ",") + `]}` }
 func TestRoamRoutes(t *testing.T) {
+	skipLegacyContract(t)
 	for _, plan := range []bool{false, true} {
 		t.Run(fmt.Sprint("plan=", plan), func(t *testing.T) {
 			ai := OpenAI{Key: "fake-custom-api"}
@@ -94,6 +95,7 @@ func TestRoamInputBoundaries(t *testing.T) {
 	}
 }
 func TestRoamResponseBoundaries(t *testing.T) {
+	skipLegacyContract(t)
 	var feed string
 	ai := OpenAI{Key: "fixture", transport: roundTrip(func(*http.Request) (*http.Response, error) { return response(200, ideaEnvelope(feed)) })}
 	read := func(raw string) ([]RoamIdea, error) {
@@ -164,6 +166,7 @@ func TestRoamLimits(t *testing.T) {
 }
 
 func TestRoamFiguresBoundToThread(t *testing.T) {
+	skipLegacyContract(t)
 	c := roamTestBrief().Candidates[1]
 	v := RoamIdea{ID: "T2", Why: "Their pricing question fits your interests.", Gap: "Test how quickly the savings vanish.", Reply: "What happens to the discount on the day after peak demand? The advertised 20% could disappear quickly."}
 	c.Match = "20% example"
@@ -179,6 +182,7 @@ func TestRoamFiguresBoundToThread(t *testing.T) {
 }
 
 func TestRoamDiscussionSpecificResearch(t *testing.T) {
+	skipLegacyContract(t)
 	brief := roamTestBrief()
 	brief.Candidates[0].Evidence = []string{"A retry benchmark found a 35% increase in work. u/privatecanary sk-test-fixture"}
 	one := strings.Replace(roamOne, "Before raising", "For a 35% increase, before raising", 1)

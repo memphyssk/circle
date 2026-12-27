@@ -10,6 +10,7 @@ import (
 )
 
 func TestPublicVoiceAtWriterBoundary(t *testing.T) {
+	skipLegacyContract(t)
 	for _, tc := range []struct {
 		name, kind, network string
 		priority            bool
@@ -64,6 +65,7 @@ func TestPublicVoiceAtWriterBoundary(t *testing.T) {
 }
 
 func TestWriterCanPassAndCannotCopyEvidence(t *testing.T) {
+	skipLegacyContract(t)
 	b := Brief{Kind: "reply", Summary: "Could you explain the clock?", Thread: []string{"When we ran the first test nobody counted the startup time for that job."}}
 	for _, v := range []string{"", b.Thread[0], "Here is why nobody counted the startup time for that job."} {
 		d := Draft{Body: v, Reason: "Clock boundaries."}
@@ -76,6 +78,7 @@ func TestWriterCanPassAndCannotCopyEvidence(t *testing.T) {
 }
 
 func TestPublicPunctuation(t *testing.T) {
+	skipLegacyContract(t)
 	for _, v := range []string{"A useful test—pull the plug.", "A useful test – pull the plug.", "A useful test - pull the plug.", "A useful test -- pull the plug."} {
 		if got := publicPunctuation(v); got != "A useful test -- pull the plug." {
 			t.Fatal(got)

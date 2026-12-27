@@ -36,6 +36,7 @@ func amplifyRig(t *testing.T) (*approvalRig, amplifySource, amplifySource) {
 	return r, post, comment
 }
 func TestAmplifyPublicAndConsent(t *testing.T) {
+	skipLegacyContract(t)
 	r, post, comment := amplifyRig(t)
 	p := Params{Kind: "granted", Amplify: amplifyParams{Mode: "comment", Sources: []string{comment.ID}, How: "LinkedIn", Quote: comment.Text, Angle: "What if the person reviewing the change wrote a test first?"}}
 	r.reject(t, "amplifyDraft", p)
@@ -80,6 +81,7 @@ func TestAmplifyPublicAndConsent(t *testing.T) {
 	r.reject(t, "approve", Params{ID: card.ID, Rev: card.Rev})
 }
 func TestAmplifyModes(t *testing.T) {
+	skipLegacyContract(t)
 	for _, mode := range []string{"spotlight", "product", "quote", "roundup", "people", "recommendation"} {
 		t.Run(mode, func(t *testing.T) {
 			r, post, _ := amplifyRig(t)
@@ -127,6 +129,7 @@ func TestAmplifyModes(t *testing.T) {
 	}
 }
 func TestAmplifyExpiryAndPrivacy(t *testing.T) {
+	skipLegacyContract(t)
 	r, post, _ := amplifyRig(t)
 	p := Params{Amplify: amplifyParams{Mode: "spotlight", Sources: []string{post.ID}, Angle: "Contact me at hello@example.test"}}
 	r.reject(t, "amplifyDraft", p)

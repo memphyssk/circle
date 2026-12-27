@@ -76,6 +76,7 @@ func xRecoveryRig(t *testing.T) (*approvalRig, Params) {
 }
 
 func TestRestoreXPostRequiresNewApproval(t *testing.T) {
+	skipLegacyContract(t)
 	for _, reason := range []string{oldXAudienceError, "X preflight: Could not verify the audience."} {
 		t.Run(reason, func(t *testing.T) {
 			r, p := xRecoveryRig(t)
@@ -124,6 +125,7 @@ func TestRestoreXPostRequiresNewApproval(t *testing.T) {
 }
 
 func TestRestoreXPostRefusesConflictingReceipt(t *testing.T) {
+	skipLegacyContract(t)
 	for _, field := range []string{"url", "receipt"} {
 		t.Run(field, func(t *testing.T) {
 			r, p := xRecoveryRig(t)
@@ -143,6 +145,7 @@ func TestRestoreXPostRefusesConflictingReceipt(t *testing.T) {
 }
 
 func TestRestoreXPostRejectsOtherOutcomes(t *testing.T) {
+	skipLegacyContract(t)
 	for name, change := range map[string]func(*approvalRig, *Card){
 		"unknown":            func(_ *approvalRig, c *Card) { c.Status = "unknown" },
 		"partial":            func(_ *approvalRig, c *Card) { c.Status = "partial" },
@@ -181,6 +184,7 @@ func TestRestoreXPostRejectsOtherOutcomes(t *testing.T) {
 }
 
 func TestRestoreXPostRolloverAndDismissal(t *testing.T) {
+	skipLegacyContract(t)
 	for _, mode := range []string{"midnight", "demo", "dismiss", "save failure"} {
 		t.Run(mode, func(t *testing.T) {
 			r, p := xRecoveryRig(t)

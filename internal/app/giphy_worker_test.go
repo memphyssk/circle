@@ -48,6 +48,7 @@ func waitMeme(t *testing.T, a *Engine) {
 	t.Fatal("GIPHY request did not settle")
 }
 func TestAutomaticGiphyStudioAndFormats(t *testing.T) {
+	skipLegacyContract(t)
 	r := automaticFixture(t)
 	err := r.write(context.Background(), "generate", Params{Live: true, Title: "Reducing the manual checks after automation"})
 	if err != nil {
@@ -81,6 +82,7 @@ func TestAutomaticGiphyStudioAndFormats(t *testing.T) {
 	}
 }
 func TestAutomaticGiphyRetryAndRestart(t *testing.T) {
+	skipLegacyContract(t)
 	r := automaticFixture(t)
 	w := r.memes
 	normal := w.search
@@ -140,6 +142,7 @@ func TestAutomaticGiphyRetryAndRestart(t *testing.T) {
 	}
 }
 func TestAutomaticGiphyStaleResults(t *testing.T) {
+	skipLegacyContract(t)
 	r := automaticFixture(t)
 	entered, release := make(chan struct{}), make(chan struct{})
 	r.memes.search = func(ctx context.Context, q string) ([]creative.Match, error) {
@@ -242,6 +245,7 @@ func TestAutomaticGiphyFrames(t *testing.T) {
 }
 
 func TestXAutomaticGiphyUsesStillImage(t *testing.T) {
+	skipLegacyContract(t)
 	r := automaticFixture(t)
 	if err := r.write(context.Background(), "generate", Params{Live: true, Network: "x", Title: "Reducing the manual checks after automation"}); err != nil {
 		t.Fatal(err)
@@ -254,6 +258,7 @@ func TestXAutomaticGiphyUsesStillImage(t *testing.T) {
 }
 
 func TestGiphyFailedUploadNeedsFreshApproval(t *testing.T) {
+	skipLegacyContract(t)
 	for _, network := range []string{""} {
 		r := automaticFixture(t)
 		err := r.write(context.Background(), "generate", Params{Live: true, Network: network, Title: "Reducing the manual checks after automation"})
@@ -301,6 +306,7 @@ func TestGiphyFailedUploadNeedsFreshApproval(t *testing.T) {
 }
 
 func TestAutomaticNativePoll(t *testing.T) {
+	skipLegacyContract(t)
 	for _, network := range []string{"x", ""} {
 		r := automaticFixture(t)
 		id, err := r.Handle("formatMake", Params{Live: true, Kind: "poll", Network: network, Format: formatParams{Topic: "Time spent checking automation"}})

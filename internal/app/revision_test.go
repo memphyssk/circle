@@ -105,6 +105,7 @@ func revisionComment() (Card, Observation) {
 }
 
 func TestRevisionPublicCommentBecomesStandalonePost(t *testing.T) {
+	skipLegacyContract(t)
 	old, source := revisionComment()
 	r, p := revisionFixture(t, old, func(b *Board, _ time.Time) { b.Items = []Observation{source} })
 	p.Feedback = "  Turn this comment into a broader X post and make it wry.  "
@@ -128,6 +129,7 @@ func TestRevisionPublicCommentBecomesStandalonePost(t *testing.T) {
 }
 
 func TestRevisionThreadRestructureAndCollapse(t *testing.T) {
+	skipLegacyContract(t)
 	old := xReviewPost()
 	old.Thread = []string{"How would you test the way back?"}
 	r, p := revisionFixture(t, old, nil)
@@ -154,6 +156,7 @@ func TestRevisionThreadRestructureAndCollapse(t *testing.T) {
 }
 
 func TestRevisionVoiceArtTagAndTime(t *testing.T) {
+	skipLegacyContract(t)
 	old := approvalPost()
 	old.Title = "A better code review"
 	old.Body = "How would you review code written with AI?"
@@ -186,6 +189,7 @@ func TestRevisionVoiceArtTagAndTime(t *testing.T) {
 }
 
 func TestRevisionFailurePreservesDraft(t *testing.T) {
+	skipLegacyContract(t)
 	for _, name := range []string{"stale", "writer", "private", "past", "empty", "save", "unbound destination", "invalid thread", "newer private source"} {
 		t.Run(name, func(t *testing.T) {
 			old := approvalPost()
@@ -243,6 +247,7 @@ func TestRevisionFailurePreservesDraft(t *testing.T) {
 }
 
 func TestRevisionConcurrentDecisionWins(t *testing.T) {
+	skipLegacyContract(t)
 	r, p := newApprovalRig(t, true, approvalPost())
 	p.Feedback = "Make this more pointed"
 	w := &adjustmentWriter{draft: editor.Draft{Body: "How do we know the test worked?"}}

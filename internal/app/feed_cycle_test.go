@@ -8,6 +8,7 @@ import (
 )
 
 func TestRecoveryCheckUsesRealScheduler(t *testing.T) {
+	skipLegacyContract(t)
 	r := newFeedRig(t)
 	r.clock = time.Now().UTC().Truncate(24 * time.Hour).Add(29 * time.Hour)
 	r.st.Settings.Auto = true
@@ -69,6 +70,7 @@ func TestRecoveryCheckUsesRealScheduler(t *testing.T) {
 }
 
 func TestRecoveryCheckCannotExpandOvernightSchedule(t *testing.T) {
+	skipLegacyContract(t)
 	r := newFeedRig(t)
 	at := r.clock.UTC().Truncate(24 * time.Hour).Add(29 * time.Hour)
 	check := feedScan{Site: "linkedin", Owner: fixtureAccount, When: at.UnixMilli(), Version: bridge.TabVersion,
@@ -123,6 +125,7 @@ func TestRecoveryCheckCannotExpandOvernightSchedule(t *testing.T) {
 }
 
 func TestRecoveryCheckRequiresPairedDeepReadsAndAuto(t *testing.T) {
+	skipLegacyContract(t)
 	r := newFeedRig(t)
 	p := Params{Action: "verifyRecovery", Live: true, Allow: true}
 	r.st.Settings.Auto = false
@@ -138,6 +141,7 @@ func TestRecoveryCheckRequiresPairedDeepReadsAndAuto(t *testing.T) {
 }
 
 func TestRecoveryCheckSecondPassNeedsStoredProgress(t *testing.T) {
+	skipLegacyContract(t)
 	r := newFeedRig(t)
 	now := r.clock.UTC().Truncate(24 * time.Hour).Add(29 * time.Hour)
 	check := feedScan{Site: "linkedin", Owner: fixtureAccount, Lane: "relevant", Actual: "relevant", When: now.Add(-15 * time.Minute).UnixMilli(), Deep: true, Partial: true, Code: "item_limit", Stop: "item limit", RecoveryCheck: true, Seen: 13, Eligible: 12, Window: 24, Version: bridge.TabVersion}

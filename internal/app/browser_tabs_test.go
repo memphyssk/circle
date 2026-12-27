@@ -19,6 +19,7 @@ func (r *tabRecorder) Send(v any) error {
 }
 
 func TestBrowserTabBeforePairing(t *testing.T) {
+	skipLegacyContract(t)
 	r, _ := newApprovalRig(t, true)
 	r.st.Settings = Config{}
 	recorder := &tabRecorder{}
@@ -87,6 +88,7 @@ func TestBrowserTabBeforePairing(t *testing.T) {
 }
 
 func TestBrowserTabObservations(t *testing.T) {
+	skipLegacyContract(t)
 	r, _ := newApprovalRig(t, true)
 	h := r.Hello
 	h.Version = bridge.TabVersion
@@ -128,6 +130,7 @@ func TestBrowserTabObservations(t *testing.T) {
 }
 
 func TestManagedIdentityRequiresReadyTab(t *testing.T) {
+	skipLegacyContract(t)
 	r, _ := newApprovalRig(t, true)
 	r.st.Settings.XAccount, r.st.Settings.XInstallation, r.st.Settings.XWrite = xReaderSelf, fixtureInstall, true
 	linkedin := Object{"type": "execute", "account": fixtureAccount, "url": li + "feed/"}

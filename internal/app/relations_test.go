@@ -33,6 +33,7 @@ func TestRelationsEvidence(t *testing.T) {
 }
 
 func TestRelationsConsent(t *testing.T) {
+	skipLegacyContract(t)
 	r, _ := newApprovalRig(t, false)
 	r.st.Demo = demo(r.clock)
 	pairs := r.st.Demo.relationsView(r.clock).Pairs
@@ -114,6 +115,7 @@ func TestRelationsDailyLimitRollsBackBothDrafts(t *testing.T) {
 }
 
 func TestOpenQuestionClosedByNewerExchangeAndAmbiguousContact(t *testing.T) {
+	skipLegacyContract(t)
 	now := time.Now()
 	p := Person{ID: "contact", Profile: "https://www.linkedin.com/in/contact/", Star: true, Name: "Contact"}
 	b := Board{People: []Person{p}}

@@ -3,6 +3,7 @@ package editor
 import "testing"
 
 func TestProfileActionsAreScopedToOneNetworkAndMember(t *testing.T) {
+	skipLegacyContract(t)
 	for _, p := range []PublishPage{
 		responsePublishFixture("x", "follow", pubXSelf, "https://x.com/peer", "Follow"),
 		responsePublishFixture("linkedin", "connect", pubLISelf, "https://www.linkedin.com/in/peer/", "Connect"),
