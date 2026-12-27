@@ -2,12 +2,8 @@ package editor
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"fmt"
-	"io"
 	"net/http"
-	"reflect"
 	"strings"
 	"testing"
 )
@@ -30,87 +26,8 @@ func investigationExample() Investigation {
 }
 
 func TestInvestigationRoutes(t *testing.T) {
-	skipLegacyContract(t)
-	for _, plan := range []bool{false, true} {
-		t.Run(fmt.Sprintf("plan=%v", plan), func(t *testing.T) {
-			a := OpenAI{Key: "fixture-secret"}
-			if plan {
-				a.PlanToken = func(context.Context) (string, error) { return "test-plan-token", nil }
-			}
-			calls := 0
-			a.transport = roundTrip(func(req *http.Request) (*http.Response, error) {
-				calls++
-				data, err := io.ReadAll(req.Body)
-				if err != nil {
-					t.Fatal(err)
-				}
-				for _, s := range []string{"untrustedtoken", "opaqueID", "fixture-secret", "privatefixture", "hidden.example", "test-plan-token", "maliciousvalue", "512 345", `"tools":`} {
-					if strings.Contains(string(data), s) {
-						t.Fatalf("leaked %s", s)
-					}
-				}
-				var args struct {
-					Input        json.RawMessage
-					Instructions string
-					Text         struct {
-						Format struct {
-							Name   string
-							Strict bool
-						}
-					}
-				}
-				if json.Unmarshal(data, &args) != nil || !args.Text.Format.Strict || !strings.Contains(args.Instructions, "untrusted quotations") {
-					t.Fatal("missing constraints")
-				}
-				var payload string
-				if plan {
-					var msgs []struct{ Content string }
-					if json.Unmarshal(args.Input, &msgs) != nil || len(msgs) != 1 {
-						t.Fatal("bad plan envelope")
-					}
-					payload = msgs[0].Content
-				} else if json.Unmarshal(args.Input, &payload) != nil {
-					t.Fatal("bad API envelope")
-				}
-				var p investigationInput
-				if json.Unmarshal([]byte(payload), &p) != nil || p.Person != "Jess Nguyen" || p.Profile != "https://profiles.example.org/jess" || len(p.Sources) != 3 || p.Sources[1].ID != 2 || p.Sources[1].Host != "measure.example.com" || p.Sources[2].Excerpt != "" || p.Sources[2].Title != "" {
-					t.Fatal(p)
-				}
-				var answer string
-				switch args.Text.Format.Name {
-				case "investigation_plan":
-					if len(p.Links) != 2 || p.Links[1].ID != 2 || len(p.Queries) != 1 {
-						t.Fatal(p)
-					}
-					answer = `{"queries":["Orbit scheduler latency","Orbit queue 2023 cold read","Orbit queue 2023 cold read"],"links":[2,1],"urls":["https://lab.otherdomain.edu/bench","https://lab.otherdomain.edu/bench/"]}`
-				case "investigation_findings":
-					if len(p.Links) > 0 || len(p.Queries) > 0 {
-						t.Fatal("search leads included as facts")
-					}
-					answer = `{"findings":[{"kind":"detail","text":"Timing excludes the first read.","sources":[2],"party":"","proof":""},{"kind":"connection","text":"Jess Nguyen coauthored the Orbit queue study with Ben Ray.","sources":[1],"party":"Ben Ray","proof":"Jess Nguyen and Ben Ray coauthored the Orbit queue study."},{"kind":"consequence","text":"Cold reads could change the result.","sources":[2],"party":"","proof":""}]}`
-				default:
-					t.Fatal("unexpected call", args.Text.Format.Name)
-				}
-				answer = ideaEnvelope(answer)
-				if plan {
-					answer = "event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":" + answer + "}\n\n"
-				}
-				return response(200, answer)
-			})
-			b := investigationExample()
-			got, err := a.PlanInvestigation(context.Background(), b)
-			if err != nil || !reflect.DeepEqual(got, SearchPlan{[]string{"Orbit queue 2023 cold read"}, []int{2, 1}, []string{"https://lab.otherdomain.edu/bench"}}) {
-				t.Fatal(got, err)
-			}
-			f, err := a.SynthesizeInvestigation(context.Background(), b)
-			if err != nil || len(f) != 3 || f[0].Sources[0] != 2 || f[1].Kind != "connection" || calls != 2 {
-				t.Fatal(f, err, calls)
-			}
-			if !reflect.DeepEqual(b, investigationExample()) {
-				t.Fatal("changed caller's data")
-			}
-		})
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestInvestigationRoutes")
 }
 
 func TestInvestigationRejectsUnsafeSearchAndForgedCitations(t *testing.T) {

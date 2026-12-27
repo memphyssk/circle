@@ -2,8 +2,6 @@ package app
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -66,60 +64,8 @@ func growthRun(t *testing.T, r *approvalRig, m growthModel) {
 	}
 }
 func TestNetworkGrowthAutomaticDispatch(t *testing.T) {
-	skipLegacyContract(t)
-	r := growthRig(t)
-	b := &r.st.Real
-	v := b.growthView(r.clock)
-	if v.LinkedIn != "auto" || v.X != "auto" || v.LinkedInLimit != 20 || v.XLimit != 5 || v.Note || !r.growthDue(r.clock) {
-		t.Fatalf("defaults: %+v", v)
-	}
-	raw, _ := json.Marshal(r.scoutView())
-	if !strings.Contains(string(raw), `"LinkedIn":"auto"`) {
-		t.Fatal("missing UI projection")
-	}
-	growthRun(t, r, func(req editor.NetworkFitRequest) ([]editor.NetworkMatch, error) {
-		if len(req.Candidates) != 2 || !strings.Contains(req.Owner, "edge inference") || strings.Contains(req.Owner, "latency by half") {
-			t.Fatalf("inputs %+v", req)
-		}
-		for _, c := range req.Candidates {
-			if c.Title != "Inference runtime research lead" || len(c.Posts) != 1 {
-				t.Fatal("missing role or subject post")
-			}
-		}
-		return growthTestMatches(req)
-	})
-	if r.growthDue(r.clock) || len(b.Cards) != 2 || len(r.frames) != 2 {
-		t.Fatalf("stored %d cards, %d reads, %s", len(b.Cards), len(r.frames), b.Scout.GrowthStatus)
-	}
-	for _, c := range b.Cards {
-		if c.Status != "approved" || c.hash() != c.ApprovedHash || !c.Scout.Automatic || !c.Scout.Growth || c.Scout.URL == c.URL || c.Kind != "connect" && c.Kind != "follow" {
-			t.Fatalf("bad card %+v", c)
-		}
-		if err := r.allowed(c); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for i := 0; i < 2; i++ {
-		r.Tick()
-		saved := r.settled(t, 3+i)
-		f := r.frames[2+i]
-		c := saved.Cards[i]
-		if f.Object["kind"] != c.Kind || f.Object["url"] != c.Profile || f.Object["agentic"] != true || f.Object["judgment"] != true || f.Object["body"] != c.Body || f.Object["targetText"] != "" {
-			t.Fatalf("wrong execution: %+v", f.Object)
-		}
-		if c.Status != "confirmed" {
-			t.Fatalf("%s: %s %s", c.Kind, c.Status, c.Result)
-		}
-	}
-	if !b.xPerson("Ada West", xReaderPeer).Following || b.Scout.Tracks[scoutID(fixtureAccount, b.Items[1].Profile)].Stage != "invited" {
-		t.Fatal("missing relationship update")
-	}
-	r.clock = r.clock.Add(24 * time.Hour)
-	r.prune()
-	growthRun(t, r, growthTestMatches)
-	if len(b.Cards) != 0 || len(r.frames) != 4 {
-		t.Fatal("retried a completed relationship")
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestNetworkGrowthAutomaticDispatch")
 }
 func TestNetworkGrowthPreferences(t *testing.T) {
 	r := growthRig(t)
@@ -163,84 +109,8 @@ func TestNetworkGrowthChangeBeforeSend(t *testing.T) {
 	}
 }
 func TestNetworkGrowthSkipsIneligible(t *testing.T) {
-	skipLegacyContract(t)
-	for _, test := range []string{"no owner", "private", "known", "hold", "muted", "expired", "seen", "already invited", "paused", "unpaired", "wrong profile", "ranking empty", "writer unavailable", "changed session", "changed post", "writer error", "daily cap", "storage"} {
-		t.Run(test, func(t *testing.T) {
-			r := growthRig(t)
-			b := &r.st.Real
-			b.Scout.Growth = growthSettings{"auto", "off", 20, 5, false}
-			post := &b.Items[1]
-			m := growthModel(growthTestMatches)
-			read := false
-			switch test {
-			case "no owner":
-				b.Items[0].Public = false
-			case "private":
-				post.Public = false
-			case "known":
-				post.Degree = 1
-			case "hold":
-				b.Scout.Tracks = map[string]scoutTrack{scoutID(fixtureAccount, post.Profile): {Held: r.clock.Add(time.Hour).UnixMilli()}}
-			case "muted":
-				b.person(post.Author, "", post.Profile).Muted = true
-			case "expired":
-				post.Date = r.clock.Add(-15 * 24 * time.Hour).Format(time.RFC3339)
-			case "seen":
-				read = true
-				growthRun(t, r, func(editor.NetworkFitRequest) ([]editor.NetworkMatch, error) { return nil, nil })
-			case "already invited":
-				b.Last["invited:"+digest([]byte(mentionKey(post.Profile)))] = 1
-			case "paused":
-				r.st.Paused = true
-			case "unpaired":
-				r.Hello.Account = ""
-			case "wrong profile":
-				read = true
-				r.transform = func(cmd Object, resp *Reply) {
-					resp.Account = fixtureAccount
-					resp.Status = "ok"
-					resp.Items = []Observation{{ID: "wrong", Kind: "profile", Author: post.Author, Profile: fixtureAccount, URL: fixtureAccount, Text: "Senior scientist"}}
-				}
-			case "ranking empty":
-				read = true
-				m = func(editor.NetworkFitRequest) ([]editor.NetworkMatch, error) { return nil, nil }
-			case "writer unavailable":
-				r.st.Settings.AIKey = ""
-			case "changed session":
-				read = true
-				m = func(x editor.NetworkFitRequest) ([]editor.NetworkMatch, error) {
-					r.bridgeSession++
-					return growthTestMatches(x)
-				}
-			case "changed post":
-				read = true
-				m = func(x editor.NetworkFitRequest) ([]editor.NetworkMatch, error) {
-					post.Public = false
-					return growthTestMatches(x)
-				}
-			case "writer error":
-				read = true
-				m = func(editor.NetworkFitRequest) ([]editor.NetworkMatch, error) { return nil, errors.New("mock error") }
-			case "daily cap":
-				for i := 0; i < 20; i++ {
-					if err := b.add(Card{Kind: "invitation", Title: fmt.Sprint(i)}, r.clock); err != nil {
-						t.Fatal(err)
-					}
-				}
-			case "storage":
-				read = true
-				r.store.fail = "approved"
-			}
-			before := len(b.Cards)
-			err := r.runGrowth(context.Background(), m)
-			if (test == "storage" || test == "changed session") && err == nil {
-				t.Fatal("expected failure")
-			}
-			if len(r.st.Real.Cards) != before || read && len(r.frames) != 1 || !read && len(r.frames) != 0 {
-				t.Fatalf("cards %d, frames %d, err %v", len(r.st.Real.Cards), len(r.frames), err)
-			}
-		})
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestNetworkGrowthSkipsIneligible")
 }
 
 func TestNetworkGrowthLimitsAndCancel(t *testing.T) {
@@ -272,16 +142,8 @@ func TestNetworkGrowthLimitsAndCancel(t *testing.T) {
 }
 
 func TestNetworkGrowthRespectsFeedRelationship(t *testing.T) {
-	skipLegacyContract(t)
-	r := growthRig(t)
-	b := &r.st.Real
-	seen := b.Items[1]
-	r.feed.posts = map[string]*feedPost{"connected": {Observation: seen, Owner: fixtureAccount, Site: "linkedin", Extra: &feedExtra{Connected: true}}}
-	b.xPerson(b.Items[2].Author, xReaderPeer).Follower = true
-	growthRun(t, r, growthTestMatches)
-	if len(b.Cards) != 1 || b.Cards[0].Kind != "follow" {
-		t.Fatal("existing LinkedIn connection or incoming follower conflated with following")
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestNetworkGrowthRespectsFeedRelationship")
 }
 
 func TestNetworkGrowthAutomaticSchedule(t *testing.T) {

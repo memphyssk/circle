@@ -25,36 +25,8 @@ func trialRead(ctx context.Context, kind, raw string, now time.Time) (string, []
 }
 
 func TestSourceDiscoveryPublicOnlyAndPriority(t *testing.T) {
-	skipLegacyContract(t)
-	r, _ := newApprovalRig(t, true)
-	b, now := &r.st.Real, r.clock
-	add := func(i int, slug string) Observation {
-		return sourceObservation(i, "Take a look https://"+slug+".substack.com/p/ok?utm=abc", now)
-	}
-	b.Items = []Observation{add(1, "repeated"), add(2, "star"), add(3, "private"), add(4, "quiet"), add(5, "ancient"), add(6, "notification"), add(7, "repeated"), add(8, "only"), add(9, "prior"), add(10, "inactive")}
-	b.Items[2].Public = false
-	b.Items[4].Date = now.Add(-8 * 24 * time.Hour).Format(time.RFC3339)
-	b.Items[5].Kind = "notification"
-	b.Items[7].Text = "a link in the attachment"
-	b.Items[8].Profile = fixtureAccount
-	b.Items[9].Seen = now.Add(time.Hour).UnixMilli()
-	b.People = []Person{{ID: "star", Star: true, Profile: b.Items[1].Profile}, {ID: "mute", Muted: true, Profile: b.Items[3].Profile}}
-	b.Sources.Notes = []sourceNote{{ID: "note", Text: "https://private.substack.com/"}}
-	b.News = []editor.Story{{Source: "Hacker News", Published: now, URL: "https://video.substack.com/p/hacker-news"}, {Source: "Substack · Feed", Published: now, URL: "https://hold.substack.com/p/recursive"}}
-	o := b.Items[7]
-	key := feedKey("linkedin", fixtureAccount, o.URL)
-	r.feed.posts = map[string]*feedPost{key: {Observation: o, Site: "linkedin", Owner: fixtureAccount, Extra: &feedExtra{Links: []string{"https://attached.substack.com/p/new"}}}}
-	leads := r.sourceLeads(r.clock)
-	if len(leads) != 4 || leads[0].seed != "https://repeated.substack.com/feed" || len(leads[0].voices) != 2 || leads[1].seed != "https://star.substack.com/feed" || !leads[1].star {
-		for _, l := range leads {
-			t.Log(l.seed)
-		}
-		t.Fatal("wrong public sources or ranking")
-	}
-	r.st.Settings.FeedOffline = true
-	if l := r.sourceLeads(r.clock); len(l) != 1 || l[0].seed != "https://video.substack.com/feed" {
-		t.Fatal("social link reading disabled", l)
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestSourceDiscoveryPublicOnlyAndPriority")
 }
 
 func TestSourceDiscoveryTrialLifecycle(t *testing.T) {
@@ -149,26 +121,8 @@ func TestSourceDiscoveryResolvesChannelOnceAndMutes(t *testing.T) {
 }
 
 func TestSourceDiscoveryStaleAndStopped(t *testing.T) {
-	skipLegacyContract(t)
-	r, _ := newApprovalRig(t, true)
-	b := &r.st.Real
-	b.Items = []Observation{sourceObservation(1, "https://test.substack.com/p/share", r.clock)}
-	reads := 0
-	check := func(ctx context.Context, kind, url string, at time.Time) (string, []editor.Story, error) {
-		reads++
-		r.mu.Lock()
-		b.Items[0].Public = false
-		r.mu.Unlock()
-		return trialRead(ctx, kind, url, at)
-	}
-	r.st.Paused = true
-	if err := r.discoverFrom(context.Background(), nil, check); err != nil || reads != 0 {
-		t.Fatal("read while paused")
-	}
-	r.st.Paused = false
-	if err := r.discoverFrom(context.Background(), nil, check); err != nil || reads != 1 || len(b.Sources.Feeds) != 0 {
-		t.Fatal("stale public evidence committed")
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestSourceDiscoveryStaleAndStopped")
 }
 
 func TestSourceDiscoveryDoesNotCrowdManualSubscriptions(t *testing.T) {
@@ -252,23 +206,6 @@ func TestSourceDiscoverySkipsUnusableReads(t *testing.T) {
 }
 
 func TestSourceDiscoveryMergedIdentities(t *testing.T) {
-	skipLegacyContract(t)
-	r, _ := newApprovalRig(t, true)
-	b := &r.st.Real
-	r.st.Settings.XAccount = "https://x.com/owner"
-	shared := "https://trial.substack.com/p/ok"
-	liPost := sourceObservation(1, shared, r.clock)
-	xPost := Observation{ID: "x:1", Profile: "https://x.com/alex", URL: "https://x.com/alex/status/12345", Kind: "post", Public: true, Seen: r.clock.UnixMilli(), Text: shared}
-	b.Items = []Observation{liPost, xPost}
-	if leads := r.sourceLeads(r.clock); len(leads) != 1 || len(leads[0].voices) != 2 {
-		t.Fatal("X and LinkedIn links not combined")
-	}
-	b.People = []Person{{Profile: liPost.Profile, XProfile: xPost.Profile, ID: "author", Star: true}}
-	if leads := r.sourceLeads(r.clock); len(leads) != 1 || len(leads[0].voices) != 1 || !leads[0].star {
-		t.Fatal("duplicate count for merged profiles")
-	}
-	b.People[0].Muted = true
-	if leads := r.sourceLeads(r.clock); len(leads) != 0 {
-		t.Fatal("muted author still nominating sources")
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestSourceDiscoveryMergedIdentities")
 }

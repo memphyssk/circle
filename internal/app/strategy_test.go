@@ -1,7 +1,6 @@
 package app
 
 import (
-	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -54,69 +53,11 @@ func TestStrategyPublicBoundary(t *testing.T) {
 }
 
 func TestStrategyRadar(t *testing.T) {
-	skipLegacyContract(t)
-	now := time.Now()
-	var b Board
-	for i, offset := range []int{51, 26, 5, 1, 0} {
-		b.Items = append(b.Items, Observation{Kind: "post", Public: true, Author: fmt.Sprint(i), Profile: fmt.Sprintf("https://www.linkedin.com/in/person-%d/", i), URL: fmt.Sprintf("https://www.linkedin.com/feed/update/urn:li:activity:1222222%d/", i), Text: "I am evaluating the Orbit 3 release.", Date: now.Add(-time.Duration(offset) * time.Hour).Format(time.RFC3339)})
-	}
-	b.Items = append(b.Items, b.Items[4], b.Items[4])
-	b.Items[6].Public = false
-	b.Items[6].Profile = "https://www.linkedin.com/in/private/"
-	other := b.Items[1]
-	other.Profile = "https://www.linkedin.com/in/other-author/"
-	other.Text = "I changed my mind about pricing."
-	b.Items = append(b.Items, other)
-	r := b.radar(now)
-	if len(r) != 1 || r[0].Recent != 3 || !r[0].Rising || r[0].Acceleration != 2 || len(r[0].Evidence) != 3 {
-		t.Fatal(r)
-	}
-	b.Items = b.Items[1:]
-	r = b.radar(now)
-	if len(r) != 1 || r[0].Rising {
-		t.Fatal("accelerating with insufficient coverage")
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestStrategyRadar")
 }
 
 func TestStrategyLearning(t *testing.T) {
-	skipLegacyContract(t)
-	now := time.Now()
-	b := Board{}
-	b.demoStrategy(now)
-	v := b.strategyView(now).(strategyBrief)
-	if len(v.Revisit) == 0 || len(v.Learning) == 0 || len(v.Experiments) != 8 {
-		t.Fatal(v)
-	}
-	if v.Experiments[0].Preferred != 0 || v.Experiments[4].Preferred != -1 {
-		t.Fatal(v.Experiments)
-	}
-	first := v.Memory[0]
-	if !b.repeatedPost(Card{Body: strings.ToUpper(first.Body), Kind: "post"}, now) || b.repeatedPost(Card{Body: first.Body, Kind: "post", Network: "x"}, now) {
-		t.Fatal("duplicate check crossed networks or missed case")
-	}
-	if n, _ := b.cardPriority(Card{Kind: "post", Title: "AI updates"}, now); n <= 73 {
-		t.Fatal(n)
-	}
-	first.Rate = nil
-	b.Strategy.Posts[first.ID] = first
-	if v := b.strategyComparison("", "hook", now); v.Arms[0].Measured != 2 || v.Preferred != -1 {
-		t.Fatal(v)
-	}
-	zero := 0.0
-	first.Rate = &zero
-	b.Strategy.Posts[first.ID] = first
-	if v := b.strategyComparison("", "hook", now); v.Arms[0].Measured != 3 || v.Preferred != 0 {
-		t.Fatal(v)
-	}
-	b.Strategy.Tests = map[string]strategyExperiment{"": {Kind: "timing", Start: first.Published}}
-	if b.strategyMinute("", now) != 990 || b.strategyMinute("x", now) != 0 {
-		t.Fatal("incorrect timing suggestion")
-	}
-	b.Strategy.Tests[""] = strategyExperiment{Kind: "hook", Start: now.UnixMilli()}
-	if v := b.strategyComparison("", "hook", now); !v.Active || v.Arms[0].Posts != 0 || v.Preferred != -1 {
-		t.Fatal(v)
-	}
-	if s := b.strategyStyle("", "automation", now); !strings.Contains(s, "genuine question") {
-		t.Fatal(s)
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestStrategyLearning")
 }

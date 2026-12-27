@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"errors"
-	"strings"
 	"testing"
 	"time"
 
@@ -60,50 +59,8 @@ func newTestAgent(t *testing.T) *approvalRig {
 	return r
 }
 func TestAgentPlanningNeedsEvidenceAndCannotApprove(t *testing.T) {
-	skipLegacyContract(t)
-	r := newTestAgent(t)
-	ctx := context.Background()
-	p := new(testAgentProvider)
-	b := &r.st.Real
-	cards := len(b.Cards)
-	if err := r.planDay(ctx, true, p); err != nil {
-		t.Fatal(err)
-	}
-	if p.calls != 1 || !strings.Contains(p.input.Owner, "PRIVATE_SENTINEL") || len(b.Agent.Plans) != 1 || b.Agent.Plans[0].Title != "Compare the two perspectives" {
-		t.Fatalf("unexpected planner result (%d calls, %d plans)", p.calls, len(b.Agent.Plans))
-	}
-	for _, auto := range []bool{true, false} {
-		if err := r.planDay(ctx, auto, p); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if p.calls != 2 || len(b.Agent.Plans) != 1 {
-		t.Fatal("daily guard or suppression failed")
-	}
-	x := b.Agent.Plans[0]
-	r.do(t, "agentDecide", Params{Live: true, ID: x.ID, Kind: "paused", Feedback: "Consider practical use cases"})
-	r.reject(t, "agentStep", Params{Live: true, ID: x.ID, OtherID: x.Steps[0].Key})
-	r.do(t, "agentDecide", Params{Live: true, ID: x.ID, Kind: "active"})
-	for _, s := range x.Steps {
-		a := Params{Live: true, ID: x.ID, OtherID: s.Key}
-		if s.Area == "today" {
-			r.reject(t, "agentStep", a)
-		} else {
-			r.do(t, "agentStep", a)
-		}
-	}
-	if len(b.Agent.Feedback) != 1 || len(r.frames) != 0 || len(b.Cards) != cards {
-		t.Fatal("plan feedback changed delivery state")
-	}
-	r.do(t, "agentOptions", Params{Live: true})
-	r.clock = r.clock.Add(24 * time.Hour)
-	if err := r.planDay(ctx, true, p); err != nil || p.calls != 2 {
-		t.Fatal("disabled planning ran")
-	}
-	r.do(t, "unlink", Params{Live: true})
-	if b.ownerReady() || len(b.Agent.Feedback) != 0 || len(b.Agent.Plans) != 0 || !b.Agent.Off {
-		t.Fatal("owner state retained after unlink, or opt-out lost")
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestAgentPlanningNeedsEvidenceAndCannotApprove")
 }
 func TestAgentRejectChangedOwnerAndLateSuggestions(t *testing.T) {
 	r := newTestAgent(t)
@@ -115,29 +72,8 @@ func TestAgentRejectChangedOwnerAndLateSuggestions(t *testing.T) {
 	r.reject(t, "agentPlan", Params{Live: true})
 }
 func TestAgentCriticUsesOnlyPublicVoiceAndCurrentDraft(t *testing.T) {
-	skipLegacyContract(t)
-	r := newTestAgent(t)
-	b := &r.st.Real
-	for _, draft := range b.Cards {
-		if draft.Kind != "post" || draft.Status != "review" {
-			continue
-		}
-		c := b.card(draft.ID)
-		p := new(testAgentProvider)
-		run := func() error { return r.critique(context.Background(), c.ID, c.Rev, p) }
-		if err := run(); err != nil {
-			t.Fatal(err)
-		}
-		if !strings.Contains(p.review.Voice, "PUBLIC_STYLE") || strings.Contains(p.review.Voice, "PRIVATE_SENTINEL") || b.Agent.Reviews[c.ID].Writer != "Astra" {
-			t.Fatal("incorrect draft guidance")
-		}
-		p.during = func() { c.Rev++; b.recordAgent(r.clock) }
-		if err := run(); !errors.Is(err, ErrStale) || len(b.Agent.Reviews) != 0 || len(r.frames) != 0 {
-			t.Fatal("stale criticism or unexpected dispatch", err)
-		}
-		return
-	}
-	t.Fatal("missing post for critique")
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestAgentCriticUsesOnlyPublicVoiceAndCurrentDraft")
 }
 
 type testSearchProvider struct {

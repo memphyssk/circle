@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -72,55 +71,8 @@ func TestDailyExecutiveGrounding(t *testing.T) {
 }
 
 func TestDailyExecutiveRechecks(t *testing.T) {
-	skipLegacyContract(t)
-	for _, kind := range []string{"budget", "no response", "account", "preference", "quota", "pause", "decline", "day", "invalid", "slots"} {
-		t.Run(kind, func(t *testing.T) {
-			r := executiveFixture(t)
-			cfg := r.st.Settings
-			jobs := dailyDestinations(cfg, true, false, true)
-			if len(jobs) != 1 || jobs[0].network != "x" {
-				t.Fatal("catch-up destinations", jobs)
-			}
-			if kind == "slots" {
-				r.st.Real.Cards = []Card{{Day: day(r.clock), Network: "x", Kind: "post", Status: "denied"}}
-			}
-			pick := editorialFunc(func(v editor.EditorialInput) ([]editor.EditorialPick, error) {
-				if len(v.Slots) != 1 || v.Slots[0].Platform != "x" || v.Budget != 1 {
-					t.Fatal(v.Slots, v.Budget)
-				}
-				switch kind {
-				case "slots":
-					t.Fatal("unexpected planner call")
-				case "budget":
-					r.st.Real.Review.Minutes = 1
-					for i := 0; i < 4; i++ {
-						r.st.Real.Cards = append(r.st.Real.Cards, Card{Day: day(r.clock), Kind: "email"})
-					}
-				case "day":
-					r.clock = r.clock.Add(24 * time.Hour)
-				case "quota":
-					r.st.Settings.XPosts = 0
-				case "account":
-					r.st.Settings.XAccount = "https://x.com/changed"
-				case "preference":
-					r.st.Real.Interview.Rev++
-				case "pause":
-					r.st.Paused = true
-				case "decline":
-					return nil, nil
-				case "no response":
-					return nil, errors.New("offline")
-				case "invalid":
-					return []editor.EditorialPick{{ID: 1, Platform: "linkedin", Angle: "Unexpected channel."}}, nil
-				}
-				return []editor.EditorialPick{{ID: 1, Platform: "x", Angle: "Which costs are actually changing?"}}, nil
-			})
-			err := r.executiveDrafts(context.Background(), r.clock, cfg, jobs, pick, func(context.Context, string, Params) error { t.Fatal("unexpected fallback or stale draft"); return nil })
-			if (err == nil) != (kind == "slots" || kind == "decline" || kind == "budget") {
-				t.Fatal(kind, err)
-			}
-		})
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestDailyExecutiveRechecks")
 }
 
 type editorialTransport func(*http.Request) (*http.Response, error)

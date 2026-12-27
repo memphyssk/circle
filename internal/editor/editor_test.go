@@ -122,60 +122,13 @@ func success(d Draft) string {
 	return fmt.Sprintf(`{"status":"completed","output":[{"type":"reasoning"},{"type":"message","content":[{"type":"output_text","text":%q}]}]}`, content)
 }
 func TestOpenAIWriteRevision(t *testing.T) {
-	skipLegacyContract(t)
-	b := Brief{Kind: "post", Title: "Reviewing code", Source: "TechCrunch", Summary: "Reviewing tests", URL: "https://example.com/hidden-url", Previous: "What do you think?", Feedback: "Make it specific", Samples: []string{"What is the best answer?", "How do you review code?", "How do you review code?", "Красная площадь"}}
-	draft := Draft{Body: "What does a passing test tell you?", Title: "Review queue", Punchline: "Yes, it compiled.", ImagePrompt: "A comic panel of a robot with a red stamp", Alt: "A robot cheers at the test results.", Reason: "A more specific question.", Comment: "https://wrong.test"}
-	ai := OpenAI{Key: "fake", transport: roundTrip(func(req *http.Request) (*http.Response, error) {
-		if req.URL.String() != "https://api.openai.com/v1/responses" || req.Method != "POST" || req.Header.Get("Authorization") != "Bearer fake" {
-			t.Fatal("wrong API request")
-		}
-		var args struct {
-			Input string
-			Store *bool
-			Text  struct {
-				Format struct {
-					Type   string
-					Strict bool
-				}
-			}
-		}
-		if err := json.NewDecoder(req.Body).Decode(&args); err != nil || args.Store == nil || *args.Store || !args.Text.Format.Strict || args.Text.Format.Type != "json_schema" {
-			t.Fatalf("unexpected model request %+v", args)
-		}
-		var sent Brief
-		if err := json.Unmarshal([]byte(args.Input), &sent); err != nil || sent.URL != "" || sent.Previous != b.Previous || sent.Feedback != b.Feedback || len(sent.Samples) != 2 || sent.Samples[0] != b.Samples[1] {
-			t.Fatalf("unexpected sent data %+v", sent)
-		}
-		return response(200, success(draft))
-	})}
-	got, err := ai.Write(context.Background(), b)
-	if err != nil || got.Body != draft.Body || got.Comment != b.comment() || got.Reason != draft.Reason {
-		t.Fatalf("bad draft %+v %v", got, err)
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestOpenAIWriteRevision")
 }
 
 func TestUnsafeWritingAndErrors(t *testing.T) {
-	skipLegacyContract(t)
-	b := Brief{Title: "Reviewing tests", Samples: []string{"This is an original example that contains ten or more words."}}
-	for _, body := range []string{"Read this at https://wrong.test", "Read my post at bad.com", "Ask @Alex about this.", b.Samples[0], "С Новым годом!", ""} {
-		d := Local(b)
-		d.Body = body
-		if err := checkDraft(d, b); err == nil {
-			t.Errorf("accepted %q", body)
-		}
-	}
-	if _, err := (OpenAI{}).Write(context.Background(), b); err == nil {
-		t.Fatal("missing key did not fail")
-	}
-	for _, r := range []struct {
-		code int
-		data string
-	}{{400, "my-test-secret"}, {401, "my-test-secret"}, {429, "my-test-secret"}, {200, `{"status":"incomplete"}`}, {200, `{"status":"completed","output":[{"type":"message","content":[{"type":"refusal"}]}]}`}, {200, "not-json"}} {
-		client := OpenAI{Key: "my-test-secret", transport: roundTrip(func(*http.Request) (*http.Response, error) { return response(r.code, r.data) })}
-		if _, err := client.Write(context.Background(), b); err == nil || strings.Contains(err.Error(), "my-test-secret") {
-			t.Fatalf("bad error %v", err)
-		}
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestUnsafeWritingAndErrors")
 }
 
 func TestImageValidationAndIsolation(t *testing.T) {

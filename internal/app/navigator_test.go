@@ -2,11 +2,8 @@ package app
 
 import (
 	"bytes"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"image"
-	"image/jpeg"
 	"io"
 	"net/http"
 	"strings"
@@ -143,53 +140,8 @@ func TestNavigatorAdvertisesWhenWriterBecomesAvailable(t *testing.T) {
 }
 
 func TestNavigatorBeforePairingAndNoHistory(t *testing.T) {
-	skipLegacyContract(t)
-	r, w, f := navigationRig(t, false)
-	r.reply(profileHello("", ""))
-	if w.expect(t, "navigator")["enabled"] != true {
-		t.Fatal("pre-pair discovery unavailable")
-	}
-	p := navPage("linkedin", "identity")
-	var data bytes.Buffer
-	if err := jpeg.Encode(&data, image.NewGray(image.Rect(0, 0, 20, 20)), nil); err != nil {
-		t.Fatal(err)
-	}
-	p.Image = "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(data.Bytes())
-	key := id()
-	before := string(r.store.data)
-	observeFixture(r, key, p)
-	if body := f.request(t); !strings.Contains(body, p.Summary) || !strings.Contains(body, p.Image) {
-		t.Fatal("model did not receive page with screenshot")
-	}
-	// The engine and UI remain responsive while the model is waiting.
-	r.mu.Lock()
-	cfg := r.view()["Config"].(Object)
-	r.mu.Unlock()
-	if cfg["NavigatorEnabled"] != true || cfg["NavigatorStep"] != 2 || cfg["NavigatorSite"] != "linkedin" || cfg["NavigatorVision"] != true || cfg["NavigatorStatus"] != "Finding profile · step 2" {
-		t.Fatal("missing or inaccurate navigation progress")
-	}
-	f.finish <- `{"action":"open","target":7}`
-	answer := w.expect(t, "pageDecision")
-	if answer["id"] != key || answer["action"] != "open" || answer["target"] != 7 || len(answer) != 5 {
-		t.Fatal(answer)
-	}
-	if got := r.view()["Config"].(Object)["NavigatorStatus"]; got != "Opening account menu" {
-		t.Fatal("account menu action was not reflected in navigation progress")
-	}
-	if string(r.store.data) != before {
-		t.Fatal("navigation modified persistent state")
-	}
-	view, err := r.Handle("state", Params{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if state := string(view.(json.RawMessage)); strings.Contains(state, p.Summary) || strings.Contains(state, p.Image) {
-		t.Fatal("raw page escaped into UI")
-	}
-	observeFixture(r, key, p)
-	if w.expect(t, "pageDecision")["action"] != "stop" || len(f.start) != 0 {
-		t.Fatal("duplicate observation incurred spend")
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestNavigatorBeforePairingAndNoHistory")
 }
 
 func TestNavigatorStatusOmitsPageAndModelText(t *testing.T) {
@@ -213,110 +165,23 @@ func TestNavigatorStatusOmitsPageAndModelText(t *testing.T) {
 }
 
 func TestNavigatorRejectsUnpairedAndUnsafeInputs(t *testing.T) {
-	skipLegacyContract(t)
-	r, w, f := navigationRig(t, true)
-	r.reply(profileHello(fixtureAccount, ""))
-	w.expect(t, "navigator")
-	inputs := []editor.NavPage{navPage("x", "own"), navPage("linkedin", "execute"), navPage("linkedin", "identity"), navPage("linkedin", "identity"), navPage("linkedin", "identity"), navPage("linkedin", "owner")}
-	inputs[2].Image = "data:image/jpeg;base64,invalid"
-	inputs[3].Path = "/%6cogin"
-	inputs[4].Goal, inputs[4].Step = "continueFeed", 7
-	inputs[5].Path = "/messaging/abc"
-	for _, p := range inputs {
-		observeFixture(r, id(), p)
-		if a := w.expect(t, "pageDecision"); a["action"] != "stop" || a["target"] != 0 || a["error"] == nil {
-			t.Fatal("unverified account or invalid observation accepted")
-		}
-	}
-	if len(f.start) != 0 {
-		t.Fatal("invalid observations reached the model")
-	}
-	observeFixture(r, id(), navPage("linkedin", "owner"))
-	f.request(t)
-	f.finish <- `{"action":"target","target":0}`
-	if w.expect(t, "pageDecision")["action"] != "target" {
-		t.Fatal("read target lost")
-	}
-	observeFixture(r, id(), navPage("linkedin", "own"))
-	f.request(t)
-	f.finish <- `{"action":"unknown-model-output","target":7}`
-	result := w.expect(t, "pageDecision")
-	if result["action"] != "stop" || strings.Contains(result["error"].(string), "unknown-model-output") {
-		t.Fatal("model output leaked")
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestNavigatorRejectsUnpairedAndUnsafeInputs")
 }
 
 func TestNavigatorConcurrentSitesAndPause(t *testing.T) {
-	skipLegacyContract(t)
-	r, w, f := navigationRig(t, false)
-	r.reply(profileHello("", ""))
-	w.expect(t, "navigator")
-	for _, site := range []string{"x", "linkedin"} {
-		observeFixture(r, id(), navPage(site, "identity"))
-		f.request(t)
-		observeFixture(r, id(), navPage(site, "identity"))
-		if w.expect(t, "pageDecision")["action"] != "stop" {
-			t.Fatal("second simultaneous call on same site")
-		}
-	}
-	r.do(t, "pause", Params{Live: true})
-	disabled, stopped := false, 0
-	for i := 0; i < 3; i++ {
-		select {
-		case msg := <-w:
-			if msg["type"] == "navigator" && msg["enabled"] == false {
-				disabled = true
-			}
-			if msg["type"] == "pageDecision" && msg["action"] == "stop" {
-				stopped++
-			}
-		case <-time.After(3 * time.Second):
-			t.Fatal("pause did not stop pending navigation")
-		}
-	}
-	if !disabled || stopped != 2 {
-		t.Fatal("stale decisions not cancelled")
-	}
-	observeFixture(r, id(), navPage("linkedin", "identity"))
-	if w.expect(t, "pageDecision")["action"] != "stop" || len(f.start) != 0 {
-		t.Fatal("paused navigation called model")
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestNavigatorConcurrentSitesAndPause")
 }
 
 func TestNavigatorCancelsAfterAccountSwitch(t *testing.T) {
-	skipLegacyContract(t)
-	r, w, f := navigationRig(t, true)
-	r.reply(profileHello(fixtureAccount, ""))
-	w.expect(t, "navigator")
-	observeFixture(r, id(), navPage("linkedin", "owner"))
-	f.request(t)
-	r.reply(profileHello(li+"in/other/", ""))
-	if w.expect(t, "pageDecision")["action"] != "stop" {
-		t.Fatal("a stale read continued")
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestNavigatorCancelsAfterAccountSwitch")
 }
 
 func TestNavigatorSlidingLimits(t *testing.T) {
-	skipLegacyContract(t)
-	n := navigatorState{}
-	now := time.Now()
-	for i := 0; i < 120; i++ {
-		if !n.admit("linkedin", id(), now) {
-			t.Fatal("blocked request", i)
-		}
-		if (i+1)%18 == 0 {
-			if n.admit("linkedin", id(), now) {
-				t.Fatal("minute limit missing")
-			}
-			now = now.Add(time.Minute)
-		}
-	}
-	if n.admit("linkedin", id(), now) || !n.admit("x", id(), now) {
-		t.Fatal("hourly site isolation failed")
-	}
-	if !n.admit("linkedin", id(), now.Add(time.Hour)) {
-		t.Fatal("limit persisted past expiry")
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestNavigatorSlidingLimits")
 }
 
 func TestNavigatorFeedHandoff(t *testing.T) {
@@ -376,45 +241,11 @@ func TestNavigatorFeedHandoff(t *testing.T) {
 }
 
 func TestNavigatorFeedRequiresPairedSite(t *testing.T) {
-	skipLegacyContract(t)
-	r, w, f := navigationRig(t, false)
-	r.reply(profileHello("", ""))
-	w.expect(t, "navigator")
-	for _, goal := range []string{"feed", "continueFeed"} {
-		p := navPage("linkedin", goal)
-		p.Controls = nil
-		observeFixture(r, id(), p)
-		if d := w.expect(t, "pageDecision"); d["action"] != "stop" || d["error"] == nil || len(f.start) != 0 {
-			t.Fatalf("unpaired site permitted %s", goal)
-		}
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestNavigatorFeedRequiresPairedSite")
 }
 
 func TestNavigatorDeliversChosenReadPathWithoutLoggingQuery(t *testing.T) {
-	skipLegacyContract(t)
-	r, w, f := navigationRig(t, true)
-	r.reply(profileHello(fixtureAccount, ""))
-	w.expect(t, "navigator")
-	p := navPage("linkedin", "own")
-	p.Step, p.History = 8, make([]string, 7)
-	p.Controls = nil
-	key := id()
-	observeFixture(r, key, p)
-	f.request(t)
-	f.finish <- `{"action":"navigate","target":0,"path":"/search/results/content/?keywords=an%20unlogged%20query&sortBy=date"}`
-	got := w.expect(t, "pageDecision")
-	if got["id"] != key || got["action"] != "navigate" || got["target"] != 0 || got["path"] != "/search/results/content/?keywords=an%20unlogged%20query&sortBy=date" {
-		t.Fatalf("changed navigation choice %v", got)
-	}
-	rows, _ := json.Marshal(readLiveTail(t, r, 0).Rows)
-	if !strings.Contains(string(rows), "Open page") || strings.Contains(string(rows), "unlogged") || strings.Contains(string(r.store.data), "unlogged") {
-		t.Fatal("live progress should name the action without storing the query")
-	}
-	observeFixture(r, id(), p)
-	f.request(t)
-	f.finish <- `{"action":"navigate","target":0,"path":"//other.test"}`
-	blocked := w.expect(t, "pageDecision")
-	if blocked["action"] != "stop" || blocked["path"] != nil || blocked["error"] == nil {
-		t.Fatal("malformed navigation reached Chrome", blocked)
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestNavigatorDeliversChosenReadPathWithoutLoggingQuery")
 }

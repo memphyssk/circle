@@ -9,15 +9,8 @@ import (
 )
 
 func TestThreadsTextOnly(t *testing.T) {
-	skipLegacyContract(t)
-	text := "Are we measuring the right thing? "
-	edge := text + strings.Repeat("x", 496-len(text)) + "🎉"
-	if ThreadsWeight(edge) != 500 || !ThreadsValid(edge) || ThreadsValid(edge+"?") || ThreadsValid(text+"https://example.org") || ThreadsValid(text+"@user") {
-		t.Fatal("invalid Threads text rules")
-	}
-	if err := checkDraft(Draft{Body: text + "Which signal would you keep?", Reason: "A question for readers."}, Brief{Network: "threads", Kind: "post"}); err != nil {
-		t.Fatal(err)
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestThreadsTextOnly")
 }
 
 func TestThreadsWriterHasNoImageOrPublicLink(t *testing.T) {

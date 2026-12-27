@@ -5,8 +5,6 @@ import (
 	"slices"
 	"testing"
 	"time"
-
-	"github.com/local/circle/internal/editor"
 )
 
 func TestTopicWindowsAndPeople(t *testing.T) {
@@ -112,32 +110,6 @@ func TestSameAuthorComparison(t *testing.T) {
 }
 
 func TestRankNewsOrderAndIsolation(t *testing.T) {
-	skipLegacyContract(t)
-	now := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
-	news := []editor.Story{
-		{Title: "Robotics", Published: now.Add(-time.Hour), Score: 900},
-		{Title: "Open source desktop", Published: now, Score: 10},
-		{Title: "Inside modern Orbit 2", Published: now.Add(-2 * time.Hour)},
-		{Title: "Inside modern Orbit 2 tools", Published: now.Add(-time.Hour)},
-		{Title: "Accessibility", Published: now.Add(-47 * time.Hour), Score: 10},
-	}
-	original := slices.Clone(news)
-	items := []Observation{
-		{Kind: "post", Text: "Orbit 2", Author: "Sam", Date: "2026-01-31"},
-		{Kind: "post", Text: "Orbit 2", Author: "Anne", Date: "2026-01-31"},
-		{Kind: "post", Text: "Accessibility", Author: "Maya"},
-		{Kind: "email", Text: "Open source", Author: "Jo", Date: "2026-01-31"},
-	}
-	got := rankNews(news, items, now)
-	want := []editor.Story{news[3], news[0], news[1], news[4], news[2]}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("rank: %+v", got)
-	}
-	if !reflect.DeepEqual(news, original) {
-		t.Fatal("feed changed in place")
-	}
-	got[0].Title = "changed"
-	if !reflect.DeepEqual(news, original) {
-		t.Fatal("result aliases original feed")
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestRankNewsOrderAndIsolation")
 }

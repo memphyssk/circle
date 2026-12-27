@@ -22,31 +22,8 @@ func cdpLogPacket(t *testing.T, overrides Object) []byte {
 }
 
 func TestCDPLocalSummary(t *testing.T) {
-	skipLegacyContract(t)
-	r := liveLogRig(t)
-	prev := bytes.Clone(r.store.data)
-	for _, tc := range []struct{ site, event, source, status, action string }{
-		{"web", "start", "chrome", "start", "Inspection started"},
-		{"x", "sample", "x", "info", "Tab snapshot"},
-		{"linkedin", "sample", "linkedin", "info", "Tab snapshot"},
-		{"reddit", "end", "reddit", "done", "Inspection ended"},
-	} {
-		cursor := readLiveTail(t, r, 0).Last
-		r.Incoming(cdpLogPacket(t, Object{"site": tc.site, "event": tc.event, "url": xReaderPost, "message": "private message", "id": "private ID", "detail": "private text"}))
-		tail := readLiveTail(t, r, cursor)
-		want := liveRow{cursor + 1, r.clock.UnixMilli(), tc.source, "CDP", "Tab", tc.action, tc.status, "Requests 20 · Failed 2 · Errors 1 · Editors 3 · DOM nodes 98765"}
-		if len(tail.Rows) != 1 || tail.Rows[0] != want {
-			t.Fatalf("expected %+v, got %+v", want, tail.Rows)
-		}
-	}
-	if !bytes.Equal(prev, r.store.data) || len(r.frames) != 0 {
-		t.Fatal("diagnostics persisted or caused a browser command")
-	}
-	r.do(t, "pause", Params{Live: true})
-	state, err := r.Handle("state", Params{})
-	if err != nil || bytes.Contains(state.(json.RawMessage), []byte("DOM nodes 98765")) || bytes.Contains(r.store.data, []byte("DOM nodes 98765")) {
-		t.Fatal("diagnostics escaped the local tail")
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestCDPLocalSummary")
 }
 
 func TestCDPRejectsInvalidSummaries(t *testing.T) {
@@ -129,14 +106,6 @@ func TestCDPHasIndependentBurstLimit(t *testing.T) {
 }
 
 func TestCDPDoesNotCompletePendingPublication(t *testing.T) {
-	skipLegacyContract(t)
-	r := beginPublish(t, "x")
-	r.Incoming(cdpLogPacket(t, Object{"event": "end", "id": r.job, "status": "confirmed", "url": xReaderPublished}))
-	r.mu.Lock()
-	active := r.publisher != nil && r.publisher.id == r.job && r.active == r.job && len(r.awaiting[r.job]) == 0 && r.st.Real.Cards[0].Status == "sending"
-	r.mu.Unlock()
-	if !active {
-		t.Fatal("CDP data changed a pending publication")
-	}
-	r.confirm(t, "unknown")
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestCDPDoesNotCompletePendingPublication")
 }

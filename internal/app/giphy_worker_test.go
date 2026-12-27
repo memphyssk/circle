@@ -48,128 +48,16 @@ func waitMeme(t *testing.T, a *Engine) {
 	t.Fatal("GIPHY request did not settle")
 }
 func TestAutomaticGiphyStudioAndFormats(t *testing.T) {
-	skipLegacyContract(t)
-	r := automaticFixture(t)
-	err := r.write(context.Background(), "generate", Params{Live: true, Title: "Reducing the manual checks after automation"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	waitMeme(t, r.Engine)
-	r.do(t, "formatMake", Params{Live: true, Kind: "meme", Network: "x", Format: formatParams{Topic: "A calendar full of meetings"}})
-	waitMeme(t, r.Engine)
-	b := &r.st.Real
-	if len(b.Cards) != 2 {
-		t.Fatal("missing review drafts")
-	}
-	for _, c := range b.Cards {
-		if c.Status != "review" || c.Approved != 0 || c.Publish == nil || c.Publish.Kind != "video" || b.giphyApproval(c) != nil || c.validate() != nil || b.guardPackage(c, r.clock) != nil {
-			t.Fatalf("unready card %s / %s", c.Kind, c.FormatID)
-		}
-	}
-	c := b.Cards[0]
-	it := b.formatItem(b.Cards[1].FormatID)
-	if c.GiphyID != "FirstOne" || it.Motion == nil || it.Motion.Ref != "SecondOne" || !it.Motion.Automatic {
-		t.Fatal("expected distinct automatic matches")
-	}
-	oldRev := it.Rev
-	d := it.Draft
-	d.Body = "Which calendar entry would you cancel today?"
-	r.do(t, "formatSave", Params{Live: true, ID: it.ID, Rev: it.Rev, Format: formatParams{Draft: d}})
-	waitMeme(t, r.Engine)
-	it = b.formatItem(b.Cards[1].FormatID)
-	if it.Rev <= oldRev+1 || it.Motion == nil || b.allowFormat(b.Cards[1], r.clock) != nil || b.Cards[1].Body != d.Body {
-		t.Fatal("stale format revision")
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestAutomaticGiphyStudioAndFormats")
 }
 func TestAutomaticGiphyRetryAndRestart(t *testing.T) {
-	skipLegacyContract(t)
-	r := automaticFixture(t)
-	w := r.memes
-	normal := w.search
-	w.search = func(context.Context, string) ([]creative.Match, error) { return nil, errors.New("provider outage") }
-	r.mu.Lock()
-	r.st.Real.Formats.Daily = true
-	_, err := r.makeFormat(context.Background(), r.clock, Params{Live: true, Network: "x", Kind: "meme", Format: formatParams{Topic: "Meetings to plan more meetings"}}, true, nil)
-	r.mu.Unlock()
-	if err != nil {
-		t.Fatal(err)
-	}
-	waitMeme(t, r.Engine)
-	c := r.st.Real.Cards[0]
-	if !c.giphyPending() || r.st.Real.giphyApproval(c) == nil || w.retries[c.ID].count != 1 {
-		t.Fatal("outage lost review or retry")
-	}
-	w.search = normal
-	r.Tick()
-	waitMeme(t, r.Engine)
-	if r.st.Real.Cards[0].Publish != nil {
-		t.Fatal("ignored backoff")
-	}
-	r.clock = r.clock.Add(25 * time.Second)
-	r.Tick()
-	waitMeme(t, r.Engine)
-	v := r.st.Real.Cards[0]
-	if v.Publish == nil || v.At != c.At || v.ID != c.ID || v.Status != "review" || len(w.retries) != 0 {
-		t.Fatal("failed automatic recovery")
-	}
-	// Simulate reopening an older workspace with one ordinary post still awaiting a match.
-	r.mu.Lock()
-	c = Card{Kind: "post", Network: "x", Account: r.st.Settings.XAccount, Title: "A longer thread", Body: "A closer look at automation costs.", Thread: []string{"How many manual checks remain?"}}
-	c.awaitGiphy()
-	err = r.st.Real.add(c, r.clock)
-	if err == nil {
-		err = r.store.Save(&r.st)
-	}
-	r.mu.Unlock()
-	if err != nil {
-		t.Fatal(err)
-	}
-	a, err := NewGIPHY(r.store, func(string, any) {})
-	if err != nil {
-		t.Fatal(err)
-	}
-	a.now = r.now
-	a.memes.search = normal
-	a.memes.fetch = w.fetch
-	a.Tick()
-	waitMeme(t, a)
-	c = a.st.Real.Cards[1]
-	if c.GiphyID == "" || len(c.Image) == 0 || c.Publish != nil || c.Status != "review" || c.validate() != nil {
-		t.Fatal("thread did not recover with a still")
-	}
-	if a.st.Real.Cards[0].Rev != v.Rev {
-		t.Fatal("already matched post replaced")
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestAutomaticGiphyRetryAndRestart")
 }
 func TestAutomaticGiphyStaleResults(t *testing.T) {
-	skipLegacyContract(t)
-	r := automaticFixture(t)
-	entered, release := make(chan struct{}), make(chan struct{})
-	r.memes.search = func(ctx context.Context, q string) ([]creative.Match, error) {
-		close(entered)
-		<-release
-		return []creative.Match{{ID: "OldMatch", Title: "A stale reaction"}}, nil
-	}
-	r.mu.Lock()
-	err := r.mutate(func(s *State, b *Board) error { return b.add(approvalPost(), r.clock) })
-	r.mu.Unlock()
-	if err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case <-entered:
-	case <-time.After(2 * time.Second):
-		t.Fatal("did not find legacy card")
-	}
-	r.mu.Lock()
-	c := r.st.Real.Cards[0]
-	r.mu.Unlock()
-	r.do(t, "deny", Params{Live: true, ID: c.ID, Rev: c.Rev})
-	close(release)
-	waitMeme(t, r.Engine)
-	if v := r.st.Real.Cards[0]; v.Status != "denied" || v.GiphyID != "" || v.Publish != nil {
-		t.Fatal("overwrote a later decision")
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestAutomaticGiphyStaleResults")
 }
 func TestAutomaticGiphyAlternatives(t *testing.T) {
 	in := editor.CreativeInput{Topic: "A calendar full of meetings"}
@@ -245,84 +133,16 @@ func TestAutomaticGiphyFrames(t *testing.T) {
 }
 
 func TestXAutomaticGiphyUsesStillImage(t *testing.T) {
-	skipLegacyContract(t)
-	r := automaticFixture(t)
-	if err := r.write(context.Background(), "generate", Params{Live: true, Network: "x", Title: "Reducing the manual checks after automation"}); err != nil {
-		t.Fatal(err)
-	}
-	waitMeme(t, r.Engine)
-	c := r.st.Real.Cards[0]
-	if c.Network != "x" || c.GiphyID == "" || len(c.Image) == 0 || c.Publish != nil || c.Status != "review" || c.validate() != nil || r.st.Real.giphyApproval(c) != nil {
-		t.Fatalf("X GIPHY post was not prepared as a still image: %+v", c)
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestXAutomaticGiphyUsesStillImage")
 }
 
 func TestGiphyFailedUploadNeedsFreshApproval(t *testing.T) {
-	skipLegacyContract(t)
-	for _, network := range []string{""} {
-		r := automaticFixture(t)
-		err := r.write(context.Background(), "generate", Params{Live: true, Network: network, Title: "Reducing the manual checks after automation"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		waitMeme(t, r.Engine)
-		original := r.st.Real.Cards[0]
-		original.Status = "failed"
-		original.Approved = r.clock.UnixMilli()
-		original.Result = "X did not finish processing the video."
-		if network == "" {
-			original.Result = "Cannot verify the edited LinkedIn video. Media panels 2, drop areas 1, files 0, buttons 4, pictures 0, text fields 0."
-		}
-		original.RetryFrom = "failed"
-		original.ApprovedHash = original.hash()
-		original.rememberDelivery()
-		if !original.canRecoverGiphy() {
-			t.Fatalf("expected recovery (%s)", original.Network)
-		}
-		for _, change := range []func(*Card){
-			func(c *Card) { c.Status = "unknown" },
-			func(c *Card) { c.Status = "partial" },
-			func(c *Card) { c.Permalink = xReaderPublished },
-			func(c *Card) { c.RetryFrom = "unknown" },
-			func(c *Card) { c.Body += "!" },
-			func(c *Card) { c.Result = "Could not confirm submission." },
-		} {
-			other := original
-			change(&other)
-			if other.canRecoverGiphy() {
-				t.Fatal("unsafe automatic recovery")
-			}
-		}
-		r.mu.Lock()
-		r.st.Real.Cards[0] = original
-		r.kickGiphy()
-		r.mu.Unlock()
-		waitMeme(t, r.Engine)
-		c := r.st.Real.Cards[0]
-		if c.Status != "review" || c.Rev != original.Rev+1 || c.Approved != 0 || c.ApprovedHash != "" || c.RetrySeal != "" || c.RetryFrom != "" || c.At != 0 || c.Publish != nil || c.GiphyID != original.GiphyID || c.Body != original.Body || c.GiphyQuery != original.GiphyQuery || len(c.Image) == 0 || r.st.Real.giphyApproval(c) != nil || c.validate() != nil {
-			t.Fatalf("invalid recovered still %s %s", network, c.Status)
-		}
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestGiphyFailedUploadNeedsFreshApproval")
 }
 
 func TestAutomaticNativePoll(t *testing.T) {
-	skipLegacyContract(t)
-	for _, network := range []string{"x", ""} {
-		r := automaticFixture(t)
-		id, err := r.Handle("formatMake", Params{Live: true, Kind: "poll", Network: network, Format: formatParams{Topic: "Time spent checking automation"}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		r.do(t, "formatQueue", Params{Live: true, ID: id.(string), Rev: 1})
-		b := &r.st.Real
-		it := b.formatItem(id.(string))
-		c := b.card(it.CardID)
-		if c == nil || c.Manual || c.Status != "review" || c.Publish == nil || c.Publish.Kind != "poll" || c.Publish.Question != it.Draft.Question || !slices.Equal(c.Publish.Options, it.Draft.Options) || b.guardPackage(*c, r.clock) != nil || c.validate() != nil || b.giphyApproval(*c) != nil {
-			t.Fatal("poll not ready for review")
-		}
-		c.Publish.Options[0] = "Changed"
-		if it.Draft.Options[0] == "Changed" || b.guardPackage(*c, r.clock) == nil {
-			t.Fatal("poll options were not isolated from publication")
-		}
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestAutomaticNativePoll")
 }

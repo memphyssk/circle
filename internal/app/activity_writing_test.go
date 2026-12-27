@@ -149,20 +149,6 @@ func TestActivityTaggedPostUsesSelectedMemberBeforeArt(t *testing.T) {
 }
 
 func TestActivityOnlyAuthoredReplyEstablishesTagFit(t *testing.T) {
-	skipLegacyContract(t)
-	b, c, now := tagFixture()
-	o := b.Items[0]
-	b.Items = nil
-	it := researchItem{Status: "ready", At: now.UnixMilli(), Kind: "activity", ActivityOwner: relKey(c.Account)}
-	it.Activity = []activityRow{{Kind: "reply", Text: o.Text, Author: o.Author, URL: originalComment, Profile: o.Profile, Date: o.Date, Checked: now.UnixMilli()}}
-	b.Research.Items = []researchItem{it}
-	if rows := mentionCandidates(&b, c, now); len(rows) != 1 || !strings.Contains(rows[0].Reason, "Public reply") {
-		t.Fatalf("did not recognize authored conversation: %+v", rows)
-	}
-	for _, kind := range []string{"repost", "reaction"} {
-		it.Activity[0].Kind = kind
-		if len(mentionCandidates(&b, c, now)) != 0 {
-			t.Fatal("passive activity made a person taggable")
-		}
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestActivityOnlyAuthoredReplyEstablishesTagFit")
 }

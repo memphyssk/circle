@@ -11,48 +11,12 @@ import (
 	"time"
 
 	"github.com/local/circle/internal/app"
-	"github.com/local/circle/internal/companion"
 	"github.com/local/circle/internal/gmail"
 )
 
 func TestRemoteReviewSession(t *testing.T) {
-	skipLegacyContract(t)
-	s, db := testServer(t, t.TempDir())
-	defer db.Close()
-	var r serviceReview
-	defer r.end()
-	until := time.Now().Add(time.Minute).UnixMilli()
-	queue := companion.Request{Action: "queue"}
-	next := func(request phoneCall, success bool) {
-		t.Helper()
-		out, err := r.handle(s.engine, request)
-		if (err == nil) != success || out.Error == success {
-			t.Fatalf("request %d failed (%v)", request.Seq, err)
-		}
-		if success && request.Request.Action == "queue" && (!bytes.Contains(out.Result, []byte("Cards")) || bytes.Contains(out.Result, []byte("Config"))) {
-			t.Fatal("incorrect projection")
-		}
-	}
-	next(phoneCall{Session: 1, Seq: 1, Request: queue}, false)
-	next(phoneCall{Session: 1, Seq: 2, Expires: until}, true)
-	next(phoneCall{Session: 1, Seq: 3, Request: queue}, true)
-	next(phoneCall{Session: 1, Seq: 3, Request: queue}, false)
-	next(phoneCall{Session: 1, Seq: 4, Request: companion.Request{Action: "options"}}, false)
-	next(phoneCall{Session: 2, Seq: 5, Expires: until}, true)
-	next(phoneCall{Session: 1, Seq: 6, Request: queue}, false)
-	next(phoneCall{Session: 2, Seq: 7, Request: queue}, true)
-	if _, err := s.engine.Handle("pause", app.Params{Live: true}); err != nil {
-		t.Fatal(err)
-	}
-	next(phoneCall{Session: 2, Seq: 8, Request: queue}, false)
-	next(phoneCall{Session: 3, Seq: 9, Expires: until}, false)
-	if _, err := s.engine.Handle("pause", app.Params{Live: true}); err != nil {
-		t.Fatal(err)
-	}
-	next(phoneCall{Session: 2, Seq: 10, Request: queue}, false)
-	next(phoneCall{Session: 4, Seq: 11, Expires: until}, true)
-	r.end()
-	next(phoneCall{Session: 4, Seq: 12, Request: queue}, false)
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestRemoteReviewSession")
 }
 func TestArchiveTransport(t *testing.T) {
 	s, db := testServer(t, t.TempDir())

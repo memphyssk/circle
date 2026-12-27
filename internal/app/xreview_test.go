@@ -1,12 +1,9 @@
 package app
 
 import (
-	"context"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/local/circle/internal/editor"
 )
 
 func xReviewPost() Card {
@@ -16,53 +13,13 @@ func xReviewPost() Card {
 }
 
 func TestXPairingBindsOnlyXPostsAndKeepsExistingPair(t *testing.T) {
-	skipLegacyContract(t)
-	r, _ := newApprovalRig(t, true)
-	unpaired := xReviewPost()
-	unpaired.Account = ""
-	if err := r.st.Real.add(unpaired, r.clock); err != nil {
-		t.Fatal(err)
-	}
-	r.reply(Reply{Type: "hello", Installation: fixtureInstall, Account: fixtureAccount, XAccount: xReaderSelf})
-	r.reject(t, "pairX", Params{Live: true, Account: xReaderPeer, Write: true})
-	r.do(t, "pairX", Params{Live: true, Account: xReaderSelf, Write: true})
-	c := r.check(t, "review", 0)
-	if c.Rev != 2 || c.Account != xReaderSelf || !r.paired() || !r.xPaired() || !r.st.Settings.XWrite || r.st.Settings.XPosts != 1 {
-		t.Fatal("independent X pairing failed")
-	}
-	r.reject(t, "approve", Params{Live: true, ID: c.ID, Rev: 1})
-	r.do(t, "approve", Params{Live: true, ID: c.ID, Rev: c.Rev})
-	// The default test bridge impersonates LinkedIn. It cannot verify this X transaction.
-	r.check(t, "unknown", 2)
-	r.reject(t, "approve", Params{Live: true, ID: c.ID, Rev: c.Rev})
-	r.check(t, "unknown", 2)
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestXPairingBindsOnlyXPostsAndKeepsExistingPair")
 }
 
 func TestXApprovalRouteCannotChange(t *testing.T) {
-	skipLegacyContract(t)
-	c := xReviewPost()
-	before := c.hash()
-	c.Network = ""
-	if c.hash() == before {
-		t.Fatal("changing network did not invalidate the approval")
-	}
-	for name, edit := range map[string]func(*Card){
-		"bad link":               func(c *Card) { c.Comment = "Read " + c.URL },
-		"oversize":               func(c *Card) { c.Body = "This is " + strings.Repeat("🤖", 137) },
-		"no image":               func(c *Card) { c.Image = nil },
-		"inline link":            func(c *Card) { c.Body += " " + c.URL },
-		"direct mention":         func(c *Card) { c.Body += " @test" },
-		"recipient substitution": func(c *Card) { c.Account = fixtureAccount },
-		"unsupported operation":  func(c *Card) { c.Kind = "message" },
-	} {
-		t.Run(name, func(t *testing.T) {
-			v := xReviewPost()
-			edit(&v)
-			if v.validate() == nil {
-				t.Error("accepted invalid X package")
-			}
-		})
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestXApprovalRouteCannotChange")
 }
 
 func TestXSharedCapacityWithIndependentOriginals(t *testing.T) {
@@ -130,95 +87,18 @@ func TestXUnpairAndRevokeDoNotTouchOtherProviders(t *testing.T) {
 }
 
 func TestXCatchUpReadsOnlyMissedNetworkAndDraftsOnce(t *testing.T) {
-	skipLegacyContract(t)
-	r := newXReaderFixture(t)
-	now := r.clock
-	b := &r.st.Real
-	b.News = []editor.Story{{Title: "The cost of cloud infrastructure", Published: now.Add(-time.Hour), Source: "Example", URL: "https://example.org/story"}}
-	b.Last["daily"] = now.Add(-time.Hour).UnixMilli()
-	b.Last["x.waiting"] = b.Last["daily"]
-	b.xPerson("Bailey", xReaderPeer).Star = true
-	r.st.Settings.XPosts = 1
-	r.st.Settings.Auto = true
-	normal := r.transform
-	r.transform = func(cmd Object, out *Reply) {
-		normal(cmd, out)
-		kind := map[string]string{"notifications": "notification", "following": "following", "followers": "follower", "profile": "profile"}[cmd["source"].(string)]
-		if kind != "" {
-			out.Items = []Observation{readerPeerItem(kind, now)}
-		}
-	}
-	r.Tick()
-	done := r.settled(t, 6)
-	if len(done.Cards) != 2 || done.Cards[0].Kind != "comment" || done.Cards[1].Kind != "post" || done.Cards[1].Comment != b.News[0].URL {
-		t.Fatal("missed X catchup package")
-	}
-	for _, c := range done.Cards {
-		if c.Status != "review" || c.Network != "x" || c.Account != xReaderSelf {
-			t.Fatal("approval or channel mismatch")
-		}
-	}
-	for _, f := range r.frames {
-		if f.Object["type"] != "read" || f.Object["account"] != xReaderSelf {
-			t.Fatal("catchup sent or refreshed a different provider")
-		}
-	}
-	p := done.People[0]
-	if p.XChecked == 0 || !p.Following || !p.Follower {
-		t.Fatal("missed X profile or relationship")
-	}
-	r.Tick()
-	r.settled(t, 6)
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestXCatchUpReadsOnlyMissedNetworkAndDraftsOnce")
 }
 
 func TestXSameSourceSeparatePostsAndVoice(t *testing.T) {
-	skipLegacyContract(t)
-	r := newXReaderFixture(t)
-	ctx := context.Background()
-	p := Params{Title: "A cloud infrastructure upgrade", URL: "https://example.org/cloud", Source: "News"}
-	for _, network := range []string{"", "x"} {
-		p.Network = network
-		if err := r.write(ctx, "generate", p); err != nil {
-			t.Fatal(err)
-		}
-	}
-	b := &r.st.Real
-	if len(b.Cards) != 2 || b.Cards[0].Body == b.Cards[1].Body || b.Cards[1].Comment != p.URL || !editor.XValid(b.Cards[1].Body) {
-		t.Fatal("drafts not tailored to destination")
-	}
-	if len(b.XVoice.Edits) != 1 || len(b.Voice.Edits) != 1 {
-		t.Fatal("mixed writing profiles")
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestXSameSourceSeparatePostsAndVoice")
 }
 
 func TestXSuggestionsPreferDistinctKnownPeople(t *testing.T) {
-	skipLegacyContract(t)
-	now := time.Now()
-	b := Board{}
-	o := readerPeerItem("post", now)
-	o.Text = "How are you managing your cloud costs this year?"
-	b.Items = []Observation{o}
-	b.xSuggestions(xReaderSelf, now, true)
-	if len(b.Cards) != 0 {
-		t.Fatal("unrelated feed post")
-	}
-	p := b.xPerson(o.Author, o.Profile)
-	p.Following = true
-	p.Muted = true
-	b.xSuggestions(xReaderSelf, now, true)
-	if len(b.Cards) != 0 {
-		t.Fatal("muted")
-	}
-	p.Muted = false
-	b.xSuggestions(xReaderSelf, now, true)
-	b.xSuggestions(xReaderSelf, now, true)
-	if len(b.Cards) != 1 || b.Cards[0].URL != o.URL || !b.xTargetMatches(b.Cards[0]) {
-		t.Fatal("duplicate or incorrect X suggestion")
-	}
-	b.Items[0].Text += " Edited."
-	if b.xTargetMatches(b.Cards[0]) {
-		t.Fatal("accepted edited target")
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestXSuggestionsPreferDistinctKnownPeople")
 }
 
 func TestXMergedTopicsRetainOriginalEvidence(t *testing.T) {

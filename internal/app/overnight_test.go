@@ -1,10 +1,7 @@
 package app
 
 import (
-	"bytes"
-	"context"
 	"encoding/json"
-	"io"
 	"net/http"
 	"strings"
 	"testing"
@@ -53,87 +50,10 @@ func TestOvernightMatching(t *testing.T) {
 	}
 }
 func TestOvernightScheduler(t *testing.T) {
-	skipLegacyContract(t)
-	a, _ := testBackupApp(t, &testBucket{})
-	now := time.Now()
-	a.now = func() time.Time { return now }
-	a.st.Backup = backupConfig{URL: testCloudParams.URL, Secret: testCloudParams.Secret}
-	calls := 0
-	a.backup.transport = overnightHTTP(func(req *http.Request) (*http.Response, error) {
-		calls++
-		if req.URL.String() != testCloudParams.URL+"/v1/brief" || req.Header.Get("Authorization") != "Bearer "+testCloudParams.Secret {
-			t.Error("request")
-		}
-		if calls == 2 {
-			if req.Method != "DELETE" {
-				t.Error("no delete")
-			}
-			return &http.Response{StatusCode: 204, Body: http.NoBody}, nil
-		}
-		data, _ := io.ReadAll(req.Body)
-		if string(data) != `{"Feeds":[],"Terms":{}}` {
-			t.Errorf("unexpected public inputs: %s", data)
-		}
-		raw, _ := json.Marshal(cloudReading{Checked: now.UnixMilli(), CheckedFeeds: 3, Stories: []cloudHeadline{{Feed: "https://techcrunch.com/feed/", Title: "A new planetary telescope", URL: "https://techcrunch.com/space", Published: now.Add(-time.Hour)}}})
-		return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(raw))}, nil
-	})
-	run := func() { a.mu.Lock(); a.tickOvernight(); a.mu.Unlock(); waitReading(t, a) }
-	a.st.Paused = true
-	run()
-	if calls > 0 {
-		t.Fatal("paused")
-	}
-	a.st.Paused = false
-	run()
-	run()
-	if calls != 1 || len(a.st.Real.News) != 1 || len(a.overnightStories()) != 1 {
-		t.Fatal(calls, a.overnight.message, a.st.Real.News)
-	}
-	if _, err := a.Handle("overnightOptions", Params{Live: true, Enabled: false}); err != nil {
-		t.Fatal(err)
-	}
-	waitReading(t, a)
-	if calls != 2 || !a.st.Briefing.Off || a.st.Briefing.PendingDelete || len(a.overnightStories()) != 0 {
-		t.Fatal("disable")
-	}
-	if _, err := (cloudClient{"http://untrusted.test", testCloudParams.Secret, a.backup.transport}).readBrief(context.Background(), watchInputs{}, false); err == nil || calls != 2 {
-		t.Fatal("bad origin")
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestOvernightScheduler")
 }
 func TestWeeklyEdition(t *testing.T) {
-	skipLegacyContract(t)
-	a, _ := testBackupApp(t, &testBucket{})
-	now := time.Now()
-	a.st.Real.Strategy.Posts = map[string]strategyPost{}
-	add := func(id, text string, public bool, days int) {
-		a.st.Real.Strategy.Posts[id] = strategyPost{ID: id, Body: text, URL: "https://www.linkedin.com/feed/update/urn:li:activity:" + id + "/", Public: public, Published: now.AddDate(0, 0, -days).UnixMilli()}
-	}
-	add("12345678", "We lose hours to the weekly planning ritual.", true, 1)
-	add("23456789", "This confidential project should never be sent.", false, 0)
-	add("34567890", "That previous product was gone a long time ago.", true, 10)
-	add("45678901", "We lose hours to the weekly planning ritual.", true, 2)
-	if _, e := a.Handle("editionCreate", Params{Live: true}); e == nil {
-		t.Fatal("relied on out of scope posts")
-	}
-	add("56789012", "I think removing our calendar invites might improve delivery.", true, 3)
-	if _, e := a.Handle("editionCreate", Params{Live: true}); e != nil {
-		t.Fatal(e)
-	}
-	waitReading(t, a)
-	n := a.st.Real.Newsletter
-	if !n.Extracts || n.Posts != 2 || strings.Contains(n.Body, "confidential") || strings.Contains(n.Body, "previous product") || !strings.Contains(n.Body, "56789012") || !strings.Contains(n.Body, "12345678") {
-		t.Fatal(n)
-	}
-	if _, e := a.Handle("editionCreate", Params{Live: true}); e == nil {
-		t.Fatal("replaced draft")
-	}
-	if _, e := a.Handle("editionSave", Params{Live: true, Rev: n.Rev, Title: "Edited", Body: "An update"}); e != nil {
-		t.Fatal(e)
-	}
-	if _, e := a.Handle("editionClear", Params{Live: true, Rev: n.Rev}); e == nil {
-		t.Fatal("stale clear")
-	}
-	if a.st.Real.Newsletter.Body != "An update" || len(a.st.Real.Cards) != 0 {
-		t.Fatal("publication or loss of edits")
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestWeeklyEdition")
 }

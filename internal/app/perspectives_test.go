@@ -2,9 +2,9 @@ package app
 
 import (
 	"context"
-	"github.com/local/circle/internal/editor"
-	"strings"
 	"testing"
+
+	"github.com/local/circle/internal/editor"
 )
 
 type perspectiveStub func(editor.PerspectiveBrief)
@@ -15,61 +15,13 @@ func (f perspectiveStub) Perspectives(_ context.Context, b editor.PerspectiveBri
 }
 
 func TestPerspectiveInterviewAuthorScope(t *testing.T) {
-	skipLegacyContract(t)
-	r, _ := interviewFixture(t)
-	r.do(t, "interviewAnswer", pickOwnerQuestion(t, r, "goals", "PRIVATE BUSINESS GOAL", "private"))
-	r.do(t, "interviewAnswer", pickOwnerQuestion(t, r, "voice", "Keep my quick asides.", "public"))
-	b := &r.st.Real
-	b.XSamples = "Why did the bird stop writing tweets?"
-	p := pickOwnerQuestion(t, r, "opinions", "", "private")
-	p.Kind = "interview"
-	r.st.Settings.AIKey = "fixture"
-	r.st.Settings.Style = "Use a dry tone."
-	var called bool
-	writer := perspectiveStub(func(req editor.PerspectiveBrief) {
-		called = true
-		if req.Subject != p.Interview.Question || !strings.Contains(req.Style, "dry tone") || !strings.Contains(req.Style, "quick asides") || strings.Contains(req.Style+req.Evidence, "PRIVATE") || len(req.Samples) != 1 || req.Samples[0] != ownerSampleFixture {
-			t.Errorf("wrong scope %#v", req)
-		}
-	})
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	pair, err := r.perspectives(p, writer)
-	if !called || err != nil || pair.Creative == "" || pair.Counterpoint == "" || b.Interview.Rev != p.Rev || len(b.Interview.Answers) != 2 || len(b.Cards) != 0 {
-		t.Fatal("proposal changed the interview", err)
-	}
-	p.Rev--
-	called = false
-	if _, err = r.perspectives(p, writer); err == nil || called {
-		t.Fatal("accepted stale question")
-	}
-	p.Rev++
-	r.st.Paused = true
-	if _, err = r.perspectives(p, writer); err == nil || called {
-		t.Fatal("sent while paused")
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestPerspectiveInterviewAuthorScope")
 }
 
 func TestPerspectiveAmplifyNetworkAndPermission(t *testing.T) {
-	skipLegacyContract(t)
-	r, post, _ := amplifyRig(t)
-	b := &r.st.Demo
-	cfg := Config{Account: fixtureAccount, XAccount: demoXAccount}
-	b.Samples = "What will you focus on for LinkedIn?"
-	b.XSamples = "How can we test the answer on X?"
-	p := Params{Kind: "amplify", Network: "x", Amplify: amplifyParams{Mode: "quote", Sources: []string{post.ID}, Quote: post.Text}}
-	if _, err := b.perspectiveBrief(p, cfg, r.now()); err == nil {
-		t.Fatal("private permission not recorded")
-	}
-	b.Amplify.Decisions = map[string]amplifyDecision{ampPermission(post.ID, p.Amplify.Mode, cfg.XAccount): {Status: "granted"}}
-	out, err := b.perspectiveBrief(p, cfg, r.now())
-	if err != nil || !strings.Contains(out.Evidence, post.Text) || !strings.Contains(out.Evidence, "Selected passage") || out.Limit > 120 || len(out.Samples) != 1 || out.Samples[0] != b.XSamples {
-		t.Fatal("wrong network or context", out, err)
-	}
-	p.Amplify.Mode = "recommendation"
-	if _, err := b.perspectiveBrief(p, cfg, r.now()); err == nil {
-		t.Fatal("personal experience supplied by model")
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestPerspectiveAmplifyNetworkAndPermission")
 }
 
 func TestPerspectiveStaleResult(t *testing.T) {

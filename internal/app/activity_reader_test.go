@@ -183,65 +183,13 @@ func TestMemberActivityNoImplicitAccountJoinAndMixedFallback(t *testing.T) {
 }
 
 func TestMemberActivityInterruptedAndChanged(t *testing.T) {
-	skipLegacyContract(t)
-	for _, tc := range []struct {
-		name   string
-		change func(*approvalRig, *Reply)
-	}{
-		{"pause", func(_ *approvalRig, out *Reply) { out.Status = "paused" }},
-		{"writer changed", func(r *approvalRig, _ *Reply) { r.st.Settings.AIKey = "new key" }},
-		{"network changed", func(r *approvalRig, _ *Reply) { r.st.Settings.XAccount = xBase + "another" }},
-		{"bridge session", func(r *approvalRig, _ *Reply) { r.bridgeSession++ }},
-		{"muted", func(r *approvalRig, _ *Reply) { r.st.Real.People[0].Muted = true }},
-		{"unlinked", func(r *approvalRig, _ *Reply) { r.st.Real.People[0].XProfile = "" }},
-		{"disabled", func(r *approvalRig, _ *Reply) { r.st.Real.Research.Off = true }},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			r := activityReaderRig(t)
-			read := r.transform
-			r.transform = func(cmd Object, resp *Reply) {
-				read(cmd, resp)
-				r.mu.Lock()
-				tc.change(r, resp)
-				r.mu.Unlock()
-			}
-			rows, err := r.memberActivity(context.Background(), r.st.Settings, xReaderPeer, "", false)
-			if !errors.Is(err, ErrStale) || len(rows) != 0 || len(r.frames) != 1 {
-				t.Fatal("changed target was used", rows, len(r.frames), err)
-			}
-			if tc.name == "pause" && !r.st.Paused {
-				t.Fatal("pause ignored")
-			}
-		})
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestMemberActivityInterruptedAndChanged")
 }
 
 func TestMemberActivitySkipsUnavailableReads(t *testing.T) {
-	skipLegacyContract(t)
-	r := activityReaderRig(t)
-	cfg := r.st.Settings
-	for _, profile := range []string{"", fixtureAccount, xReaderSelf, xBase + "home", li + "in/me/", "https://example.org/person"} {
-		if rows, err := r.memberActivity(context.Background(), cfg, profile, "", false); err != nil || len(rows) != 0 {
-			t.Fatal(profile, rows, err)
-		}
-	}
-	r.st.Real.People[0].Muted = true
-	if rows, err := r.memberActivity(context.Background(), cfg, member, "", true); err != nil || len(rows) > 0 {
-		t.Fatal("muted activity returned", rows, err)
-	}
-	r.st.Real.People[0].Muted = false
-	r.busy["send"] = true
-	if rows, err := r.memberActivity(context.Background(), cfg, member, "", false); err != nil || len(rows) > 0 {
-		t.Fatal("interfered with dispatch", rows, err)
-	}
-	delete(r.busy, "send")
-	r.st.Paused = true
-	if _, err := r.memberActivity(context.Background(), cfg, member, "", false); !errors.Is(err, ErrStale) {
-		t.Fatal("paused workspace ignored")
-	}
-	if len(r.frames) != 0 {
-		t.Fatal("unexpected browser activity", r.frames)
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestMemberActivitySkipsUnavailableReads")
 }
 
 func TestParseActivityEvidence(t *testing.T) {

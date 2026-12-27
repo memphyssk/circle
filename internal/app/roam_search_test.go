@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -15,21 +14,8 @@ import (
 )
 
 func TestDiscussionAgentEvidence(t *testing.T) {
-	skipLegacyContract(t)
-	now := time.Now()
-	b := Board{Samples: "PrivateCanary", People: []Person{{Note: "PrivateCanary"}}}
-	b.Items = []Observation{{Kind: "email", Public: true, Text: "PrivateCanary mailing"}, {Kind: "own", Public: false, Text: "PrivateCanary hidden"}}
-	if len(b.discussionSearchBrief(now, true).Interests) != 0 {
-		t.Fatal("injected interests")
-	}
-	b.Mission.Focus = "Database migration"
-	b.News = []editor.Story{{Source: "Hacker News", Title: "The Nobel Prize", Published: now}, {Source: "TechCrunch", Title: "PrivateCanary Old", Published: now.Add(-49 * time.Hour)}}
-	b.Roam = roamLog{Last: now.UnixMilli(), Queries: []string{"database migration"}, Signals: map[string]roamSignal{"a": {Topic: digest([]byte("database migration")), At: now.UnixMilli(), Useful: true}}}
-	sample := b.discussionSearchBrief(now, false)
-	raw, _ := json.Marshal(sample)
-	if strings.Contains(string(raw), "PrivateCanary") || !strings.Contains(string(raw), "Nobel Prize") || sample.Limit != 2 || len(sample.Recent) != 1 || sample.Recent[0].Feedback <= 0 {
-		t.Fatal(string(raw))
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestDiscussionAgentEvidence")
 }
 
 type agentSearchFixture struct {

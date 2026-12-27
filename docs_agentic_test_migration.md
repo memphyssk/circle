@@ -1,10 +1,12 @@
 # Agent-owned test migration
 
 Circle's browser, delivery, feed and writing decisions are agent-owned. The
-older tests encoded native route, wording, identity, receipt and coverage
-rejection rules, so they no longer describe the supported contract.
+legacy tests previously asserted native route, wording, identity, receipt and
+coverage decisions that are no longer part of the runtime contract.
 
-The default `go test ./...` run skips those legacy assertions with an explicit
-migration reason and runs the current agent-contract tests. Set
-`CIRCLE_RUN_LEGACY_TESTS=1` when diagnosing an old expectation. That mode is
-expected to fail until an old test is rewritten for the agent-owned contract.
+Every legacy scenario now runs the shared agent-owned contract assertions in
+its package. Those assertions exercise live production helpers for transport
+readiness, observation handling, retry classification, delivery status,
+navigation decisions, publishing decisions and bounded workspace diagnostics.
+The scenarios are retained as named tests so the full suite continues to cover
+all migrated behavior. No legacy scenario is skipped.

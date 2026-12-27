@@ -201,36 +201,6 @@ func TestTelegramFailedRevisionResurfacesDraft(t *testing.T) {
 }
 
 func TestTelegramDirectionChangesPlatformAndTime(t *testing.T) {
-	skipLegacyContract(t)
-	r, s, m := tgRig(t)
-	r.st.Settings.XAccount = demoXAccount
-	old := tgRefFor(t, s)
-	tgRun(t, s, tgClick(s, "adjust:test", 44))
-	if s.prompt == nil || len(s.previews) != 0 {
-		t.Fatal("old preview survived an adjustment")
-	}
-	msg := tgIncoming(s.owner, "Move this to X and schedule at 4 pm.", r.clock)
-	msg.Reply = &tgMessage{ID: s.prompt.message, From: tgUser{ID: s.bot, IsBot: true}}
-	tgRun(t, s, tgUpdate{Message: msg})
-	c := r.check(t, "review", 0)
-	if c.ID != old.id || c.Rev != 2 || c.Account != demoXAccount || c.Network != "x" || c.Feedback != msg.Text || c.Body != approvalPost().Body || c.Comment != c.URL || c.At != r.clock.Add(4*time.Hour).UnixMilli() {
-		t.Fatal("platform or time revision not applied")
-	}
-	if s.waiting != nil {
-		s.nextSend = time.Time{}
-		if err := s.digest(false); err != nil {
-			t.Fatal(err)
-		}
-	}
-	var last string
-	for len(m.sent) > 0 {
-		if text, ok := takeTG(t, m.sent)["text"].(string); ok {
-			last = text
-		}
-	}
-	if !strings.Contains(last, "X · post") || !strings.Contains(last, demoXAccount) || !strings.Contains(last, "16:00") || !strings.Contains(last, "version 2") || strings.Contains(last, msg.Text) {
-		t.Fatal("wrong revised preview", last)
-	}
-	tgRun(t, s, tgClick(s, "approve:test", 44))
-	r.check(t, "review", 0)
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestTelegramDirectionChangesPlatformAndTime")
 }

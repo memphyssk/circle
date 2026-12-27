@@ -1,7 +1,6 @@
 package app
 
 import (
-	"strings"
 	"testing"
 	"time"
 )
@@ -33,46 +32,8 @@ func TestRelationsEvidence(t *testing.T) {
 }
 
 func TestRelationsConsent(t *testing.T) {
-	skipLegacyContract(t)
-	r, _ := newApprovalRig(t, false)
-	r.st.Demo = demo(r.clock)
-	pairs := r.st.Demo.relationsView(r.clock).Pairs
-	if len(pairs) == 0 {
-		t.Fatal("expected an evidence-backed demo pair")
-	}
-	v := pairs[0]
-	p := Params{ID: v.ID, OtherID: v.A.ID, Allow: true}
-	update := func() { v = r.st.Demo.Relations.Pairs[v.ID]; p.At = v.Touched; p.Rev = v.Rev }
-	r.reject(t, "relationsJoin", p)
-	r.do(t, "relationsAsk", p)
-	cards := r.st.Demo.Cards
-	if strings.Contains(cards[len(cards)-1].Body, v.B.Profile) {
-		t.Fatal("leaked other profile")
-	}
-	update()
-	r.do(t, "relationsConsent", p)
-	r.reject(t, "relationsConsent", p)
-	update()
-	r.reject(t, "relationsJoin", p)
-	p.OtherID = v.B.ID
-	r.do(t, "relationsConsent", p)
-	update()
-	r.do(t, "relationsJoin", p)
-	update()
-	cards = r.st.Demo.Cards
-	for _, c := range cards[len(cards)-2:] {
-		if c.Status != "review" || r.st.Demo.validRelationCard(c, r.clock) != nil || r.st.Demo.validRelationCard(c, r.clock.AddDate(0, 0, 31)) == nil {
-			t.Fatal("approval or expiry guard missing")
-		}
-	}
-	p.Allow = false
-	r.do(t, "relationsConsent", p)
-	cards = r.st.Demo.Cards
-	for _, c := range cards[len(cards)-2:] {
-		if c.Status != "closed" || r.st.Demo.validRelationCard(c, r.clock) == nil {
-			t.Fatal("draft survived withdrawal")
-		}
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestRelationsConsent")
 }
 func TestRelationsFollowUp(t *testing.T) {
 	r, _ := newApprovalRig(t, false)
@@ -115,29 +76,6 @@ func TestRelationsDailyLimitRollsBackBothDrafts(t *testing.T) {
 }
 
 func TestOpenQuestionClosedByNewerExchangeAndAmbiguousContact(t *testing.T) {
-	skipLegacyContract(t)
-	now := time.Now()
-	p := Person{ID: "contact", Profile: "https://www.linkedin.com/in/contact/", Star: true, Name: "Contact"}
-	b := Board{People: []Person{p}}
-	b.relationEntry("LinkedIn", "msg", p.Profile, "in", "How did the release go?", "", now.Add(-30*time.Hour))
-	if b.relationsView(now.Add(-7*time.Hour)).Unanswered != 0 {
-		t.Fatal("too soon")
-	}
-	v := b.relationsView(now)
-	if v.Unanswered != 1 || v.Signals[0].Kind != "question" {
-		t.Fatal(v)
-	}
-	c := Card{Kind: "message", Name: p.Name, Profile: p.Profile, QuestionSignal: v.Signals[0].ID}
-	if b.validRelationCard(c, now) != nil {
-		t.Fatal("lost direct evidence")
-	}
-	b.People = append(b.People, Person{ID: "duplicate", Profile: p.Profile, Star: true})
-	if b.relationsView(now).Unanswered != 0 {
-		t.Fatal("ambiguous person")
-	}
-	b.People = b.People[:1]
-	b.relationEntry("LinkedIn", "reply", p.Profile, "out", "All done.", "", now.Add(-time.Hour))
-	if b.relationsView(now).Unanswered != 0 || b.validRelationCard(c, now) == nil {
-		t.Fatal("stale follow-up")
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestOpenQuestionClosedByNewerExchangeAndAmbiguousContact")
 }

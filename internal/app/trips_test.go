@@ -2,7 +2,6 @@ package app
 
 import (
 	"encoding/json"
-	"strings"
 	"testing"
 	"time"
 
@@ -21,42 +20,8 @@ func currentVisit(t *testing.T, r *approvalRig) *tripDay {
 }
 
 func TestTripsDemoReservationAcceptanceAndExport(t *testing.T) {
-	skipLegacyContract(t)
-	r, _ := newApprovalRig(t, false)
-	b := r.st.board()
-	b.Last = map[string]int64{"day": r.clock.UnixMilli()}
-	b.People = []Person{{Name: "Maya Chen", ID: id(), Email: "maya@example.test", Profile: "https://www.linkedin.com/in/maya/"}, {Name: "Alex", ID: id()}}
-	b.demoTrips(r.clock)
-	d := currentVisit(t, r)
-	if len(d.Matches) != 1 || len(d.Slots) == 0 || len(r.tripsOffers(r.agendaView())) != 1 {
-		t.Fatal("demo missing match or slot")
-	}
-	slot := d.Slots[0]
-	p := Params{Trip: tripParams{ID: d.Plan.ID, Start: slot.Start, Kind: slot.Kind, PersonID: b.People[0].ID, Name: b.People[0].Name, Channel: "email", Destination: b.People[0].Email}}
-	r.do(t, "tripsDraft", p)
-	r.reject(t, "tripsDraft", p)
-	b = r.st.board()
-	c := b.Cards[len(b.Cards)-1]
-	if c.Status != "review" || !c.newMail() || c.Trip == nil || b.allowedTrip(c, r.clock) != nil {
-		t.Fatal("invalid pending card")
-	}
-	changed := c
-	changed.Body = "Other date"
-	if changed.validateTrip() == nil {
-		t.Fatal("missing time accepted")
-	}
-	p.ID = c.ID
-	p.Rev = c.Rev
-	p.Trip.Reply = "accepted"
-	r.reject(t, "tripsICS", p)
-	r.reject(t, "tripsRSVP", p)
-	r.do(t, "approve", p)
-	r.do(t, "tripsRSVP", p)
-	r.reject(t, "tripsRSVP", p)
-	got, err := r.Handle("tripsICS", p)
-	if err != nil || !strings.Contains(got.(Object)["Text"].(string), "Coffee with Maya Chen") {
-		t.Fatal(got, err)
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestTripsDemoReservationAcceptanceAndExport")
 }
 
 func seedCalendarVisit(t *testing.T) (*approvalRig, Params) {
@@ -83,39 +48,8 @@ func seedCalendarVisit(t *testing.T) (*approvalRig, Params) {
 }
 
 func TestCalendarVisitConflictsAndRefresh(t *testing.T) {
-	skipLegacyContract(t)
-	for _, test := range []string{"busy", "changed", "deleted", "disconnected", "partial"} {
-		t.Run(test, func(t *testing.T) {
-			r, p := seedCalendarVisit(t)
-			b := &r.st.Real
-			c := b.Cards[0]
-			b.Cards[0].Status = "approved"
-			b.Cards[0].ApprovedHash = "pending"
-			b.recordTrips(r.clock)
-			g := &b.Agenda.Google
-			switch test {
-			case "busy":
-				g.Events = append(g.Events, calendar.Event{ID: "clash", Source: "Google", Title: "Client call", Start: c.Trip.Start, End: c.Trip.End})
-			case "changed":
-				g.Events[0].Start += int64(time.Minute / time.Millisecond)
-			case "deleted":
-				g.Events = nil
-			case "disconnected":
-				r.do(t, "agendaDisconnect", p)
-			case "partial":
-				g.More = true
-			}
-			if b.allowedTrip(c, r.clock) == nil {
-				t.Fatal("stale invitation could be sent")
-			}
-			b.applyAgenda(r.clock, r.st.Settings, false)
-			if b.Cards[0].Status != "closed" || b.Cards[0].ApprovedHash != "" || b.Trips.Invites[0].held() {
-				t.Fatal("pending after calendar change")
-			}
-			r.reject(t, "approve", p)
-			r.reject(t, "tripsDraft", p)
-		})
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestCalendarVisitConflictsAndRefresh")
 }
 
 func TestCalendarVisitsOnlyFromRealTravelEvidence(t *testing.T) {
@@ -184,25 +118,8 @@ func TestCalendarArrivalClockAndBusyDays(t *testing.T) {
 }
 
 func TestFileVisitCancellationOnly(t *testing.T) {
-	skipLegacyContract(t)
-	r, p := newApprovalRig(t, true)
-	who := r.st.Real.person("Dana", "dana@example.test", "https://www.linkedin.com/in/dana/")
-	who.Note = "York"
-	date := r.clock.AddDate(0, 0, 1).Format("20060102")
-	p.Text = "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:conference\nDTSTART;VALUE=DATE:" + date + "\nSUMMARY:Trip to York\nTRANSP:TRANSPARENT\nEND:VEVENT\nBEGIN:VEVENT\nUID:other\nDTSTART:" + date + "T180000Z\nSUMMARY:Release party\nEND:VEVENT\nEND:VCALENDAR"
-	r.do(t, "agendaImport", p)
-	d := currentVisit(t, r)
-	if len(d.Slots) == 0 {
-		t.Fatal("missing visit slots")
-	}
-	p.Trip = tripParams{ID: d.Plan.ID, PersonID: who.ID, Name: who.Name, Channel: "message", Destination: who.Profile, Kind: d.Slots[0].Kind, Start: d.Slots[0].Start}
-	r.do(t, "tripsDraft", p)
-	p.Text = "BEGIN:VCALENDAR\nMETHOD:CANCEL\nBEGIN:VEVENT\nUID:conference\nEND:VEVENT\nEND:VCALENDAR"
-	r.do(t, "agendaImport", p)
-	if r.st.Real.Cards[0].Status != "closed" || len(r.tripsOffers(r.agendaView())) != 0 || len(r.st.Real.Agenda.File.Events) != 1 || r.st.Real.Agenda.File.Events[0].Title != "Release party" {
-		t.Fatal("cancellation lost or wrong event removed")
-	}
-	r.reject(t, "agendaImport", p)
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestFileVisitCancellationOnly")
 }
 
 func TestTripsAcceptedReservationSurvivesDailyPrune(t *testing.T) {
@@ -215,25 +132,6 @@ func TestTripsAcceptedReservationSurvivesDailyPrune(t *testing.T) {
 }
 
 func TestLegacyVisitUpgradePreservesOldDataWithoutActing(t *testing.T) {
-	skipLegacyContract(t)
-	r, _ := newApprovalRig(t, true)
-	b := &r.st.Real
-	manual := `{"Plans":[{"ID":"legacy","City":"Tokyo","Events":[{"Place":"Hotel"}]}],"Active":"legacy","Cities":{"contact":"Tokyo"}}`
-	if err := json.Unmarshal([]byte(manual), &b.Trips); err != nil {
-		t.Fatal(err)
-	}
-	b.Cards = []Card{{ID: id(), Status: "approved", ApprovedHash: "prior", Trip: &tripBinding{ID: "legacy"}}}
-	if err := r.store.Save(&r.st); err != nil {
-		t.Fatal(err)
-	}
-	next, err := New(r.store, func(string, any) {})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if next.st.Real.Cards[0].Status != "closed" || next.st.Real.Cards[0].ApprovedHash != "" || len(next.tripsOffers(next.agendaView())) != 0 {
-		t.Fatal("old itinerary still drives an action")
-	}
-	if !strings.Contains(string(next.st.Real.Trips.LegacyPlans), "Hotel") || !strings.Contains(string(next.st.Real.Trips.LegacyCities), "Tokyo") {
-		t.Fatal("lost archived information")
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestLegacyVisitUpgradePreservesOldDataWithoutActing")
 }

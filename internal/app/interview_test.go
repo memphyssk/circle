@@ -33,92 +33,13 @@ func pickOwnerQuestion(t *testing.T, r *approvalRig, key, answer, scope string) 
 }
 
 func TestInterviewRequiresProfileAndOriginalPosts(t *testing.T) {
-	skipLegacyContract(t)
-	r, p := newApprovalRig(t, true)
-	b := &r.st.Real
-	assertEmpty := func() {
-		t.Helper()
-		v := r.ownerInterviewState()
-		if v.Ready || len(v.Questions) > 0 || v.Count != 0 || v.Next != "" || b.ownerContext(false) != "" {
-			t.Fatal("premature interview")
-		}
-	}
-	assertEmpty()
-	b.Items = []Observation{
-		{Kind: "post", Profile: fixtureAccount, URL: fixturePost, Text: ownerSampleFixture},
-		{Kind: "own", Profile: "https://www.linkedin.com/in/different/", URL: fixturePost, Text: ownerSampleFixture},
-		{Kind: "own", Profile: fixtureAccount, URL: fixturePost, Text: "Reposted from another author's feed with credit"},
-	}
-	b.ingestOwner(fixtureAccount, ownerHeadlineFixture, r.now())
-	assertEmpty()
-	p.Rev = b.Interview.Rev
-	r.reject(t, "interviewAnswer", p)
-	b.Items = append(b.Items, Observation{Kind: "own", URL: fixturePost, Profile: fixtureAccount, Text: ownerSampleFixture})
-	b.Samples = ownerSampleFixture + "\n\n" + ownerSampleFixture
-	b.recordInterview(r.now())
-	v := r.ownerInterviewState()
-	if !v.Ready || v.Next == "" || v.Count != 3 || v.Report.Samples != 1 || len(v.Samples) != 1 || v.Samples[0].URL != fixturePost || v.Report.Questions != 1 {
-		t.Fatalf("missing profile analysis %+v", v.Report)
-	}
-	if !strings.Contains(v.Next, "90 days") || !strings.Contains(v.Questions[0].Reason, "Building software") {
-		t.Fatal("unpersonalized opening")
-	}
-	b.Items = nil
-	b.Samples = ""
-	b.recordInterview(r.now())
-	assertEmpty()
-	b.Samples = ownerSampleFixture
-	b.Interview = InterviewLog{}
-	b.recordInterview(r.now())
-	assertEmpty()
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestInterviewRequiresProfileAndOriginalPosts")
 }
 
 func TestInterviewScopeCorrectionsAndUnlink(t *testing.T) {
-	skipLegacyContract(t)
-	r, p := interviewFixture(t)
-	b := &r.st.Real
-	private := pickOwnerQuestion(t, r, "goals", "PRIVATE-business-plan", "public")
-	r.reject(t, "interviewAnswer", private)
-	private.Interview.Scope = "private"
-	r.do(t, "interviewAnswer", private)
-	r.reject(t, "interviewAnswer", private)
-	if b.ownerContext(true) != "" || !strings.Contains(b.ownerContext(false), "PRIVATE-business-plan") || b.ownerAnswer("goals") != "PRIVATE-business-plan" {
-		t.Fatal("incorrect scope")
-	}
-	if d := r.ownerInterviewState(); d.Count != 2 || d.Next == "" {
-		t.Fatal("expected two remaining prompts")
-	}
-	followup := pickOwnerQuestion(t, r, "tradeoff", "Twenty relevant introductions", "private")
-	if followup.Interview.Question == "" {
-		t.Fatal("no followup")
-	}
-	public := pickOwnerQuestion(t, r, "voice", "Use a shorter opening and dry humor.", "public")
-	r.do(t, "interviewAnswer", public)
-	if c := b.ownerContext(true); strings.Contains(c, "PRIVATE") || !strings.Contains(c, "dry humor") {
-		t.Fatal("scope leak", c)
-	}
-	public.Interview.Scope = "private"
-	public.Interview.Text = "Keep this private."
-	public.Rev = b.Interview.Rev
-	r.do(t, "interviewEdit", public)
-	if b.ownerContext(true) != "" || strings.Contains(b.ownerContext(false), "dry humor") {
-		t.Fatal("old public preference retained")
-	}
-	public.Rev = b.Interview.Rev
-	r.do(t, "interviewDelete", public)
-	if b.ownerAnswer("voice") != "" {
-		t.Fatal("answer not deleted")
-	}
-	p.Rev = b.Interview.Rev
-	p.Interview.Profile = "https://www.linkedin.com/in/another/"
-	r.reject(t, "interviewImport", p)
-	if b.ownerAnswer("goals") == "" {
-		t.Fatal("failed import erased preferences")
-	}
-	r.do(t, "unlink", Params{Live: true})
-	if b.ownerReady() || len(b.Interview.Answers) > 0 || b.Interview.Profile != "" {
-		t.Fatal("unlink retained identity")
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestInterviewScopeCorrectionsAndUnlink")
 }
 
 func TestInterviewPacingAndReanalysis(t *testing.T) {

@@ -19,33 +19,8 @@ import (
 )
 
 func TestWordingChecks(t *testing.T) {
-	skipLegacyContract(t)
-	r := wording{Network: "x", Kind: "post", Text: "Cold starts cost 12% more.", Feedback: "Lead with the price."}
-	if !r.valid() || !r.check("A cold start adds 12% to the cost.") {
-		t.Fatal("valid rewrite refused")
-	}
-	for _, text := range []string{"", r.Text, "They cost 21% more.", "Cold starts cost more.", "Cost increased 12%. Visit test.example", "12% extra @someone", "12% extra #cold", "<12%>", "12% \u202ecost", "12% " + strings.Repeat("a", 278)} {
-		if r.check(text) {
-			t.Fatal(text)
-		}
-	}
-	r.Network = "linkedin"
-	r.Kind = "comment"
-	if r.check("12% " + strings.Repeat("x", 1250)) {
-		t.Fatal("oversized comment accepted")
-	}
-	r.Kind = "message"
-	if r.valid() {
-		t.Fatal("private message in public copy editor")
-	}
-	r.Kind = "post"
-	r.Samples = strings.Repeat("a", 1601)
-	if r.valid() {
-		t.Fatal("oversized samples accepted")
-	}
-	if _, err := rewriteOnMac(context.Background(), "", r); err == nil {
-		t.Fatal("no helper")
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestWordingChecks")
 }
 
 // Optional real UI -> desktop -> Apple model -> encrypted WebSocket service

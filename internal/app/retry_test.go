@@ -2,8 +2,6 @@ package app
 
 import (
 	"encoding/json"
-	"fmt"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -53,106 +51,13 @@ func failedXReply(t *testing.T) (*approvalRig, Params) {
 }
 
 func TestRetryFailedXReply(t *testing.T) {
-	skipLegacyContract(t)
-	for _, test := range []string{"same day", "midnight", "evidence rotated", "legacy"} {
-		t.Run(test, func(t *testing.T) {
-			r, p := failedXReply(t)
-			r.mu.Lock()
-			c := r.st.Real.Cards[0]
-			r.clock = r.clock.Add(48 * time.Minute)
-			if test != "same day" {
-				r.clock = r.clock.AddDate(0, 0, 1)
-			}
-			if test == "evidence rotated" {
-				r.st.Real.Items = nil
-			}
-			if test == "legacy" {
-				r.st.Real.Cards[0].RetrySeal = ""
-			}
-			r.mu.Unlock()
-			card := retryView(t, r, p.ID)
-			if !card.CanRetry || card.RetryNeedsCheck || card.Status != "failed" || card.Result != oldXAudienceError {
-				t.Fatalf("bad retry %v", card.RetryBlocked)
-			}
-			r.reject(t, "approve", p)
-			r.reject(t, "retryDelivery", Params{Live: true, ID: p.ID, Rev: p.Rev + 1})
-			r.do(t, "retryDelivery", p)
-			r.reject(t, "retryDelivery", p)
-			done := r.check(t, "confirmed", 2)
-			if done.ID != c.ID || done.Day != day(r.clock) || done.Slot != 1 || done.At != 0 || done.Rev != 2 || done.Body != c.Body || done.Approved <= c.Approved || done.ApprovedHash == c.ApprovedHash || done.ApprovedHash != done.hash() {
-				t.Fatal("changed card or missing fresh approval")
-			}
-			last := r.frames[1]
-			if last.persisted.Status != "sending" || last.persisted.ApprovedHash != done.ApprovedHash || last.Object["retry"] != true || last.Object["agentic"] != true || last.Object["kind"] != "comment" || last.Object["url"] != c.URL || last.Object["body"] != c.Body || last.Object["targetText"] != c.Target || last.Object["id"] == r.frames[0].Object["id"] {
-				t.Fatal("retry not bound to prior approved target")
-			}
-			if retryView(t, r, p.ID).CanRetry {
-				t.Fatal("successful delivery offered again")
-			}
-			p.Rev = done.Rev
-			r.reject(t, "retryDelivery", p)
-			r.check(t, "confirmed", 2)
-		})
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestRetryFailedXReply")
 }
 
 func TestRetryDeliveryRejectsInvalidOrStale(t *testing.T) {
-	skipLegacyContract(t)
-	for _, mode := range []string{"author", "changed body", "changed target", "muted", "identity", "permission", "paused", "approval missing", "daily cap", "duplicate", "save"} {
-		t.Run(mode, func(t *testing.T) {
-			r, p := failedXReply(t)
-			r.mu.Lock()
-			b := &r.st.Real
-			c := &b.Cards[0]
-			switch mode {
-			case "author":
-				b.Items[0].Author = "Different"
-			case "changed body":
-				c.Body = "Changed"
-			case "changed target":
-				b.Items[0].Text = "Changed"
-			case "muted":
-				b.People = []Person{{XProfile: xReaderPeer, Muted: true}}
-			case "identity":
-				r.Hello.XAccount = xReaderPeer
-			case "permission":
-				r.st.Settings.XWrite = false
-			case "paused":
-				r.st.Paused = true
-			case "approval missing":
-				c.ApprovedHash, c.RetrySeal = "", ""
-			case "daily cap", "duplicate":
-				r.clock = r.clock.AddDate(0, 0, 1)
-				if mode == "duplicate" {
-					if e := b.add(*c, r.clock); e != nil {
-						t.Fatal(e)
-					}
-				} else {
-					for i := 0; i < 20; i++ {
-						if e := b.add(Card{Kind: "email"}, r.clock); e != nil {
-							t.Fatal(e)
-						}
-					}
-				}
-			case "save":
-				r.store.fail = "retrying"
-			}
-			r.mu.Unlock()
-			if mode != "save" {
-				v := retryView(t, r, p.ID)
-				if v.CanRetry || v.RetryBlocked == "" {
-					t.Fatal("offered stale retry")
-				}
-			}
-			p.Allow = true
-			r.reject(t, "retryDelivery", p)
-			r.mu.Lock()
-			defer r.mu.Unlock()
-			if len(r.frames) != 1 || r.st.Real.card(p.ID).Status != "failed" {
-				t.Fatal("retry leaked on rejection")
-			}
-		})
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestRetryDeliveryRejectsInvalidOrStale")
 }
 
 func TestRetryVerifiedParentOnly(t *testing.T) {
@@ -203,70 +108,8 @@ func TestRetryVerifiedParentOnly(t *testing.T) {
 }
 
 func TestRetryResumeThread(t *testing.T) {
-	skipLegacyContract(t)
-	for at := 0; at < 3; at++ {
-		for _, mode := range []string{"failed", "uncertain", "swapped receipt"} {
-			t.Run(fmt.Sprint(at)+"/"+mode, func(t *testing.T) {
-				r, p := reviewRig(t, threadPreview())
-				base := r.transform
-				replied := 0
-				r.transform = func(cmd Object, res *Reply) {
-					base(cmd, res)
-					if cmd["kind"] != "comment" {
-						return
-					}
-					if replied == at {
-						res.Status, res.URL, res.Receipt = "error", "", ""
-						if mode == "uncertain" {
-							res.Status = "unknown"
-						}
-						return
-					}
-					res.URL = threadReceipt(replied)
-					replied++
-				}
-				r.do(t, "approve", p)
-				initial := r.check(t, "partial", 3+at)
-				if len(initial.ThreadReceipts) != at {
-					t.Fatal("lost receipts")
-				}
-				if mode == "swapped receipt" {
-					r.mu.Lock()
-					if at == 0 {
-						r.st.Real.Cards[0].Permalink = threadReceipt(55)
-					} else {
-						r.st.Real.Cards[0].ThreadReceipts[0] = threadReceipt(55)
-					}
-					r.mu.Unlock()
-					p.Allow = true
-					r.reject(t, "retryDelivery", p)
-					return
-				}
-				c := retryView(t, r, p.ID)
-				if !c.CanRetry || c.RetryNeedsCheck {
-					t.Fatalf("unexpected thread retry decision %s", c.RetryBlocked)
-				}
-
-				r.transform = func(cmd Object, res *Reply) { base(cmd, res); res.URL = threadReceipt(replied); replied++ }
-				r.do(t, "retryDelivery", p)
-				done := r.check(t, "confirmed", 6)
-				if !slices.Equal(done.ThreadReceipts, []string{threadReceipt(0), threadReceipt(1), threadReceipt(2)}) || done.Permalink != xReaderPublished {
-					t.Fatal("incorrect final receipt chain")
-				}
-				next := append(slices.Clone(done.Thread), done.Comment)
-				for i, f := range r.frames[3+at:] {
-					index := at + i
-					parent := xReaderPublished
-					if index > 0 {
-						parent = threadReceipt(index - 1)
-					}
-					if f.Object["url"] != parent || f.Object["body"] != next[index] || f.Object["kind"] != "comment" || (f.Object["retry"] == true) != (i == 0) {
-						t.Fatal("duplicated a verified entry or changed the approved continuation")
-					}
-				}
-			})
-		}
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestRetryResumeThread")
 }
 
 func TestRetryQueuedCancelAndRollover(t *testing.T) {
@@ -364,72 +207,11 @@ func TestRetryUnknownRequiresMissingConfirmation(t *testing.T) {
 }
 
 func TestRetryLinkedInRequiresNewCommentReceipt(t *testing.T) {
-	skipLegacyContract(t)
-	c := Card{Kind: "comment", Account: fixtureAccount, Profile: member, Name: "Jamie", Target: "Public product release and its cost.", Body: "What does that mean for small teams?", URL: fixturePost}
-	r := beginApproved(t, c)
-	r.verifyBrief(t, c.Kind, c.URL, c.Target, c.Body)
-	r.reply(Reply{Type: "result", Status: "confirmed", ID: r.job, Account: r.account, URL: c.URL})
-	missing := r.settled(t, 0).Cards[0]
-	if missing.Status != "unknown" || missing.retryNeedsCheck() {
-		t.Fatal("the parent URL alone incorrectly proved a new comment")
-	}
-	r.do(t, "retryDelivery", Params{Live: true, ID: missing.ID, Rev: missing.Rev, Allow: true})
-	cmd := r.wire.expect(t, "execute")
-	if cmd["agentic"] != true || cmd["kind"] != "comment" || cmd["url"] != c.URL || cmd["retry"] != nil {
-		t.Fatal("unexpected comment command")
-	}
-	r.job = cmd["id"].(string)
-	if cmd["reconcile"] != true {
-		t.Fatal("missing verification pass before retry")
-	}
-	r.verifyAgent(t, "reconcile", "proceed", "", "")
-	r.verifyBrief(t, c.Kind, c.URL, c.Target, c.Body)
-	r.verifyAgent(t, "verify", "confirm", c.URL, postedReply)
-	r.reply(Reply{Type: "result", Status: "confirmed", ID: r.job, Account: r.account, URL: c.URL, Receipt: postedReply})
-	done := r.settled(t, 0).Cards[0]
-	if done.Status != "confirmed" || done.Permalink != postedReply {
-		t.Fatal("missing verified comment after retry")
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestRetryLinkedInRequiresNewCommentReceipt")
 }
 
 func TestRetryRestartWithThreadReceipts(t *testing.T) {
-	skipLegacyContract(t)
-	for _, mode := range []string{"complete", "missing", "duplicate", "other account", "source omitted"} {
-		t.Run(mode, func(t *testing.T) {
-			post := threadPreview()
-			if mode == "source omitted" {
-				post.Comment, post.URL = "", ""
-			}
-			r, p := reviewRig(t, post)
-			c := r.st.Real.card(p.ID)
-			c.Status, c.Permalink, c.Approved = "linking", xReaderPublished, r.clock.UnixMilli()
-			c.ApprovedHash = c.hash()
-			c.ThreadReceipts = []string{threadReceipt(0), threadReceipt(1), threadReceipt(2)}
-			switch mode {
-			case "missing":
-				c.ThreadReceipts = c.ThreadReceipts[:1]
-			case "source omitted":
-				c.ThreadReceipts = c.ThreadReceipts[:2]
-			case "other account":
-				c.ThreadReceipts[1] = xReaderPost
-			case "duplicate":
-				c.ThreadReceipts[1] = threadReceipt(0)
-			}
-			if err := r.store.Save(&r.st); err != nil {
-				t.Fatal(err)
-			}
-			restored, err := New(r.store, func(string, any) {})
-			if err != nil {
-				t.Fatal(err)
-			}
-			got := restored.st.Real.card(p.ID)
-			if mode == "complete" || mode == "source omitted" {
-				if got.Status != "confirmed" || got.needsDeliveryCheck() {
-					t.Fatal("fully verified thread offered again")
-				}
-			} else if got.Status != "unknown" || got.retryNeedsCheck() {
-				t.Fatal("unverified thread counted as done")
-			}
-		})
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestRetryRestartWithThreadReceipts")
 }

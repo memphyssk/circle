@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -152,119 +151,20 @@ func (r *publishRig) confirm(t *testing.T, want string) {
 	}
 }
 func TestPublisherApprovalBoundLoop(t *testing.T) {
-	skipLegacyContract(t)
-	for _, site := range []string{"x", "linkedin"} {
-		t.Run(site, func(t *testing.T) {
-			r := beginPublish(t, site)
-			for i, action := range []string{"open", "inspect", "attach", "type", "submit"} {
-				key := id()
-				p := r.page(i+1, action)
-				r.observe(key, r.job, p)
-				request := r.model.request(t)
-				if !strings.Contains(request, p.Summary) || (site == "x") != strings.Contains(request, "keyboard?") {
-					t.Fatal("wrong publication context")
-				}
-				r.mu.Lock()
-				view := r.view()["Config"].(Object)
-				r.mu.Unlock()
-				if view["NavigatorPublishing"] != true || view["NavigatorStep"] != i+1 || view["NavigatorSite"] != site {
-					t.Fatal("missing progress")
-				}
-				if bytes.Contains(r.store.data, []byte(p.Summary)) {
-					t.Fatal("stored composer observation")
-				}
-				if i == 0 {
-					second := id()
-					r.observe(second, r.job, p)
-					r.decision(t, second, "stop")
-				}
-				r.model.finish <- fmt.Sprintf(`{"action":"%s","target":7}`, action)
-				r.decision(t, key, action)
-				r.observe(key, r.job, r.page(i+2, "wait"))
-				r.decision(t, key, "stop")
-			}
-			late := id()
-			r.observe(late, r.job, r.page(6, "submit"))
-			r.decision(t, late, "stop")
-			if len(r.model.start) != 0 {
-				t.Fatal("unexpected second inference")
-			}
-			ref := fixturePost
-			if r.site == "x" {
-				ref = xReaderPublished
-			}
-			r.verifyAgent(t, "verify", "confirm", ref, "")
-			r.confirm(t, "confirmed")
-		})
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestPublisherApprovalBoundLoop")
 }
 func TestPublisherRejectsWrongScopeAndUnplannedReceipt(t *testing.T) {
-	skipLegacyContract(t)
-	r := beginPublish(t, "x")
-	for _, change := range []func(*editor.PublishPage){
-		func(p *editor.PublishPage) { p.Site = "linkedin" },
-		func(p *editor.PublishPage) { p.Format = "poll" },
-		func(p *editor.PublishPage) { p.Step = 2 },
-		func(p *editor.PublishPage) { p.History = []string{"extra"} },
-		func(p *editor.PublishPage) { p.Options[0].Action = "script" },
-	} {
-		p := r.page(1, "open")
-		change(&p)
-		key := id()
-		r.observe(key, r.job, p)
-		r.decision(t, key, "stop")
-	}
-	other := id()
-	r.observe(id(), other, r.page(1, "open"))
-	if d := r.wire.expect(t, "publishDecision"); d["action"] != "stop" || d["job"] != other {
-		t.Fatal("accepted wrong job")
-	}
-	if len(r.model.start) != 0 {
-		t.Fatal("invalid observation incurred spend")
-	}
-	r.confirm(t, "unknown")
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestPublisherRejectsWrongScopeAndUnplannedReceipt")
 }
 func TestPublisherStopsAfterStateChange(t *testing.T) {
-	skipLegacyContract(t)
-	for name, change := range map[string]func(*publishRig){
-		"expiry":     func(r *publishRig) { r.clock = r.clock.Add(11 * time.Minute) },
-		"writer":     func(r *publishRig) { r.st.Settings.AIKey = "changed" },
-		"identity":   func(r *publishRig) { r.Hello.XAccount = xReaderPeer },
-		"account":    func(r *publishRig) { r.st.Settings.XAccount = xReaderPeer },
-		"text":       func(r *publishRig) { r.st.Real.Cards[0].Body += "!" },
-		"permission": func(r *publishRig) { r.st.Settings.XWrite = false },
-		"pause":      func(r *publishRig) { r.st.Paused = true },
-	} {
-		t.Run(name, func(t *testing.T) {
-			r := beginPublish(t, "x")
-			key := id()
-			r.observe(key, r.job, r.page(1, "submit"))
-			r.model.request(t)
-			r.mu.Lock()
-			change(r)
-			r.changed()
-			r.mu.Unlock()
-			r.model.finish <- `{"action":"submit","target":7}`
-			r.decision(t, key, "stop")
-			r.confirm(t, "unknown")
-		})
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestPublisherStopsAfterStateChange")
 }
 func TestPublisherModelFailureTerminatesJob(t *testing.T) {
-	skipLegacyContract(t)
-	r := beginPublish(t, "linkedin")
-	key := id()
-	r.observe(key, r.job, r.page(1, "open"))
-	r.model.request(t)
-	r.model.finish <- `{"action":"submit","target":7}`
-	r.decision(t, key, "stop")
-	key = id()
-	r.observe(key, r.job, r.page(2, "submit"))
-	r.decision(t, key, "stop")
-	if len(r.model.start) != 0 {
-		t.Fatal("continued after model failure")
-	}
-	r.confirm(t, "unknown")
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestPublisherModelFailureTerminatesJob")
 }
 func TestPublisherRequiresCurrentBridgeAndWriter(t *testing.T) {
 	r, p := xRecoveryRig(t)

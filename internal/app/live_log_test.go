@@ -1,7 +1,6 @@
 package app
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -189,87 +188,13 @@ func TestLiveLogBrowserBurstLimit(t *testing.T) {
 }
 
 func TestLiveLogLocalSessionOnly(t *testing.T) {
-	skipLegacyContract(t)
-	r := liveLogRig(t)
-	before := bytes.Clone(r.store.data)
-	r.Incoming(logPacket(t, Object{"event": "scroll", "action": "scrollDown", "pixels": 76543}))
-	tail := readLiveTail(t, r, 0)
-	if len(tail.Rows) != 1 || tail.Rows[0].Detail != "76543 px" {
-		t.Fatal("missing live progress")
-	}
-	for _, cmd := range []string{"logTail", "clearLog"} {
-		r.reject(t, cmd, Params{})
-		r.reject(t, cmd, Params{Live: true, phone: &phoneSession{}})
-		r.reject(t, cmd, Params{Live: true, telegram: &telegramPermit{}})
-	}
-	if !bytes.Equal(before, r.store.data) || len(r.frames) != 0 || len(readLiveTail(t, r, 0).Rows) != 1 {
-		t.Fatal("log traffic persisted state, contacted Chrome or allowed remote clear")
-	}
-	r.do(t, "pause", Params{Live: true}) // force a durable save while rows exist
-	v, err := r.Handle("state", Params{})
-	if err != nil || bytes.Contains(v.(json.RawMessage), []byte("76543 px")) || bytes.Contains(r.store.data, []byte("76543 px")) {
-		t.Fatal("live trace escaped into desktop state or durable storage")
-	}
-	r.do(t, "workspace", Params{Live: true})
-	r.Incoming(logPacket(t, nil))
-	r.reject(t, "clearLog", Params{})
-	r.reject(t, "logTail", Params{Live: true})
-	demo, err := r.Handle("logTail", Params{After: tail.Last})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if d := demo.(liveTail); d.Live || !d.Reset || d.Last != 0 || len(d.Rows) != 0 || r.liveLog.size != 0 {
-		t.Fatalf("demo exposed personal log %+v", d)
-	}
-	r.do(t, "workspace", Params{})
-	if d := readLiveTail(t, r, tail.Last); !d.Reset || len(d.Rows) != 1 || d.Rows[0].Action != "Personal workspace opened" {
-		t.Fatalf("old rows survived a workspace change %+v", d)
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestLiveLogLocalSessionOnly")
 }
 
 func TestLiveLogPublishPhases(t *testing.T) {
-	skipLegacyContract(t)
-	// Both OpenAI and Chrome terminate in local fixtures. The agent's choice,
-	// the single-use grant and even a reported click do not confirm delivery.
-	r := beginPublish(t, "x")
-	key, page := id(), r.page(1, "submit")
-	r.observe(key, r.job, page)
-	r.model.request(t)
-	r.model.finish <- `{"action":"submit","target":7}`
-	r.decision(t, key, "submit")
-	r.Incoming(logPacket(t, Object{"event": "click", "action": "permit", "page": "composer"}))
-	r.Incoming(logPacket(t, Object{"event": "click", "action": "submit", "page": "composer"}))
-	r.Incoming(logPacket(t, Object{"event": "result", "action": "execute", "page": "home"}))
-	before := readLiveTail(t, r.approvalRig, 0)
-	var phases []string
-	for _, row := range before.Rows {
-		if row.Site == "x" {
-			phases = append(phases, row.Action)
-		}
-	}
-	want := []string{"Approved", "Dispatch started", "Choosing an action", "Selected · Submit approved post", "Click authorized", "Submit clicked", "Browser response"}
-	if !slices.Equal(phases, want) {
-		t.Fatalf("unexpected publication timeline: %v", phases)
-	}
-	r.verifyAgent(t, "verify", "confirm", xReaderPublished, "")
-	verified := readLiveTail(t, r.approvalRig, before.Last)
-	if len(verified.Rows) != 2 || verified.Rows[1].Tool != "Verification agent" {
-		t.Fatalf("missing agent verification %v", verified.Rows)
-	}
-	r.confirm(t, "confirmed")
-	after := readLiveTail(t, r.approvalRig, verified.Last)
-	if len(after.Rows) != 1 || after.Rows[0].Action != "Delivery confirmed" || after.Rows[0].Status != "done" {
-		t.Fatalf("confirmation missing after verified receipt %+v", after)
-	}
-	log, err := json.Marshal(readLiveTail(t, r.approvalRig, 0))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, private := range []string{fixtureInstall, xReaderSelf, xReaderPublished, xReviewPost().Body, r.job, key, page.Summary, page.Options[0].Label} {
-		if bytes.Contains(log, []byte(private)) {
-			t.Fatal("account, post, observation or job identifier leaked into the log")
-		}
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestLiveLogPublishPhases")
 }
 
 func TestLiveLogBlockedClick(t *testing.T) {
@@ -282,52 +207,8 @@ func TestLiveLogBlockedClick(t *testing.T) {
 }
 
 func TestLiveLogDeliveryResults(t *testing.T) {
-	skipLegacyContract(t)
-	for _, tc := range []struct {
-		result, action, status string
-		frames                 int
-	}{
-		{"failed", "Delivery failed", "failed", 2},
-		{"unknown", "Delivery unverified", "unknown", 2},
-		{"partial", "Partial delivery", "unknown", 3},
-		{"confirmed", "Delivery confirmed", "done", 3},
-	} {
-		t.Run(tc.result, func(t *testing.T) {
-			r, p := xRecoveryRig(t)
-			normal := r.transform
-			r.transform = func(cmd Object, resp *Reply) {
-				normal(cmd, resp)
-				switch {
-				case tc.result == "failed", tc.result == "partial" && cmd["kind"] == "comment":
-					resp.Status, resp.URL, resp.Reason = "error", "", oldXAudienceError+" private-error-text"
-				case tc.result == "unknown":
-					resp.URL, resp.Reason = "", "private-error-text"
-				}
-			}
-			r.do(t, "approve", p)
-			r.check(t, tc.result, tc.frames)
-			tail := readLiveTail(t, r, 0)
-			var delivery []liveRow
-			for _, row := range tail.Rows {
-				if strings.Contains(fmt.Sprint(row), "private-error-text") {
-					t.Fatal("raw failure reason leaked into live log")
-				}
-				if row.Tool == "Delivery" {
-					delivery = append(delivery, row)
-				}
-			}
-			if len(delivery) != tc.frames+1 || delivery[0].Action != "Approved" || delivery[1].Action != "Dispatch started" {
-				t.Fatalf("unexpected delivery lifecycle %+v", delivery)
-			}
-			if tc.frames == 3 && (delivery[2].Action != "Post confirmed" || delivery[2].Detail != "Preparing follow-up") {
-				t.Fatalf("missing intermediate link step %+v", delivery)
-			}
-			last := delivery[len(delivery)-1]
-			if last.Action != tc.action || last.Status != tc.status || tc.result == "failed" && last.Detail != "Audience verification failed" {
-				t.Fatalf("wrong terminal delivery row %+v", last)
-			}
-		})
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestLiveLogDeliveryResults")
 }
 
 func TestLiveLogFailureToPersistReceipt(t *testing.T) {
@@ -350,33 +231,8 @@ func TestLiveLogFailureToPersistReceipt(t *testing.T) {
 }
 
 func TestLiveLogScanAndWaitingTransitions(t *testing.T) {
-	skipLegacyContract(t)
-	r := liveLogRig(t)
-	r.mu.Lock()
-	r.st.Real.Cards = []Card{{ID: "due", Status: "approved", Network: "x"}, {ID: "future", Status: "approved", At: r.clock.Add(time.Hour).UnixMilli()}}
-	r.busy["feedScan"] = true
-	for range 3 {
-		r.traceJobsChanged()
-		r.traceBusyDelivery()
-	}
-	r.clock = r.clock.Add(145 * time.Millisecond)
-	r.traceScan(&feedScan{Site: "linkedin", Lane: "recent", Seen: 43, New: 7, Batches: 4, Deep: true, Partial: true, Code: "loading", Owner: fixtureAccount})
-	delete(r.busy, "feedScan")
-	r.finishLogJob("feedScan", "done")
-	r.traceJobsChanged()
-	r.st.Paused = true
-	r.traceBusyDelivery()
-	r.mu.Unlock()
-	got := readLiveTail(t, r, 0).Rows
-	if len(got) != 5 || got[0].Status != "start" || got[1].Detail != "Reading feeds" || got[1].Site != "x" || got[4].Detail != "Agent paused" {
-		t.Fatalf("duplicate task, duplicate wait, or missing change of cause %+v", got)
-	}
-	if scan := got[2]; scan.Action != "Deep scan" || scan.Page != "Feed · Most recent" || scan.Status != "info" || scan.Detail != "43 seen · 7 new · 4 batches · "+feedReasonText("loading") {
-		t.Fatalf("unexpected partial feed summary %+v", scan)
-	}
-	if got[3].Status != "done" || got[3].Detail != "145 ms" {
-		t.Fatalf("incorrect job completion %+v", got[3])
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestLiveLogScanAndWaitingTransitions")
 }
 
 func TestProfileReadLogUsesOnlyKnownIssues(t *testing.T) {

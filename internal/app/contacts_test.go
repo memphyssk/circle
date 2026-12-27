@@ -115,102 +115,18 @@ func TestContactConfirmedOnly(t *testing.T) {
 }
 
 func TestContactCadenceAndMute(t *testing.T) {
-	skipLegacyContract(t)
-	b, now := contactBoard()
-	p := &b.People[0]
-	p.LastTouch = 0
-	if err := b.contactAction("cadence", Params{ID: p.ID, Cadence: 30}, now); err != nil {
-		t.Fatal(err)
-	}
-	due := now.AddDate(0, 0, 30)
-	b.reconnectDue(fixtureAccount, due.Add(-time.Minute))
-	if len(b.Cards) != 0 {
-		t.Fatal("early")
-	}
-	b.reconnectDue(fixtureAccount, due)
-	b.reconnectDue(fixtureAccount, due)
-	if len(b.Cards) != 1 || b.Cards[0].Status != "review" || strings.Contains(b.Cards[0].Body, p.Note) || b.socialCheck(b.Cards[0]) != nil {
-		t.Fatal(b.Cards)
-	}
-	b.Cards = nil
-	b.reconnectDue(fixtureAccount, due.Add(24*time.Hour))
-	if len(b.Cards) != 0 {
-		t.Fatal("proposal repeated")
-	}
-	b.reconnectDue(fixtureAccount, due.AddDate(0, 0, 30))
-	if len(b.Cards) != 1 {
-		t.Fatal("future cadence lost")
-	}
-	if err := b.contactAction("cadence", Params{ID: "profile", Cadence: 30, Muted: true}, due); err != nil {
-		t.Fatal(err)
-	}
-	if b.Cards[0].Status != "closed" || b.socialCheck(b.Cards[0]) == nil {
-		t.Fatal(b.Cards)
-	}
-	b.reconnectDue(fixtureAccount, due.AddDate(0, 0, 90))
-	if len(b.Cards) != 1 {
-		t.Fatal("muted person received a new suggestion")
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestContactCadenceAndMute")
 }
 
 func TestContactSharedPublicTopicAndCap(t *testing.T) {
-	skipLegacyContract(t)
-	b, now := contactBoard()
-	p := &b.People[0]
-	p.Cadence = 14
-	p.Note = ""
-	b.Items = []Observation{
-		{Kind: "own", Profile: fixtureAccount, URL: fixturePost, Text: "Data privacy review", Date: now.Format(time.RFC3339), Public: true},
-		{Kind: "post", Profile: p.Profile, URL: li + "feed/update/urn:li:activity:999888777/", Text: "Privacy and consent", Date: now.Format(time.RFC3339)},
-	}
-	b.reconnectDue(fixtureAccount, now)
-	if len(b.Cards) != 0 {
-		t.Fatal("nonpublic evidence supported draft")
-	}
-	b.Items[1].Public = true
-	for i := 0; i < 16; i++ {
-		_ = b.add(Card{Kind: "message"}, now)
-	}
-	b.reconnectDue(fixtureAccount, now)
-	if len(b.Cards) != 16 {
-		t.Fatal("used a reserved slot")
-	}
-	b.Cards = nil
-	b.reconnectDue(fixtureAccount, now)
-	if len(b.Cards) != 1 || !strings.Contains(b.Cards[0].Body, "Data privacy") {
-		t.Fatal(b.Cards)
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestContactSharedPublicTopicAndCap")
 }
 
 func TestContactRepeatDeclineDelay(t *testing.T) {
-	skipLegacyContract(t)
-	for _, answer := range []string{"denied", "confirmed"} {
-		b, now := contactBoard()
-		b.People[0].Cadence = 14
-		n := 1
-		if answer == "denied" {
-			n = 2
-		}
-		for i := 0; i < n; i++ {
-			b.reconnectDue(fixtureAccount, now)
-			if len(b.Cards) != 1 {
-				t.Fatal("expected check-in")
-			}
-			b.Cards[0].Status = answer
-			b.recordTouches(now)
-			b.recordTouches(now)
-			b.Cards = nil
-			now = now.AddDate(0, 0, 14)
-		}
-		b.reconnectDue(fixtureAccount, now)
-		if len(b.Cards) != 0 {
-			t.Fatal("premature reminder")
-		}
-		b.reconnectDue(fixtureAccount, now.AddDate(0, 0, 14))
-		if len(b.Cards) != 1 {
-			t.Fatal("reminder did not resume")
-		}
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestContactRepeatDeclineDelay")
 }
 
 const contactXProfile = "https://x.com/dana_holt"

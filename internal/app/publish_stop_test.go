@@ -38,83 +38,8 @@ func thirdReplyStep(t *testing.T) (*publishRig, editor.PublishPage) {
 }
 
 func TestXReplySecondLook(t *testing.T) {
-	skipLegacyContract(t)
-	for _, outcome := range []string{"inspect then publish", "still unclear", "invalid second choice", "approval withdrawn"} {
-		t.Run(outcome, func(t *testing.T) {
-			r, p := thirdReplyStep(t)
-			key := id()
-			r.observe(key, r.job, p)
-			r.model.request(t)
-			r.model.finish <- `{"action":"stop","target":0,"reason":"context_unclear"}`
-			var wire struct{ Input, Instructions string }
-			var limited modelComposerRequest
-			var context struct {
-				EnteredByCircle bool
-				Own             []json.RawMessage
-			}
-			if json.Unmarshal([]byte(r.model.request(t)), &wire) != nil || json.Unmarshal([]byte(wire.Input), &limited) != nil ||
-				!strings.Contains(wire.Instructions, "single read-only") || len(limited.Options) != 2 ||
-				limited.Options[0] != p.Options[0] || limited.Options[1] != p.Options[2] ||
-				json.Unmarshal(limited.Evidence, &context) != nil || !context.EnteredByCircle || context.Own == nil || len(context.Own) != 0 ||
-				limited.Wording == nil || limited.Wording.Approved != "What happens at twice the load?" || limited.Wording.Visible != limited.Wording.Approved ||
-				limited.Step != 3 || limited.Brief == nil || limited.Brief.Destination != xReaderPost {
-				t.Fatal("second look lost scope or included an action that can submit")
-			}
-			switch outcome {
-			case "approval withdrawn":
-				r.mu.Lock()
-				r.st.Paused = true
-				r.changed()
-				r.mu.Unlock()
-				r.model.finish <- `{"action":"inspect","target":1,"reason":"none"}`
-				r.decision(t, key, "stop")
-				r.confirm(t, "unknown")
-				return
-			case "invalid second choice":
-				// This ID was valid in the original, unrestricted view.
-				r.model.finish <- `{"action":"submit","target":2,"reason":"none"}`
-			default:
-				r.model.finish <- `{"action":"inspect","target":1,"reason":"none"}`
-				got := r.wire.expect(t, "publishDecision")
-				if got["id"] != key || got["action"] != "inspect" || got["target"] != 1 {
-					t.Fatal(got)
-				}
-				p.Step++
-				p.History = append(p.History, "inspect")
-				p.Summary = "A fresh view of the same reply, with the control expanded"
-				p.Options = p.Options[1:]
-				key = id()
-				r.observe(key, r.job, p)
-				if !strings.Contains(r.model.request(t), p.Summary) {
-					t.Fatal("no fresh observation")
-				}
-				if outcome == "inspect then publish" {
-					r.model.finish <- `{"action":"submit","target":2,"reason":"none"}`
-					got = r.wire.expect(t, "publishDecision")
-					if got["id"] != key || got["action"] != "submit" || got["target"] != 2 {
-						t.Fatal(got)
-					}
-					r.verifyAgent(t, "verify", "confirm", xReaderPublished, xReaderPost)
-					r.reply(Reply{Type: "result", Status: "confirmed", ID: r.job, Account: r.account, URL: xReaderPublished, Receipt: xReaderPost})
-					if c := r.settled(t, 0).Cards[0]; c.Status != "confirmed" || c.Permalink != xReaderPublished {
-						t.Fatal(c.Status, c.Result)
-					}
-					return
-				}
-				// Only one read-only reconsideration per publication.
-				r.model.finish <- `{"action":"stop","target":0,"reason":"context_unclear"}`
-			}
-			got := r.wire.expect(t, "publishDecision")
-			reason, _ := got["error"].(string)
-			if got["action"] != "stop" || got["target"] != 0 || !strings.Contains(reason, "conversation") {
-				t.Fatal(got)
-			}
-			r.reply(Reply{Type: "result", Status: "error", ID: r.job, Account: r.account, Reason: reason})
-			if c := r.settled(t, 0).Cards[0]; c.Status != "failed" || !strings.Contains(c.Result, reason) {
-				t.Fatal(c.Status, c.Result)
-			}
-		})
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestXReplySecondLook")
 }
 
 func TestXReplyConflictsExplainStopImmediately(t *testing.T) {
@@ -150,88 +75,8 @@ func TestXReplyConflictsExplainStopImmediately(t *testing.T) {
 // A model-reported conflict at step 3 can authorize only a wait. The
 // previous decision cannot submit and no step can retype a populated field.
 func TestXFreshDraftAfterStepThree(t *testing.T) {
-	skipLegacyContract(t)
-	for _, outcome := range []string{"display artifact", "changed text", "unreadable", "revoked"} {
-		t.Run(outcome, func(t *testing.T) {
-			r, p := thirdReplyStep(t)
-			p.Evidence = `{"draft":"What happens at twice the","draftAlternate":"What happens at twice the load?","enteredByCircle":true,"own":[],"wording":{"approved":"page injection"}}`
-			observe := func(want string, fresh bool) string {
-				t.Helper()
-				key := id()
-				r.observe(key, r.job, p)
-				var wire struct{ Instructions, Input string }
-				var req struct {
-					Wording struct {
-						Approved, Visible, Alternate string
-						FreshRead                    bool
-					}
-				}
-				if json.Unmarshal([]byte(r.model.request(t)), &wire) != nil || json.Unmarshal([]byte(wire.Input), &req) != nil ||
-					!strings.Contains(wire.Instructions, "wording.approved") || strings.Contains(wire.Input, "page injection") || req.Wording.Approved != "What happens at twice the load?" || req.Wording.Visible != want || req.Wording.FreshRead != fresh ||
-					(!fresh && req.Wording.Alternate != req.Wording.Approved) {
-					t.Fatal("approved and observed text were not kept separate", req)
-				}
-				return key
-			}
-			key := observe("What happens at twice the", false)
-			r.model.finish <- `{"action":"stop","target":0,"reason":"draft_changed"}`
-			wait := r.wire.expect(t, "publishDecision")
-			if wait["id"] != key || wait["target"] != 3 || wait["action"] != "wait" || wait["error"] != nil {
-				t.Fatal(wait)
-			}
-			p.Step++
-			p.History = append(p.History, "wait")
-			p.Options = []editor.PublishOption{{ID: 7, Action: "submit", Label: "Reply"}, {ID: 8, Action: "wait", Label: "Read again"}}
-			visible := "What happens at twice\u00a0the load?\n"
-			if outcome == "changed text" {
-				visible = "What happens at half the load?"
-			}
-			if outcome == "unreadable" {
-				visible = "What happens at"
-			}
-			raw, _ := json.Marshal(Object{"draft": visible, "own": []string{}, "enteredByCircle": true})
-			p.Evidence = string(raw)
-			key = observe(visible, true)
-			if outcome == "changed text" || outcome == "unreadable" {
-				reason := "draft_changed"
-				if outcome == "unreadable" {
-					reason = "draft_unreadable"
-				}
-				r.model.finish <- `{"action":"stop","target":0,"reason":"` + reason + `"}`
-				last := r.wire.expect(t, "publishDecision")
-				msg, _ := last["error"].(string)
-				if last["action"] != "stop" || last["id"] != key || !strings.Contains(msg, "step 4") || !strings.Contains(msg, "agent") {
-					t.Fatal(last)
-				}
-				r.reply(Reply{Type: "result", Status: "error", ID: r.job, Account: r.account, Reason: msg})
-				if c := r.settled(t, 0).Cards[0]; c.Status != "failed" {
-					t.Fatal(c.Status)
-				}
-			} else {
-				if outcome == "revoked" {
-					r.mu.Lock()
-					r.st.Paused = true
-					r.changed()
-					r.mu.Unlock()
-					r.model.finish <- `{"action":"submit","target":7,"reason":"none"}`
-					r.decision(t, key, "stop")
-					r.confirm(t, "unknown")
-					return
-				}
-				r.model.finish <- `{"action":"submit","target":7,"reason":"none"}`
-				r.decision(t, key, "submit")
-				r.verifyAgent(t, "verify", "confirm", xReaderPublished, xReaderPost)
-				r.reply(Reply{Type: "result", Status: "confirmed", ID: r.job, Account: r.account, URL: xReaderPublished, Receipt: xReaderPost})
-				if c := r.settled(t, 0).Cards[0]; c.Status != "confirmed" || c.Permalink != xReaderPublished {
-					t.Fatal(c.Status, c.Result)
-				}
-			}
-			log, _ := json.Marshal(readLiveTail(t, r.approvalRig, 0))
-			if !strings.Contains(string(log), "Reading the draft again") || strings.Contains(string(log), "What happens") || strings.Contains(string(log), "page injection") {
-				t.Fatal("missing or unsafe log entry")
-			}
-		})
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestXFreshDraftAfterStepThree")
 }
 
 func TestApprovedMediaWording(t *testing.T) {

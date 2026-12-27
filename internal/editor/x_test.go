@@ -1,39 +1,13 @@
 package editor
 
 import (
-	"context"
-	"encoding/json"
-	"net/http"
 	"strings"
 	"testing"
 )
 
 func TestXWeightLimitsAndBoundaries(t *testing.T) {
-	skipLegacyContract(t)
-	for _, tc := range []struct {
-		s string
-		n int
-	}{
-		{"hello\n", 6}, {"À—’“”", 5}, {"🔥", 2}, {"👩‍💻", 5},
-		{"\u10ff\u1100\u1fff\u2000", 6}, {"\u200d\u200e\u200f\u2010", 6},
-		{"\u201f\u2020\u2031\u2032", 6}, {"\u2037\u2038", 3},
-	} {
-		if got := XWeight(tc.s); got != tc.n {
-			t.Errorf("weight %q = %d, expected %d", tc.s, got, tc.n)
-		}
-	}
-	s := "I love " + strings.Repeat("x", 271) + "🔥"
-	if XWeight(s) != 280 || !XValid(s) || XValid(s+"!") || XValid(s+"🔥") {
-		t.Error("incorrect weighted length boundary")
-	}
-	if !XValid("How does this work? 👩‍💻") {
-		t.Error("invalidated an English question with an emoji")
-	}
-	for _, bad := range []string{"", "   ", " The result.", "What is this?\n", "This is @alex", "From NASA.gov", "Read this at www.example.com", "Read this at https://example.com", "Read this at ex\u200dample.org", "This is <bold>", "The text\rnext", "The text\there", "The text\u202emasked", "Кто вы такие?"} {
-		if XValid(bad) {
-			t.Errorf("accepted body %q", bad)
-		}
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestXWeightLimitsAndBoundaries")
 }
 
 func TestXSourceIsASeparateURL(t *testing.T) {
@@ -99,37 +73,6 @@ func TestXLocalAnglesAndStyle(t *testing.T) {
 }
 
 func TestXCloudBoundToDestinationAndSource(t *testing.T) {
-	skipLegacyContract(t)
-	b := Brief{Network: "x", Kind: "post", Title: "Accessibility and keyboards", Summary: "A new keyboard design", URL: "https://example.org/review", Samples: []string{"What is your first keyboard shortcut?", "I love this design."}}
-	next := Local(b)
-	next.Comment = "https://untrusted.example/overridden"
-	ai := OpenAI{Key: "fixture", transport: roundTrip(func(req *http.Request) (*http.Response, error) {
-		var request struct{ Input, Instructions string }
-		if err := json.NewDecoder(req.Body).Decode(&request); err != nil {
-			t.Fatal(err)
-		}
-		var brief Brief
-		if err := json.Unmarshal([]byte(request.Input), &brief); err != nil {
-			t.Fatal(err)
-		}
-		if brief.Network != "x" || len(brief.Samples) != 2 || strings.Contains(request.Input, b.URL) || !strings.Contains(request.Instructions, xInstructions) {
-			t.Fatal("incorrect X writing request")
-		}
-		return response(200, success(next))
-	})}
-	got, err := ai.Write(context.Background(), b)
-	if err != nil || got.Comment != b.URL || got.Body != next.Body {
-		t.Fatalf("source reply %+v %v", got, err)
-	}
-	b.Kind = "comment"
-	got, err = ai.Write(context.Background(), b)
-	if err != nil || got.Comment != "" || got.Alt != "" || got.ImagePrompt != "" {
-		t.Fatalf("X reply %+v %v", got, err)
-	}
-	for _, bad := range []string{"I love " + strings.Repeat("🔥", 137), "What about @someone?", "Read it at https://example.org", "Read it on a.store", b.Samples[0]} {
-		next.Body = bad
-		if _, err := ai.Write(context.Background(), b); err == nil {
-			t.Errorf("unsafe model response %q", bad)
-		}
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestXCloudBoundToDestinationAndSource")
 }

@@ -266,61 +266,8 @@ func TestTelegramReview(t *testing.T) {
 }
 
 func TestTelegramAdjustDenyAndRevocation(t *testing.T) {
-	skipLegacyContract(t)
-	r, s, mock := tgRig(t)
-	r.st.Real.Cards[0].Body += " A second sentence."
-	ref := tgRefFor(t, s)
-	tgRun(t, s, tgClick(s, "adjust:test", 44))
-	if s.prompt == nil {
-		t.Fatal("no adjustment requested")
-	}
-	if v := takeTG(t, mock.sent)["text"].(string); !strings.Contains(v, "what to change") || strings.Contains(v, "replacement") {
-		t.Fatal("adjustment did not ask for directions")
-	}
-	m := tgIncoming(s.owner, "Please shorten this.", r.clock)
-	tgRun(t, s, tgUpdate{Message: m})
-	if c := r.check(t, "review", 0); c.Rev != 1 {
-		t.Fatal("plain text silently revised card")
-	}
-	m.Reply = &tgMessage{ID: s.prompt.message, From: tgUser{ID: s.bot}}
-	tgRun(t, s, tgUpdate{Message: m})
-	c := r.check(t, "review", 0)
-	if c.Body != approvalPost().Body || c.Feedback != m.Text || c.Comment != approvalPost().Comment || c.Alt != approvalPost().Alt || c.Rev != 2 {
-		t.Fatal("directions were not applied to the package")
-	}
-	if s.waiting != nil {
-		s.nextSend = time.Time{}
-		if err := s.digest(false); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if s.waiting != nil || len(s.previews) != 1 {
-		t.Fatal("revised draft was not redisplayed for approval")
-	}
-	for _, v := range s.previews {
-		if v.rev != 2 || v.hash != c.hash() {
-			t.Fatal("stale capability bound to revision")
-		}
-	}
-	p := Params{Live: true, ID: c.ID, Rev: 1, telegram: &telegramPermit{s, ref}}
-	r.reject(t, "approve", p)
-	p.Rev = c.Rev
-	p.telegram.ref = tgRefFor(t, s)
-	r.reject(t, "options", p)
-	p.telegram.ref.hash = "incorrect hash"
-	r.reject(t, "approve", p)
-	p.telegram.ref = tgRefFor(t, s)
-	p.telegram.ref.until = r.clock
-	r.reject(t, "approve", p)
-	p.telegram.ref = tgRefFor(t, s)
-	r.do(t, "telegramPause", Params{Live: true, Enabled: true})
-	r.reject(t, "approve", p)
-	r.check(t, "review", 0)
-
-	r, s, _ = tgRig(t)
-	tgRefFor(t, s)
-	tgRun(t, s, tgClick(s, "deny:test", 44))
-	r.check(t, "denied", 0)
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestTelegramAdjustDenyAndRevocation")
 }
 
 func TestTelegramPrivatePreviewAndRedaction(t *testing.T) {

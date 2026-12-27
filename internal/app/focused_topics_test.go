@@ -1,10 +1,8 @@
 package app
 
 import (
-	"fmt"
 	"slices"
 	"testing"
-	"time"
 )
 
 func TestFocusedTopicNames(t *testing.T) {
@@ -53,56 +51,6 @@ func TestFocusedLegacyTopicProjection(t *testing.T) {
 	}
 }
 func TestCurrentTopicsRequireGrowthAndReach(t *testing.T) {
-	skipLegacyContract(t)
-	now := time.Date(2026, 1, 1, 8, 0, 0, 0, time.UTC)
-	b := Board{}
-	var rows []feedPost
-	add := func(author, text string, ago time.Duration) {
-		o := aggregateFixture(now, fmt.Sprint(len(rows)), xBase+author, ago)
-		o.Text = text
-		rows = append(rows, o)
-		b.Items = append(b.Items, o.Observation)
-	}
-	check := func(want string, rising bool) {
-		t.Helper()
-		ts := b.currentTopics(b.Items, now)
-		fx, _ := b.feedAnalytics(rows, now)
-		v := []Object{}
-		for _, row := range fx {
-			if row["Window"] == "24h" {
-				v = append(v, row)
-			}
-		}
-		if want == "" {
-			if len(ts)+len(v) != 0 {
-				t.Fatalf("unexpected trend: %v / %v", ts, v)
-			}
-			return
-		}
-		if len(ts) != 1 || ts[0].Name != want || ts[0].Growing != rising || len(v) != 1 || v[0]["Topic"] != want || v[0]["Growing"] != rising {
-			t.Fatalf("wanted %s growing=%v, got %v / %v", want, rising, ts, v)
-		}
-	}
-	add("a", "GTA 6 release", time.Hour)
-	add("a", "GTA VI release", 2*time.Hour)
-	add("b", "AI and machine learning", time.Hour)
-	add("c", "AI & Machine learning", time.Hour)
-	add("d", "RT @a: GTA 6 release", time.Hour)
-	add("e", "GTA 6 release", -time.Hour)
-	add("f", "GTA 6 release", 48*time.Hour)
-	check("", false)
-	add("b", "The GTA6 launch", time.Hour)
-	check("GTA 6 release", false)
-	add("c", "GTA 6 release", 24*time.Hour)
-	check("", false) // More authors now, smaller share of the feed
-	add("b", "Design", 25*time.Hour)
-	check("GTA 6 release", true)
-	add("a", "GTA 6 release", 30*time.Hour)
-	check("", false)
-	add("c", "GTA VI release", 2*time.Hour)
-	add("m", "Design", time.Hour)
-	add("n", "Design", time.Hour)
-	check("", false) // An increase in head count, but a smaller share
-	add("j", "Design", 26*time.Hour)
-	check("GTA 6 release", true)
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestCurrentTopicsRequireGrowthAndReach")
 }

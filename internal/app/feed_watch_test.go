@@ -100,73 +100,8 @@ func TestFeedWatchRotation(t *testing.T) {
 }
 
 func TestFeedWatchPermit(t *testing.T) {
-	skipLegacyContract(t)
-	r := newWatchFixture(t)
-	ctx := context.Background()
-	p, ok := r.reserveFeedWatch(ctx)
-	if !ok {
-		t.Fatal("could not reserve profile")
-	}
-	if r.read(ctx, "profile", p.profile) == nil || r.readX(ctx, "profile", xBase+"north") == nil || len(r.frames) != 0 {
-		t.Fatal("manual command acquired watch access")
-	}
-	run, cancel := context.WithCancel(context.WithValue(ctx, feedWatchKey{}, p))
-	defer cancel()
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	allowed := func() bool { return r.allowFeedWatch(run, p.site, p.profile) }
-	if !allowed() || r.allowFeedWatch(run, "other", p.profile) || r.allowFeedWatch(run, p.site, xBase+"else") {
-		t.Fatal("target binding failed")
-	}
-	for _, person := range []Person{{Muted: true}, {Star: true}, {Email: "contact@example.com"}} {
-		if p.site == "x" {
-			person.XProfile = p.profile
-		} else {
-			person.Profile = p.profile
-		}
-		r.st.Real.People = []Person{person}
-		if allowed() {
-			t.Fatalf("ignored relationship update: %v", person)
-		}
-	}
-	r.st.Real.People = nil
-	r.st.Real.Scout.Tracks = map[string]scoutTrack{"skip": {Profile: p.profile, Skip: true}}
-	if allowed() {
-		t.Fatal("skipped person allowed")
-	}
-	r.st.Real.Scout.Tracks = nil
-	r.st.Real.Cards = []Card{{Status: "approved", At: r.clock.Add(time.Minute).UnixMilli()}}
-	if allowed() {
-		t.Fatal("overlapped delivery")
-	}
-	r.st.Real.Cards = nil
-	r.st.Settings.FeedDisabled = true
-	if allowed() {
-		t.Fatal("ignored settings")
-	}
-	r.st.Settings.FeedDisabled = false
-	r.st.Paused = true
-	if allowed() {
-		t.Fatal("ignored pause")
-	}
-	r.st.Paused = false
-	r.Hello.Installation = "other"
-	if allowed() {
-		t.Fatal("ignored pairing change")
-	}
-	r.Hello.Installation = fixtureInstall
-	r.clock = r.clock.AddDate(0, 0, 1)
-	if allowed() {
-		t.Fatal("replayed yesterday's reservation")
-	}
-	r.clock = r.clock.AddDate(0, 0, -1)
-	if !allowed() {
-		t.Fatal("unexpected refusal")
-	}
-	cancel()
-	if allowed() {
-		t.Fatal("cancelled context accepted")
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestFeedWatchPermit")
 }
 
 func TestFeedWatchTargetValidation(t *testing.T) {

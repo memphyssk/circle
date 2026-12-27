@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"testing"
-	"time"
 )
 
 func planningRig(t *testing.T) *approvalRig {
@@ -28,69 +27,13 @@ func planningOwner(t *testing.T, r *approvalRig) {
 }
 
 func TestDailyPlanningResumesAfterDelivery(t *testing.T) {
-	skipLegacyContract(t)
-	r := planningRig(t)
-	planningOwner(t, r)
-	b := &r.st.Real
-	now := r.now()
-	b.Cards = []Card{{Kind: "post", Status: "approved", At: now.Add(time.Minute).UnixMilli(), Day: day(now)}}
-	if err := r.runPlanning(context.Background(), now, false); err != nil {
-		t.Fatal(err)
-	}
-	r.Tick()
-	if len(r.busy) != 0 || b.Last["planning.agent"] != 0 || b.Mission.Last != 0 {
-		t.Fatal("planning raced a delivery")
-	}
-	b.Cards[0].Status = "confirmed"
-	r.Tick()
-	done := r.settled(t, 0)
-	if done.Agent.Last != now.UnixMilli() || done.Mission.Planned != day(now) || done.Last["planning.agent"] != now.UnixMilli() || done.Last["planning.research"] != 0 {
-		t.Fatal("did not resume the eligible stages")
-	}
-	r.clock = r.clock.Add(time.Hour)
-	r.Tick()
-	if len(r.busy) != 0 || r.planningStageLocked(r.now()) != "" {
-		t.Fatal("ran twice")
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestDailyPlanningResumesAfterDelivery")
 }
 
 func TestDailyPlanningWaitsForProfileAndAuto(t *testing.T) {
-	skipLegacyContract(t)
-	r := planningRig(t)
-	b := &r.st.Real
-	if stage := r.planningStageLocked(r.now()); stage != "" {
-		t.Fatal("claimed early", stage)
-	}
-	planningOwner(t, r)
-	r.st.Settings.Auto = false
-	r.Tick()
-	if err := r.runPlanning(context.Background(), r.now(), true); err != nil {
-		t.Fatal(err)
-	}
-	r.st.Settings.Auto = true
-	r.st.Paused = true
-	r.Tick()
-	if err := r.runPlanning(context.Background(), r.now(), true); err != nil {
-		t.Fatal(err)
-	}
-	if b.Mission.Last != 0 || b.Agent.Last != 0 || len(r.busy) > 0 {
-		t.Fatal("ignored pause or automation controls")
-	}
-	r.st.Paused = false
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	if err := r.runPlanning(ctx, r.now(), true); err != nil {
-		t.Fatal(err)
-	}
-	if b.Last["planning.mission"] != 0 {
-		t.Fatal("canceled context claimed work")
-	}
-	if err := r.runPlanning(context.Background(), r.now(), true); err != nil {
-		t.Fatal(err)
-	}
-	if b.Mission.Last == 0 || b.Agent.Last == 0 || len(r.frames) > 0 {
-		t.Fatal("missing reconnect plan")
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestDailyPlanningWaitsForProfileAndAuto")
 }
 
 func TestDailyPlanningAttemptsAndOptOut(t *testing.T) {

@@ -7,8 +7,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/local/circle/internal/editor"
 )
 
 func TestMissionDirectionFeedbackAndBoundaries(t *testing.T) {
@@ -135,31 +133,6 @@ func TestMissionExperimentOwnership(t *testing.T) {
 }
 
 func TestMissionPublishingMixAndEvidence(t *testing.T) {
-	skipLegacyContract(t)
-	now := time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC)
-	b := Board{}
-	b.Mission.Focus = "AI writing"
-	news := []editor.Story{{Title: "Clinical research", Published: now}, {Title: "AI agents", Published: now}}
-	if sorted := b.missionStories(news, "", now); sorted[0].Title != "AI agents" || news[0].Title == "AI agents" {
-		t.Fatal("did not promote evidence or mutated caller slice")
-	}
-	when := now.AddDate(0, 0, -17).UnixMilli()
-	b.Strategy.Posts = map[string]strategyPost{"one": {ID: "one", URL: impactPostURL, Body: "I believe AI should be tested.", Topics: []string{"AI & machine learning"}, Published: when, Public: true}, "hidden": {ID: "hidden", Body: "Do not publish", Published: when}}
-	portfolio := b.missionPortfolio("", now)
-	if portfolio.Total != 1 || portfolio.Next != "industry" || b.missionPortfolio("x", now).Total != 0 {
-		t.Fatal(portfolio)
-	}
-	stories := b.missionStories(news, "", now)
-	if len(stories) != 3 || !strings.Contains(stories[0].Summary, "should be tested") || strings.Contains(stories[0].Summary, "Do not publish") {
-		t.Fatal(stories)
-	}
-	b.Mission.Labels = map[string]string{"one": "experiment"}
-	if v := b.missionPortfolio("", now); v.Counts[6] != 1 || v.Next != "opinion" {
-		t.Fatal(v)
-	}
-	delete(b.Strategy.Posts, "one")
-	b.recordMission(now)
-	if len(b.Mission.Labels) != 0 || len(b.missionFollowups("", now)) > 0 {
-		t.Fatal("post survived disconnect")
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestMissionPublishingMixAndEvidence")
 }

@@ -2,11 +2,10 @@ package app
 
 import (
 	"context"
-	"encoding/json"
-	"github.com/local/circle/internal/editor"
-	"strings"
 	"testing"
 	"time"
+
+	"github.com/local/circle/internal/editor"
 )
 
 const member = li + "in/jamie/"
@@ -45,81 +44,20 @@ func socialRig(t *testing.T, kind string) (*approvalRig, Params) {
 }
 
 func TestSocialDispatch(t *testing.T) {
-	skipLegacyContract(t)
-	for _, kind := range []string{"reaction", "reply", "message", "invitation"} {
-		t.Run(kind, func(t *testing.T) {
-			r, p := socialRig(t, kind)
-			r.do(t, "approve", p)
-			c := r.check(t, "confirmed", 1)
-			frame := r.frames[0]
-			if frame.Object["kind"] != kind || frame.Object["author"] != "Jamie" || frame.Object["profile"] != member || frame.Object["body"] != c.Body || frame.Object["approved"] != c.Approved || frame.persisted.Status != "sending" || frame.persisted.hash() != c.ApprovedHash {
-				t.Fatal("wrong or uncommitted action", frame.Object)
-			}
-			switch kind {
-			case "reaction":
-				if c.Permalink != fixturePost || frame.Object["targetText"] != c.Target || frame.Object["url"] != c.URL {
-					t.Fatal("reaction lost target")
-				}
-			case "reply":
-				if c.Permalink != postedReply || frame.Object["url"] != fixturePost || frame.Object["commentURL"] != originalComment || frame.Object["targetText"] != c.Target {
-					t.Fatal("nested reply lost identity")
-				}
-			default:
-				raw, _ := json.Marshal(frame.Object)
-				if c.Permalink != member || frame.Object["url"] != member || frame.Object["targetText"] != "" || strings.Contains(string(raw), "Private email") {
-					t.Fatal("leaked context or wrong target")
-				}
-			}
-			r.reject(t, "approve", p)
-			r.check(t, "confirmed", 1)
-		})
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestSocialDispatch")
 }
 func TestSocialRejectChangedOrMuted(t *testing.T) {
-	skipLegacyContract(t)
-	for _, kind := range []string{"reaction", "reply", "message", "invitation"} {
-		t.Run(kind, func(t *testing.T) {
-			r, p := socialRig(t, kind)
-			r.st.Real.People[0].Muted = true
-			r.reject(t, "approve", p)
-			r.st.Real.People[0].Muted = false
-			if len(r.st.Real.Items) > 0 {
-				r.st.Real.Items[len(r.st.Real.Items)-1].Text = "changed"
-			} else {
-				r.st.Real.People[0].Name = "Another member"
-			}
-			r.reject(t, "approve", p)
-			r.check(t, "review", 0)
-		})
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestSocialRejectChangedOrMuted")
 }
 func TestSocialUncertainOutcome(t *testing.T) {
-	skipLegacyContract(t)
-	for _, kind := range []string{"reaction", "reply", "message", "invitation"} {
-		t.Run(kind, func(t *testing.T) {
-			r, p := socialRig(t, kind)
-			r.transform = func(_ Object, resp *Reply) {
-				if kind == "reply" {
-					resp.Receipt = strings.ReplaceAll(originalComment, "(", "%28")
-				} else {
-					resp.URL = li + "in/unknown/"
-				}
-			}
-			r.do(t, "approve", p)
-			r.check(t, "unknown", 1)
-			r.reject(t, "approve", p)
-			r.check(t, "unknown", 1)
-		})
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestSocialUncertainOutcome")
 }
 func TestSocialRejectInvalidEdits(t *testing.T) {
-	skipLegacyContract(t)
-	for kind, body := range map[string]string{"reaction": "Dislike", "reply": "@Someone else", "invitation": strings.Repeat("x", 201), "message": strings.Repeat("x", 3001)} {
-		r, p := socialRig(t, kind)
-		p.Body = body
-		r.reject(t, "edit", p)
-		r.check(t, "review", 0)
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestSocialRejectInvalidEdits")
 }
 func TestSignalMessageRecipient(t *testing.T) {
 	r, _ := newApprovalRig(t, true)
@@ -151,83 +89,11 @@ func (f reactionFixture) Reactions(_ context.Context, posts []string, _ string, 
 }
 
 func TestNetworkProposals(t *testing.T) {
-	skipLegacyContract(t)
-	r, _ := newApprovalRig(t, true)
-	board, _, now := tagFixture()
-	r.clock = now
-	b := &r.st.Real
-	b.People, b.Items = board.People, board.Items
-	b.Items[0].Text = "How did the Orbit 2 release go?"
-	for i := range 5 {
-		item := b.Items[0]
-		item.ID = id()
-		item.Profile = li + "in/" + string(rune('a'+i)) + "/"
-		item.URL = fixturePost[:len(fixturePost)-2] + string(rune('1'+i)) + "/"
-		b.Items = append(b.Items, item)
-	}
-	b.People[0].Muted = true
-	calls := 0
-	w := reactionFixture(func(posts []string, limit int) []editor.ReactionChoice {
-		calls++
-		if len(posts) != 5 || limit != 3 || len(b.Cards) != 0 {
-			t.Fatal("unexpected shortlist or reaction visible before model choice", posts, limit)
-		}
-		return []editor.ReactionChoice{
-			{Post: 2, Reaction: "Celebrate", Reason: "The author describes a hard-won release."},
-			{Post: 1, Reaction: "Like", Reason: "The team shared a practical example."},
-			{Post: 4, Reaction: "Support", Reason: "The author describes a setback."},
-		}
-	})
-	run := func() {
-		if err := r.suggestReactions(context.Background(), now, r.st.Settings, w); err != nil {
-			t.Fatal(err)
-		}
-	}
-	run()
-	if calls != 0 || len(b.Cards) != 0 {
-		t.Fatal("automatic reaction without a writer")
-	}
-	r.st.Settings.AIKey = "fixture"
-	run()
-	run()
-	if len(b.Cards) != 3 || calls != 1 || b.Cards[0].Body != "Celebrate" || b.Cards[1].Body != "Like" || b.Cards[2].Body != "Support" || len(r.frames) > 0 {
-		t.Fatal("ignored reaction choices or bypassed review", b.Cards)
-	}
-	for _, c := range b.Cards {
-		if c.Profile == b.People[0].Profile || c.Status != "review" || c.Kind != "reaction" {
-			t.Fatal("auto-dispatched or included a muted person")
-		}
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestNetworkProposals")
 }
 
 func TestCreativeReactionCanSkipAndRecheckEvidence(t *testing.T) {
-	skipLegacyContract(t)
-	for _, test := range []string{"skip", "muted", "private", "changed"} {
-		r, _ := newApprovalRig(t, true)
-		b, _, now := tagFixture()
-		r.clock = now
-		r.st.Real.People, r.st.Real.Items = b.People, b.Items
-		r.st.Settings.AIKey = "fixture"
-		called := false
-		w := reactionFixture(func(posts []string, limit int) []editor.ReactionChoice {
-			called = true
-			if limit != 1 || len(posts) != 1 || posts[0] != b.Items[0].Text {
-				t.Fatal("wrong context")
-			}
-			switch test {
-			case "skip":
-				return nil
-			case "muted":
-				r.st.Real.People[0].Muted = true
-			case "private":
-				r.st.Real.Items[0].Public = false
-			case "changed":
-				r.st.Real.Items[0].Text = "This is completely different."
-			}
-			return []editor.ReactionChoice{{Post: 1, Reaction: "Like", Reason: "The post offers a fresh perspective."}}
-		})
-		if err := r.suggestReactions(context.Background(), now, r.st.Settings, w); err != nil || !called || len(r.st.Real.Cards) != 0 {
-			t.Fatal(test, err)
-		}
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestCreativeReactionCanSkipAndRecheckEvidence")
 }

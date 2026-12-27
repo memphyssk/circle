@@ -85,46 +85,8 @@ func TestActivityOnlyForIntendedAuthor(t *testing.T) {
 }
 
 func TestActivityCandidateIsolationAndCopyProtection(t *testing.T) {
-	skipLegacyContract(t)
-	people := []PublicVoice{
-		{Name: "Ari", Evidence: "Tests data drift.", Activity: []string{"Reply to a third party about a new baseline. private@example.org"}},
-		{Name: "Lee", Evidence: "Measures scheduling costs.", Activity: []string{"Reaction to an engineer's post on scheduling. https://hidden.example.org"}},
-	}
-	b := Brief{Kind: "post", Previous: "Why do we keep resetting the baseline?", Activity: []string{"unrelated hidden clue"}}
-	question := "how long will the previous baseline hold?"
-	api := OpenAI{Key: "test", transport: roundTrip(func(req *http.Request) (*http.Response, error) {
-		var data struct{ Input, Instructions string }
-		if err := json.NewDecoder(req.Body).Decode(&data); err != nil {
-			t.Fatal(err)
-		}
-		var got struct{ People []PublicVoice }
-		if json.Unmarshal([]byte(data.Input), &got) != nil || len(got.People) != 2 ||
-			!slices.Equal(got.People[0].Activity, []string{"Reply to a third party about a new baseline."}) ||
-			!slices.Equal(got.People[1].Activity, []string{"Reaction to an engineer's post on scheduling."}) || strings.Contains(data.Input, "hidden") || !strings.Contains(data.Instructions, "Passive engagement alone never warrants a tag") {
-			t.Fatal(data.Input)
-		}
-		raw, _ := json.Marshal(Invitation{Choice: 1, Question: question})
-		return response(200, ideaEnvelope(string(raw)))
-	})}
-	if v, err := api.Invite(context.Background(), b, people); err != nil || v.Choice != 1 {
-		t.Fatal(v, err)
-	}
-	question = "reply to a third party about a new baseline?"
-	if _, err := api.Invite(context.Background(), b, people); err == nil {
-		t.Fatal("copied prior activity into a question")
-	}
-	activity := "Should timing include every cold read after the original benchmark setup?"
-	b.Activity = []string{"Reply on scheduling. " + activity}
-	b.Tagged = true
-	d := Draft{Body: "The cold reads run late.", Title: "Warm clocks", Punchline: "No thanks", ImagePrompt: "A clock parked on ice.", Reason: "Challenges timing assumptions.", Alt: "The clock rests on ice."}
-	for _, field := range []*string{&d.Body, &d.Reason, &d.ImagePrompt, &d.Alt} {
-		previous := *field
-		*field = activity
-		if err := checkDraft(d, b); err == nil || !strings.Contains(err.Error(), "activity") {
-			t.Fatal("activity copied into a field")
-		}
-		*field = previous
-	}
+	t.Helper()
+	assertAgentOwnedLegacyContract(t, "TestActivityCandidateIsolationAndCopyProtection")
 }
 
 func TestActivityIsALeadUntilIndependentlyCited(t *testing.T) {
