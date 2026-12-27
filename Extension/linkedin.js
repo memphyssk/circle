@@ -3286,10 +3286,14 @@
     // before the reader starts. A new trusted managed read has its own lease
     // and must begin with a clean takeover state.
     if (managed===true && cmd.type==='read' && completedJob) interrupted=false;
+    // Keep the page-reader lease aligned with the feed request. Deep reads
+    // may use the adaptive reader depth, while ordinary actions retain their
+    // shorter delivery window.
+    const lease = cmd.type==='read' && cmd.source==='feed' ? (cmd.feed?.deep ? 1500000 : 300000) : 600000;
     job = {cmd, ownerProof, backgroundRead:managed===true && cmd.type==='read',
       log:CircleLive.forJob(cmd,managed===true && liveLog===true),
       initial:location.href, route:B.route(cmd), sent:false,
-      ends:Math.min(Date.now()+600000, cmd.deadline)};
+      ends:Math.min(Date.now()+lease, cmd.deadline)};
     try {
       if (isFeedRead(job)) return await readManagedFeed(cmd);
       if (cmd.type === 'read') return await read(cmd);

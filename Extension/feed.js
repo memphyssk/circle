@@ -184,7 +184,10 @@
         // logged-in ChatGPT relay can take longer than a direct API turn, so
         // do not convert a slow but valid decision into an agent-unavailable
         // scan result at a short content-script timeout.
-        new Promise(resolve=>{timer=setTimeout(()=>resolve(null),Math.max(1,Math.min(118000,remaining-500)));})
+        // Keep the content-script wait aligned with the navigation agent's
+        // five-minute decision context. A slow relay turn remains agent-owned
+        // and must not be reclassified as an unavailable reader at 118s.
+        new Promise(resolve=>{timer=setTimeout(()=>resolve(null),Math.max(1,Math.min(295000,remaining-500)));})
       ]);
       const aliases={scroll:'scrollDown',continue:'scrollDown',finish:'done',complete:'done'};
       const action=aliases[answer?.action] || answer?.action;
@@ -214,7 +217,7 @@
   // X timelines can require many agent-selected screens before the reader
   // has enough evidence to finish. Keep the 120-batch ceiling, while giving
   // the agent enough wall-clock time to reach it on quick and deep passes.
-  const budget=(deep,site)=>deep?720000:site==='x'?480000:300000;
+  const budget=(deep,site)=>deep?1500000:site==='x'?600000:300000;
   async function read(cmd,adapter) {
     // The reader agent may begin from any managed observation. The bridge
     // keeps the scroll and payload transport bounded, while completion and
@@ -225,7 +228,7 @@
     const revisits=new Map();
     const frames=new Map(), encoder=new TextEncoder(), size=item=>encoder.encode(JSON.stringify(item)).length+1;
     const cap=Math.min(500,cmd.limit), maxBytes=6500000;
-    let bytes=0, frameBytes=0, frameLimit=false, batches=0, matches=0, idle=0, stalled=0;
+    let bytes=0, frameBytes=0, frameLimit=false, batches=0, matches=0, idle=0, stalled=0, actionFailures=0;
     // The agent chooses completion. This is only a resource ceiling for an
     // unattended browser pass, with the requested adaptive X depth.
     const maxBatches=adapter.site==='x'?120:80;
@@ -388,6 +391,14 @@
         await wait(Math.min(timeLeft(),1500));
         continue;
       }
+      // The continuation agent may explicitly choose scan or continueFeed
+      // when the current surface is ready for another reader pass. These are
+      // valid agent decisions with no page control to activate. Preserve the
+      // choice and let the next observation drive the following action.
+      if (action==='scan' || action==='continueFeed') {
+        await wait(Math.min(timeLeft(),650));
+        continue;
+      }
       if (action==='scrollUp') {
         const host=scroller(adapter.root()), before=host.scrollTop;
         host.scrollBy({top:-Math.ceil(Math.min(innerHeight,host.clientHeight)*0.75),behavior:'instant'});
@@ -406,7 +417,16 @@
           wait(Math.min(3000,timeLeft()))
         ]).catch(()=>null);
         adapter.guard();
-        if (!applied?.ok) return finish('agent action unavailable',true);
+        if (!applied?.ok) {
+          // A virtualized feed can replace a control between the agent's
+          // observation and its selected action. Reobserve the same surface
+          // and ask the agent again before preserving a partial scan.
+          actionFailures++;
+          if (actionFailures>=3) return finish('agent action unavailable',true);
+          await wait(Math.min(timeLeft(),900));
+          continue;
+        }
+        actionFailures=0;
         await wait(Math.min(timeLeft(),650));
         continue;
       }

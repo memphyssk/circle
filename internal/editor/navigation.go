@@ -170,17 +170,16 @@ const navGuidance = exploreGuidance + `Interpret the task and decide when the re
 const feedGuidance = exploreGuidance + `For a feed task, choose the route, lane, ordering and depth that best match the request. The managed tab may still show another lane from a previous read. Compare the current path and visible heading with the requested feed before choosing scan. If the page is notifications, a profile, own activity, search, a post, a reply or another non-feed surface, leave it with a visible first-party control or an agent-selected site-relative route and reobserve. Choose scan only when the current live observation is the requested timeline or another clearly relevant feed surface. Choose any other navigation or interaction when it will improve the evidence first. The reader agent decides coverage and continuation from the returned observations. If the page cannot be read safely or the first observation is incomplete, recover with wait, back, home, navigate or a visible control and reobserve. Do not stop a feed task before a usable feed surface has been observed.
 `
 
-const progressGuidance = navContext + `For continueFeed, decide how to proceed from the current observations and prior scan history. Choose scan, scroll, wait, navigate, open, inspect, back, home, done or stop according to the live evidence. The reader agent owns depth, lane, repetition, coverage and completion. Use the remaining time efficiently and return the single action and target.`
+const progressGuidance = navContext + `For continueFeed, decide how to proceed from the current observations and prior scan history. Return exactly one action token from the supplied schema. Use scrollDown or scrollUp for more posts, wait for a transition, scan only when the current surface is ready for a fresh read, and done or stop only when the live evidence supports completion. You may use navigate, open, inspect, back or home when that agent-selected step improves the evidence. Never return a prose label such as "Read more posts" or a control name as action. The reader agent owns depth, lane, repetition, coverage and completion. Use the remaining time efficiently and return the single action and target.`
 
 // Only read-only page exploration offers a path. Composer and feed progress
 // decisions retain the smaller action/target schema.
 func decisionSchema(actions []string, ids []int) map[string]any {
-	_ = actions
 	_ = ids
 	type object = map[string]any
 	required := []string{"action", "target"}
 	props := object{
-		"action": object{"type": "string", "description": "The action chosen by the agent for the current live page."},
+		"action": object{"type": "string", "enum": actions, "description": "Choose exactly one listed browser action. Do not return a prose label or a control name."},
 		"target": object{"type": "integer", "description": "The target chosen by the agent in the live page. Use 0 for a page-level action."},
 	}
 	if slices.Contains(actions, "navigate") {

@@ -233,7 +233,21 @@ func (a *Engine) feedReady(ctx context.Context, site string, cfg Config) (bool, 
 		if ready {
 			return true, ""
 		}
-		if !same || ctx.Err() != nil {
+		if ctx.Err() != nil {
+			return false, "bridge"
+		}
+		if !same {
+			// Chrome can restart the unpacked bridge a few seconds after the
+			// desktop scheduler has started a scan. Keep the task alive through
+			// that transport reconnect instead of recording a false feed failure.
+			if time.Now().Before(end) {
+				select {
+				case <-ctx.Done():
+					return false, "bridge"
+				case <-time.After(200 * time.Millisecond):
+					continue
+				}
+			}
 			return false, "bridge"
 		}
 		switch state {

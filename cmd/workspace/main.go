@@ -31,6 +31,10 @@ func main() {
 		port = "8080"
 	}
 	token := os.Getenv("CIRCLE_DESKTOP_TOKEN")
+	diagnostics := os.Getenv("CIRCLE_DIAGNOSTICS_TOKEN")
+	if diagnostics == "" {
+		diagnostics = token
+	}
 	key, err := hex.DecodeString(os.Getenv("CIRCLE_STORAGE_KEY"))
 	if err != nil || len(key) != 32 || hex.EncodeToString(key) == token {
 		log.Fatal("provide distinct storage and access secrets")
@@ -41,7 +45,7 @@ func main() {
 		log.Fatal("unable to open private volume")
 	}
 	defer db.Close()
-	server, err := workspace.New(db, token)
+	server, err := workspace.NewWithDiagnostics(db, token, diagnostics)
 	if err != nil {
 		log.Fatal("unable to authenticate workspace or configuration")
 	}

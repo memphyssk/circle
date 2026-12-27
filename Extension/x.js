@@ -1690,7 +1690,11 @@
   }
   async function perform(cmd, media, managed, liveLog) {
     const started = Date.now();
-    job = {cmd,started,insertions:0,initial:location.href,expires:Math.min(started+600000,cmd.deadline),sent:false,
+    // Keep the page-reader lease aligned with the feed request. Deep X reads
+    // may use the adaptive 120-screen depth, while ordinary actions retain
+    // their shorter delivery window.
+    const lease = cmd.type==='read' && cmd.source==='feed' ? (cmd.feed?.deep ? 1500000 : 600000) : 600000;
+    job = {cmd,started,insertions:0,initial:location.href,expires:Math.min(started+lease,cmd.deadline),sent:false,
       managed:managed===true,managedRead:managed===true && cmd.type==='read',log:CircleLive.forJob(cmd,managed===true && liveLog===true)};
     try {
       ensure();

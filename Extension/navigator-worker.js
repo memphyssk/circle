@@ -311,7 +311,7 @@ const PageAgent = (() => {
       // Keep only a short transport margin before the command deadline. A
       // fifteen-second reserve made later daily lanes exit before their first
       // observation after earlier feed work consumed the shared review time.
-      until:Math.min(Date.now()+(job?.feed ? 720000 : 300000),job ? job.deadline-1500 : Infinity),trail:[]};
+      until:Math.min(Date.now()+(job?.feed && job.plan?.deep ? 1500000 : job?.feed ? 600000 : 300000),job ? job.deadline-1500 : Infinity),trail:[]};
     const history=[],api=service(site);
     // Let the agent use the time available for this job, keeping recent context.
     for(let step=1;Date.now()<ctx.until;step++) {
@@ -477,7 +477,7 @@ const PageAgent = (() => {
         ![step,batches,seen,fresh,known,stalled,idle].every(n=>Number.isSafeInteger(n) && n>=0 && n<=1000000) ||
         typeof loading!=='boolean') return false;
     const ctx={site:job.site,slot:job.slot,job,channel:job.channel,generation,feed:true,
-      until:Math.min(job.deadline-1500,Date.now()+(job.feed ? 720000 : 300000))};
+      until:Math.min(job.deadline-1500,Date.now()+(job.feed && job.plan?.deep ? 1500000 : job.feed ? 600000 : 300000))};
     const current=async()=>{
       const tab=await checkTab(ctx,url);
       await checkTab(ctx,url);
@@ -527,7 +527,7 @@ const PageAgent = (() => {
     if (!job?.feed || job.write || !enabled || !welcomed || job.cancelled ||
         !decision || typeof decision.action!=='string' || !decision.action.trim()) return false;
     const ctx={site:job.site,slot:job.slot,job,channel:job.channel,generation,feed:true,
-      until:Math.min(job.deadline-1500,Date.now()+(job.feed ? 720000 : 300000)),trail:[]};
+      until:Math.min(job.deadline-1500,Date.now()+(job.feed && job.plan?.deep ? 1500000 : job.feed ? 600000 : 300000)),trail:[]};
     const tab=await settle(ctx);
     const frame=await askTab(tab,'observePage','feed');
     if (!frame?.token || !Array.isArray(frame.controls)) return false;

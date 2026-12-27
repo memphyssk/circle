@@ -1016,8 +1016,19 @@ async function prepareManaged(job,cmd) {
     } while (Date.now()<until);
   }
   if (!job.write && !PageAgent.enabled()) {
-    if (job.feed) failFeed('agent');
-    requestError('Connect the OpenAI writer to let the agent navigate this page.');
+    // Chrome can reconnect the extension port a few seconds after the
+    // desktop starts a task. Keep the managed read alive through that
+    // mechanical reconnect instead of recording an agent failure before the
+    // reader has received its first observation.
+    const until=Math.min(job.deadline-200,Date.now()+20000);
+    while (!PageAgent.enabled() && Date.now()<until) {
+      await sleep(250);
+      check(job);
+    }
+    if (!PageAgent.enabled()) {
+      if (job.feed) failFeed('agent');
+      requestError('Connect the OpenAI writer to let the agent navigate this page.');
+    }
   }
   if (job.feed) {
     if (!slot) failFeed('tab');
@@ -1101,7 +1112,11 @@ async function run(job, cmd, media) {
   job.dispatched = true;
   let tab=await prepareManaged(job,cmd);
   let send = payload => chrome.tabs.sendMessage(tab.id, payload, {frameId:0});
-  let ready = job.feed;
+  // Feed pages are virtualized SPAs and may keep the top document in a
+  // loading state after the reader surface is already available. Let the
+  // managed feed observation establish readiness instead of dispatching
+  // immediately into a transient page state.
+  let ready = false;
   const start = Date.now();
   while (!ready && Date.now() < start + 20000) {
     check(job);
@@ -1113,12 +1128,30 @@ async function run(job, cmd, media) {
       ready = true;
       break;
     }
+    if (job.feed && !current.pendingUrl) {
+      const surface=await askTab(current,'feedSurface');
+      if (surface?.state==='ready' || surface?.state==='blocked' || surface?.state==='dialog') {
+        ready = true;
+        break;
+      }
+    }
     await sleep(350);
   }
   if (!ready) requestError('The managed tab did not settle before the deadline.');
-  const latest=(await getSlot(job.site)).tab;
-  if (latest?.id!==tab.id || latest.windowId!==job.windowId ||
-      latest.pendingUrl || latest.status!=='complete' || job.write && !latest.active)
+  let latest=(await getSlot(job.site)).tab;
+  // A single-page social feed can begin another same-document paint between
+  // the readiness observation and dispatch. Re-read the same managed tab for
+  // a short window so that transient pendingUrl state does not become a
+  // zero-batch partial scan. The tab identity and window remain mechanical
+  // bindings throughout this retry.
+  for (let attempt=0; latest?.pendingUrl && attempt<8; attempt++) {
+    await sleep(350);
+    const current=(await getSlot(job.site)).tab;
+    if (current?.id!==tab.id || current.windowId!==job.windowId) break;
+    latest=current;
+  }
+  if (latest?.id!==tab.id || latest.windowId!==job.windowId || latest.pendingUrl ||
+      !job.feed && latest.status!=='complete' || job.write && !latest.active)
     requestError('The Circle window or page changed before dispatch.');
   check(job);
   liveLog(job,'page','ready','done',job.route);
@@ -1364,8 +1397,19 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     return;
   }
   if (message.op==='feedProgress') {
-    if (!job.feed || job.write || job.progressPending || job.finished || !job.feedDocument ||
-        sender.tab.url!==sender.url || !sender.url?.startsWith(job.api.origin+'/')) { reply(false); return; }
+    const sameOriginFeedPage=job?.feed && job.site==='linkedin' &&
+      sender.tab?.url?.startsWith(job.api.origin+'/') && sender.url?.startsWith(job.api.origin+'/');
+    const rejectProgress=(reason)=>{
+      liveLog(job,'decision','continueFeed','blocked',sender.url,{step:message.step,reason});
+      reply(false);
+    };
+    if (!job.feed) { rejectProgress('not a feed job'); return; }
+    if (job.write) { rejectProgress('write job'); return; }
+    if (job.progressPending) { rejectProgress('progress already pending'); return; }
+    if (job.finished) { rejectProgress('feed already finished'); return; }
+    if (!job.feedDocument) { rejectProgress('feed document unavailable'); return; }
+    if (sender.tab.url!==sender.url && !sameOriginFeedPage) { rejectProgress('page URL changed'); return; }
+    if (!sender.url?.startsWith(job.api.origin+'/')) { rejectProgress('page origin changed'); return; }
     // LinkedIn remounts its feed surface during ordinary virtualized scrolling.
     // The reader agent owns the fresh observation, so let that document become
     // the current transport document instead of rejecting its next decision.
@@ -1374,13 +1418,21 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
       job.feedDocument=sender.documentId;
     }
     job.progressPending=true;
-    void PageAgent.progress(job,sender.url,message).then(reply,()=>reply(false))
+    void PageAgent.progress(job,sender.url,message).then(result=>{
+      if (!result) liveLog(job,'decision','continueFeed','blocked',sender.url,{step:message.step,reason:'agent progress returned no decision'});
+      reply(result);
+    },()=>{
+      liveLog(job,'decision','continueFeed','blocked',sender.url,{step:message.step,reason:'agent progress rejected'});
+      reply(false);
+    })
       .finally(()=>{job.progressPending=false;});
     return true;
   }
   if (message.op==='feedAction') {
+    const sameOriginFeedPage=job?.feed && job.site==='linkedin' &&
+      sender.tab?.url?.startsWith(job.api.origin+'/') && sender.url?.startsWith(job.api.origin+'/');
     if (!job.feed || job.write || job.progressPending || job.finished || !job.feedDocument ||
-        sender.tab.url!==sender.url || !sender.url?.startsWith(job.api.origin+'/') ||
+        (sender.tab.url!==sender.url && !sameOriginFeedPage) || !sender.url?.startsWith(job.api.origin+'/') ||
         typeof message.action!=='string' || !message.action.trim() || message.action==='scan' ||
         message.action==='done' || message.action==='stop' ||
         (message.path!==undefined && typeof message.path!=='string') ||

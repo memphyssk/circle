@@ -598,7 +598,9 @@ func (a *Engine) startJob(name string, p Params) (any, error) {
 	// live observations before the context interrupts a later lane.
 	budget := 18 * time.Minute
 	if name == "feedScan" {
-		budget = 19 * time.Minute
+		// Deep LinkedIn and X passes run sequentially and each may use the
+		// reader's adaptive depth. Give both networks enough time to finish.
+		budget = 55 * time.Minute
 	}
 	if profileJob {
 		budget = 21 * time.Minute // Profile navigation, post history, then analysis.

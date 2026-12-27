@@ -559,7 +559,7 @@ func (a *Engine) prepareFeed(ctx context.Context, cmd Object, site string, now t
 	// reader may spend several minutes on a virtualized timeline before it
 	// reaches notifications or own activity, so keep the browser request
 	// aligned with the daily job budget instead of expiring the later lanes.
-	deadline := now.Add(17 * time.Minute).UnixMilli()
+	deadline := now.Add(25 * time.Minute).UnixMilli()
 	if cmd["source"] != "feed" {
 		return feedRequest{}, deadline
 	}
@@ -614,7 +614,12 @@ func (a *Engine) prepareFeed(ctx context.Context, cmd Object, site string, now t
 	cmd["since"] = max(int64(0), since.UnixMilli())
 	budget := 5 * time.Minute
 	if req.Deep {
-		budget = 8 * time.Minute
+		// A deep reader may use the requested adaptive X depth of 120 screens.
+		// Keep the deadline per network so the second network receives the same
+		// agent-owned opportunity within the overall feed job.
+		budget = 25 * time.Minute
+	} else if site == "x" {
+		budget = 10 * time.Minute
 	}
 	return req, now.Add(budget).UnixMilli()
 }

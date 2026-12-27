@@ -23,18 +23,29 @@ type Server struct {
 	store       checkStore
 	engine      *app.Engine
 	token       string
+	diagnostics string
 	connected   atomic.Bool
 	browser     atomic.Bool
 	independent atomic.Bool
 	drilling    atomic.Bool
 	active      atomic.Pointer[wire]
+	diagMu      sync.Mutex
+	diagTokens  float64
+	diagAt      time.Time
 }
 
 func New(db app.DB, token string) (*Server, error) {
+	return NewWithDiagnostics(db, token, token)
+}
+
+func NewWithDiagnostics(db app.DB, token, diagnostics string) (*Server, error) {
 	if !secretRE.MatchString(token) {
 		return nil, errors.New("invalid desktop token")
 	}
-	s := &Server{token: token}
+	if !secretRE.MatchString(diagnostics) {
+		return nil, errors.New("invalid diagnostics token")
+	}
+	s := &Server{token: token, diagnostics: diagnostics, diagTokens: 20}
 	s.store, _ = db.(checkStore)
 	engine, err := app.NewGIPHY(db, func(name string, v any) {
 		if w := s.active.Load(); w != nil {
@@ -68,6 +79,10 @@ func (s *Server) Schedule(ctx context.Context) {
 
 func (s *Server) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 	out.Header().Set("Cache-Control", "no-store")
+	if r.URL.Path == "/v1/feed" {
+		s.diagnosticsHTTP(out, r)
+		return
+	}
 	if r.URL.Path == "/v1/checks" || r.URL.Path == "/v1/checks/followup" || strings.HasPrefix(r.URL.Path, "/v1/history/") {
 		s.ops(out, r)
 		return
