@@ -669,6 +669,11 @@ async function guidePublishing(job,sender,page) {
     // The agent owns the action and target. The content script reports a
     // stale or unavailable control when it applies this choice to the page.
     if (!await checkPublisher(job,sender)) requestError(g.failure||'Publishing tab is unavailable.');
+    if (answer.action==='navigate') {
+      if (!job.route || !job.route.startsWith(job.api.origin+'/')) requestError('The approved destination route is unavailable.');
+      await navigate(job.site,job.slot,job.route,job,sender.url);
+      return {action:'navigate',target:answer.target};
+    }
     g.step=page.step;
     g.openShare=job.site==='linkedin' && job.kind==='post' && answer.action==='open' &&
       g.document && isFeed('linkedin',g.url) && !g.shareURL;
@@ -1095,9 +1100,18 @@ async function run(job, cmd, media) {
   // extraction destination remains bound to the task during collection.
   const dispatched=job.feed ? {...cmd,feed:{...job.plan,guided:true}} : cmd;
   let result;
+  let routeRecovery=0;
   try {
     result=await send({op:'run', cmd:dispatched, media, managed:true,liveLog:true,
     });
+    while(job.write && result?.status==='navigated' && routeRecovery<2) {
+      routeRecovery++;
+      const rebound=(await getSlot(job.site)).tab;
+      if (!rebound || rebound.id!==job.tabId || rebound.windowId!==job.windowId) requestError('The managed tab changed during profile recovery.');
+      tab=await ensureManagedScript(job,rebound);
+      send = payload => chrome.tabs.sendMessage(tab.id, payload, {frameId:0});
+      result=await send({op:'run', cmd:dispatched, media, managed:true,liveLog:true});
+    }
     // The content agent reports the direct click after it has selected the
     // current control. Convert that transport result into the post-click
     // verification phase without a second native permit.

@@ -296,6 +296,10 @@
       if(v.field&&draft!==null)offer('type','Let the agent enter or update the message field.',v.field);
       if(direct)offer('submit','Finish this direct request and check delivery. No new click.');
       else if(v.send)offer('submit',plain?'Send without a note.':invite?'Send the personal invitation with this note.':v.enter?'Press Enter once to send this one-to-one message.':'Send this one-to-one message.',v.send);
+      const currentProfile=h.B.profile(location.href)||'';
+      const destination=h.B.profile(cmd.profile)||cmd.profile||'';
+      if(currentProfile!==destination)
+        offer('navigate','Open the exact approved member profile before inspecting or sending this action.');
       offer('wait','Wait for rendering, then read the current draft and conversation again.');
       const summary=invite?(plain?'LinkedIn connection without a note. ':'LinkedIn invitation. ')+
         (pending?'Pending invitation shown. ':connected?'Already connected. ':'')+
@@ -339,6 +343,8 @@
           if(before.direct)await submit(()=>!!fresh(),'finishConnect');
           else await submit(()=>fresh()?.node||chosen.node,before.v.enter?'messageEnter':undefined);
           return {status:'submitted',reason:'Awaiting verification.'};
+        case 'navigate':
+          return {status:'navigated',reason:'The agent selected the approved member profile.'};
         case 'wait':await delay(450);break;
         default:
           if (!chosen.node || typeof chosen.node.click!=='function') fail('The agent selected a control without an executable node.');

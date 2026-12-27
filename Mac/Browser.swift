@@ -94,6 +94,11 @@ final class CircleSession: NSObject, ObservableObject, WKNavigationDelegate, WKU
         hostedOrigin = nil
         ready = false
         failure = nil
+        // Refresh the installed unpacked Bridge on every app start. Chrome
+        // keeps the versioned folder, so a same-version rebuild otherwise
+        // leaves live tabs running an older content script until the user
+        // manually opens the extension-folder action.
+        _ = try? extensionCopy()
         guard let file = Bundle.main.url(forResource: "Bridge", withExtension: "js"),
               let js = try? String(contentsOf: file, encoding: .utf8) else {
             failure = "Circle’s native bridge is missing. Rebuild the app and reopen it."

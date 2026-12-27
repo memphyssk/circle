@@ -1077,8 +1077,11 @@
     if (cmd?.type!=='execute' || !X.route(cmd)) return empty;
     if (cmd.kind==='follow') {
       const view=followView(cmd);
-      if (!view?.node || !visible(view.node))return empty;
-      return {candidates:[{url:cmd.profile,receipt:'',text:label(view.node)||view.state||'unknown',
+      const controls=(view?.nodes||[view?.node]).filter(node=>node && visible(node));
+      if (!controls.length)return empty;
+      const relationship=controls.find(node=>/^(?:following|requested|follow)\b/i.test(label(node))) || controls[0];
+      return {candidates:[{url:cmd.profile,receipt:'',
+        text:label(relationship)||view.state||'unknown',
         detail:'Current relationship control for '+handle(cmd.profile)+'.'}],links:[]};
     }
     const {own,links,leads}=ownEvidence(cmd,true);
@@ -1620,21 +1623,31 @@
         if(!visible(node))options.push({action:'scroll',label:'Reveal this profile control for agent review.',node});
         else if(enabled(node))options.push({action:'submit',label:'Use this profile control once after reviewing its current state.',node});
       }
+      const currentProfile=X.profile(location.href)||'';
+      const destination=X.profile(cmd.profile)||cmd.profile;
+      if(currentProfile!==destination)
+        options.push({action:'navigate',label:'Open the exact approved destination profile before inspecting its relationship control.'});
       options.push({action:'wait',label:'Allow X to finish loading the profile and observe again.'});
       const evidence=JSON.stringify({profile:cmd.profile,name:view.author,bio:view.bio,state:view.state,
-        control:view.label,draft:enabled(view.node)?'Follow':null,own:[]});
+        current:currentProfile,destination,control:view.label,draft:enabled(view.node)?'Follow':null,own:[]});
       const summary='X profile '+target+'. Signed in as '+handle(cmd.account)+'. '+
         (view.node?'Profile action: '+view.label+'.':'Profile action not yet available.');
       const action=await CirclePublisher.choose(cmd,summary,options,evidence);
       ensure();
       const current=()=>{
         const fresh=followView(cmd);
-        return (fresh.nodes||[fresh.node]).find(node=>node===view.node || node===action.node);
+        const nodes=fresh.nodes||[fresh.node];
+        const wanted=String(action.label||'').trim();
+        return nodes.find(node=>node===view.node || node===action.node) ||
+          (wanted ? nodes.find(node=>label(node)===wanted) : null);
       };
       if(action.action==='submit'){
-        await submit(()=>{const node=action.node&&current();return enabled(node) ? node : null;});
+        if(!await submit(()=>{const node=current();return enabled(node) ? node : null;}))
+          fail('The selected X profile control was no longer available after the agent decision.');
         return {status:'submitted',reason:'Awaiting verification of the follow.'};
       }
+      if(action.action==='navigate')
+        return {status:'navigated',reason:'The agent selected the approved destination profile.'};
       if(action.action==='scroll'){
         const node=current();
         if(node)job.log.intoView(node);
