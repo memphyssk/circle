@@ -110,7 +110,16 @@ final class CircleSession: NSObject, ObservableObject, WKNavigationDelegate, WKU
         pipe.onFailure = { [weak self] reason in
             guard let self else { return }
             self.ready = false
-            if self.failure == nil { self.failure = reason }
+            // A connected online session can lose only the native helper when
+            // Railway restarts or the local pipe closes. Reuse the existing
+            // workspace origin and the bounded recovery schedule instead of
+            // leaving Circle behind a manual Try Again screen. Pending calls
+            // are already failed by AgentPipe and are never replayed.
+            if self.hostedOrigin != nil {
+                self.recoverWorkspace()
+            } else if self.failure == nil {
+                self.failure = reason
+            }
         }
         pipe.onEvent = { [weak self] name, data in
             if name == "workspaceOnline", let origin = data as? String {
