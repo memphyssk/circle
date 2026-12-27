@@ -212,6 +212,13 @@ func (a *Engine) observePublish(r Reply, raw json.RawMessage) {
 		a.mu.Unlock()
 		return
 	}
+	// The active approved job owns the action format. The browser observation
+	// may describe the page, but it must not select publication guidance for a
+	// profile relationship check. Keep this as prompt context only. The agent
+	// still decides the relationship state and next action from live evidence.
+	if job != nil && (job.format == "follow" || job.format == "connect") {
+		p.Format = job.format
+	}
 	reason := ""
 	switch {
 	case job == nil || job.id != req.Job || !a.publishCurrent(job):

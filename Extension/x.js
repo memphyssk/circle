@@ -1620,8 +1620,16 @@
       const options=[];
       const controls=view.nodes||[view.node];
       for(const node of controls.filter(Boolean)){
-        if(!visible(node))options.push({action:'scroll',label:'Reveal this profile control for agent review.',node});
-        else if(enabled(node))options.push({action:'submit',label:'Use this profile control once after reviewing its current state.',node});
+        const control=label(node);
+        if(!visible(node)) {
+          options.push({action:'scroll',label:'Reveal the exact profile relationship control for agent review.',node});
+        } else if(/^(?:following|requested)\b/i.test(control)) {
+          // Existing relationship state is read-only evidence. It must be
+          // offered to the agent as a confirmation choice, never as a click.
+          options.push({action:'confirm',label:'Confirm the existing relationship shown as '+control+'.',node});
+        } else if(enabled(node) && /^follow(?:\b|@)/i.test(control)) {
+          options.push({action:'submit',label:'Use the exact Follow control on this approved profile once.',node});
+        }
       }
       const currentProfile=X.profile(location.href)||'';
       const destination=X.profile(cmd.profile)||cmd.profile;
@@ -1629,7 +1637,7 @@
         options.push({action:'navigate',label:'Open the exact approved destination profile before inspecting its relationship control.'});
       options.push({action:'wait',label:'Allow X to finish loading the profile and observe again.'});
       const evidence=JSON.stringify({profile:cmd.profile,name:view.author,bio:view.bio,state:view.state,
-        current:currentProfile,destination,control:view.label,draft:enabled(view.node)?'Follow':null,own:[]});
+        current:currentProfile,destination,control:view.label,relationship:controls.map(label).filter(Boolean),own:[]});
       const summary='X profile '+target+'. Signed in as '+handle(cmd.account)+'. '+
         (view.node?'Profile action: '+view.label+'.':'Profile action not yet available.');
       const action=await CirclePublisher.choose(cmd,summary,options,evidence);
@@ -1646,6 +1654,8 @@
           fail('The selected X profile control was no longer available after the agent decision.');
         return {status:'submitted',reason:'Awaiting verification of the follow.'};
       }
+      if(action.action==='confirm')
+        return {status:'existing',reason:'The agent selected the visible existing relationship for independent verification.'};
       if(action.action==='navigate')
         return {status:'navigated',reason:'The agent selected the approved destination profile.'};
       if(action.action==='scroll'){

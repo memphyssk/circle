@@ -555,7 +555,7 @@ function publishObservation(job,page) {
     options.push({id:o.id,action:o.action,label:o.label});
   }
   if(!publishingText(page.evidence,22000))return null;
-  return {site:job.site,format:guide.format,step:page.step,summary:page.summary,options,history:[...page.history],
+  return {site:job.site,format:guide.format,phase:page.phase,step:page.step,summary:page.summary,options,history:[...page.history],
     evidence:page.evidence};
 }
 function publisherSession(job,sender) {
@@ -804,30 +804,59 @@ async function verifyDelivery(job,cmd,phase) {
   for(let step=1;Date.now()<job.deadline;step++){
     const tab=await evidenceTab(job,expected,from);
     expected=from='';
-    let observed=await visibleEvidence(job,cmd,tab);
+    // Profile actions can arrive from an older persisted command shape that
+    // omitted profile while the approved brief still carries the exact
+    // destination. Restore that agent-visible field from the brief so the
+    // verifier receives relationship evidence instead of publication tools.
+    // The extension keeps the approved format in guide.format. Older
+    // persisted commands may omit kind, so use the task guide first and the
+    // command fields only as a fallback for profile evidence.
+    // Persisted jobs and provider envelopes have used both lower-case action
+    // names and display-case labels. Normalize the task before selecting the
+    // agent evidence surface so a profile retry never falls into publication
+    // verification merely because its label casing changed.
+    const taskFormat=String(job.guide?.format || job.format || cmd.kind || '').trim().toLowerCase();
+    const profileTask=(taskFormat==='follow' || taskFormat==='connect' || taskFormat==='invitation');
+    const profileTarget=profileTask && (typeof cmd.profile==='string' && cmd.profile || cmd.url || '');
+    const evidenceCmd=profileTask && !cmd.profile ? {...cmd,profile:profileTarget}:cmd;
+    let observed=await visibleEvidence(job,evidenceCmd,tab);
     const {candidates,links}=observed;
     const options=[], destinations=new Map();
+    const tabPath=job.api.url(tab.url)?.pathname || '';
+    const profilePath=job.api.url(profileTarget)?.pathname || '';
+    const onApprovedProfile=profileTask && tabPath===profilePath;
     function offer(action,label,url=''){
       const id=options.length+1;
       options.push({action,id,label});
       if(url)destinations.set(id,url);
     }
     for(const item of candidates)offer('confirm','Confirm candidate '+item.id+' as the approved publication.');
-    for(const [index,url] of links.entries())offer('open','Inspect visible publication link '+(index+1)+'.',url);
+    if(profileTask) {
+      if(!onApprovedProfile)
+        offer('profile','Open the exact approved profile and inspect its current relationship state.',profileTarget);
+      else if(!candidates.length)
+        offer('wait','Allow the approved profile relationship control to finish rendering.');
+    } else {
+      for(const [index,url] of links.entries())offer('open','Inspect visible publication link '+(index+1)+'.',url);
+    }
     // The publishing agent decides whether to inspect a profile, parent
     // conversation, search result or any other useful first-party page.
     // Every verification phase receives a live page observation. The agent
     // decides whether it is a post, reply, profile action or private thread.
     const frame=await askTab(tab,'observePage','verify');
-    if(frame?.token){
+    if(frame?.token && !profileTask){
       offer('scroll','Scroll down for more posts or replies.');
       offer('scrollUp','Scroll up to earlier items or the conversation parent.');
     }
-    offer('wait','Allow the site to display the published result.');
+    if(!profileTask) offer('wait','Allow the site to display the published result.');
     if(prior)offer('proceed','Continue the approved retry if the action is absent.');
-    offer('navigate','Visit a page or search on this site. Set path to a site-relative address, including any query.');
-    if(trail.length)offer('back','Return to '+job.api.url(trail.at(-1)).pathname.slice(0,180));
-    const evidence=verificationView(job,tab,frame,observed);
+    if(!profileTask){
+      offer('navigate','Visit a page or search on this site. Set path to a site-relative address, including any query.');
+      if(trail.length)offer('back','Return to '+job.api.url(trail.at(-1)).pathname.slice(0,180));
+    }
+    const evidence=profileTask
+      ? verificationView(job,tab,null,{candidates,links:[],leads:[]})
+      : verificationView(job,tab,frame,observed);
     const page={phase,site:job.site,format:job.guide.format,step,history:history.slice(-15),options,evidence,
       summary:(prior?'Before an approved retry. Look for an existing delivery.':'After the submission attempt. Check for an actual delivery.')+
         ' Page: '+logPage(job,tab.url)+'. '+candidates.length+' visible candidate(s). Step '+step+
@@ -844,8 +873,12 @@ async function verifyDelivery(job,cmd,phase) {
       // The publishing agent owns the semantic decision and its independent
       // second pass. The Bridge returns the exact observation row selected by
       // that agent and keeps only transport, session and one-shot checks here.
-      return {status:'confirmed',url:candidate.url,receipt:candidate.receipt,
-        reason:prior?'Agent double-checked the previous delivery. No new submission.':'Agent double-checked the publication.'};
+      const reason=profileTask
+        ? 'Agent confirmed the profile relationship state.'
+        : prior
+          ? 'Agent double-checked the previous delivery. No new submission.'
+          : 'Agent double-checked the publication.';
+      return {status:'confirmed',url:candidate.url,receipt:candidate.receipt,reason};
     }
     if(selected.action==='proceed') return null;
     const entry=selected.action+' on '+job.api.url(tab.url).pathname.slice(0,88)+
@@ -1115,7 +1148,7 @@ async function run(job, cmd, media) {
     // The content agent reports the direct click after it has selected the
     // current control. Convert that transport result into the post-click
     // verification phase without a second native permit.
-    if (job.write && result?.status==='submitted') job.unlocked=true;
+    if (job.write && (result?.status==='submitted' || result?.status==='existing')) job.unlocked=true;
   } catch(e) {
     // A provider SPA can replace the listener immediately after an agent
     // selected route. Rebind once and retry read dispatch on the same managed

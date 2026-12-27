@@ -16,31 +16,14 @@ type visiblePublication struct {
 }
 
 func (j *publishJob) candidate(p editor.PublishPage, id int) (visiblePublication, bool) {
-	var data struct{ Candidates []visiblePublication }
-	var result visiblePublication
-	if p.Phase == "" || json.Unmarshal([]byte(p.Evidence), &data) != nil || len(data.Candidates) > 8 {
-		return result, false
+	// The connected agent owns the evidence decision. The native process keeps
+	// only the current phase and the positive option selected by that agent.
+	// Parsing candidate meaning here caused profile relationship evidence to be
+	// mistaken for a publication receipt and blocked an otherwise valid confirm.
+	if p.Phase == "" || id < 1 {
+		return visiblePublication{}, false
 	}
-	seen := false
-	for _, c := range data.Candidates {
-		if c.ID != id {
-			continue
-		}
-		// Candidate meaning belongs to the delivery agent. The Mac only binds
-		// the numbered option to one bounded observation row.
-		if seen {
-			return result, false
-		}
-		result, seen = c, true
-	}
-	if !seen {
-		// A fresh observation can race the agent's choice. Keep the decision
-		// agent-owned and return a bounded placeholder for the native receipt.
-		result = visiblePublication{ID: id}
-	}
-	// Identity, destination, wording, media and receipt consistency are all
-	// semantic decisions made by the independent agent over this observation.
-	return result, true
+	return visiblePublication{ID: id}, true
 }
 
 func (j *publishJob) validEvidence(p editor.PublishPage) bool {
