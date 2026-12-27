@@ -71,12 +71,36 @@ func safeFeedTab(s string) string {
 	return "unknown"
 }
 func safeFeedLane(site, s string) string {
-	_ = site
 	s = strings.TrimSpace(s)
 	if s == "" || len(s) > 80 {
 		return "unknown"
 	}
-	return s
+	// Feed lanes are agent-owned observations. Keep the public health
+	// projection closed so arbitrary page text or account data cannot cross
+	// into diagnostics while the reader remains free to choose its route.
+	switch s {
+	case "agent", "profile":
+		return s
+	case "relevant", "recent":
+		if site == "linkedin" {
+			return s
+		}
+	case "following", "forYou", "home":
+		if site == "x" || site == "linkedin" && s == "home" {
+			return s
+		}
+	}
+	return "unknown"
+}
+
+func safeFeedCode(s string) string {
+	s = strings.TrimSpace(s)
+	switch s {
+	case "agent", "other", "decision", "stopped", "bridge", "busy", "loading", "tab", "script", "takeover", "paused", "storage", "login", "account", "changed", "route", "dialog", "reader", "timeout", "identity", "unverified", "layout_bylines", "time_limit", "item_limit", "size_limit", "batch_limit", "scroll_stalled", "no_new_entries":
+		return s
+	default:
+		return "other"
+	}
 }
 
 func resumableFeed(stop string) bool {
@@ -95,6 +119,13 @@ func feedReasonCode(s string) string {
 		if strings.Contains(strings.ToLower(s), "[feed."+code+"]") {
 			return code
 		}
+	}
+	lower := strings.ToLower(s)
+	if strings.Contains(lower, "account verification") || strings.Contains(lower, "unverified") {
+		return "unverified"
+	}
+	if strings.Contains(lower, "page changed") {
+		return "changed"
 	}
 	return "agent"
 }
@@ -420,7 +451,12 @@ func scanReport(s feedScan) (scanHealth, bool) {
 	if v != bridge.TabVersion {
 		v = "0.14.0"
 	}
-	code := s.Code
+	code := safeFeedCode(s.Code)
+	if s.Code == "" || code == "other" {
+		if inferred := safeFeedCode(feedReasonCode(s.Stop)); inferred != "agent" && inferred != "other" {
+			code = inferred
+		}
+	}
 	if code == "" {
 		code = "agent"
 	}
