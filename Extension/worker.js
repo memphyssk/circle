@@ -924,7 +924,7 @@ function feedScan(site, scan) {
   const safe={};
   if (scan.lane!==undefined) safe.lane=B.clip(String(scan.lane),80);
   if (scan.stop!==undefined) safe.stop=B.clip(String(scan.stop),100);
-  for (const [k,max] of Object.entries({batches:1000000,seen:1000000,known:1000000,returned:500,elapsedMs:600000,fresh:1000000,skipped:1000000})) {
+  for (const [k,max] of Object.entries({batches:1000000,seen:1000000,known:1000000,returned:500,elapsedMs:1000000,readMs:1000000,fresh:1000000,skipped:1000000})) {
     if (Number.isSafeInteger(scan[k]) && scan[k]>=0 && scan[k]<=max) safe[k]=scan[k];
   }
   safe.partial=scan.partial===true;
@@ -1389,6 +1389,19 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
       (job.managed && (sender.tab.windowId!==job.windowId || sender.tab.active!==true || sender.tab.incognito)) ||
       message?.id !== job.id || !job.dispatched ||
       job.cancelled || job.channel !== port || Date.now() >= job.deadline) {
+    if (message?.op==='feedProgress' && job?.feed) {
+      const reason=!job ? 'job unavailable' :
+        sender.tab?.id!==job.tabId ? 'managed tab changed' :
+        !sender.url?.startsWith(job.api.origin+'/') ? 'page origin changed' :
+        job.managed && sender.tab?.windowId!==job.windowId ? 'managed window changed' :
+        job.managed && sender.tab?.active!==true ? 'managed tab inactive' :
+        job.managed && sender.tab?.incognito ? 'incognito tab' :
+        message.id!==job.id ? 'job id changed' :
+        !job.dispatched ? 'job no longer dispatched' :
+        job.cancelled ? 'job cancelled' :
+        job.channel!==port ? 'extension channel changed' : 'deadline passed';
+      liveLog(job,'decision','continueFeed','blocked',sender.url||job.route,{step:message.step,reason});
+    }
     if(message?.op==='publishStep' && sender.id===chrome.runtime.id && sender.frameId===0 &&
        job?.guide?.document && job.guide.document===sender.documentId && sender.tab?.id===job.tabId &&
        message.id===job.id && job.api===B && job.kind==='post'){

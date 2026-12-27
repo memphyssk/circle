@@ -274,7 +274,7 @@
       const reason=[partial?'Partial feed.':'Feed sample complete.',stop+'.',notes].filter(Boolean).join(' ');
       return {status:'ok',reason,items:[...items.values()],
         scan:{lane:actual,batches,seen:posts.size,known:matches,partial:partial || error,
-          returned:items.size,elapsedMs:Math.max(0,Date.now()-started),fresh:freshCount,skipped:posts.size-represented.size,
+          returned:items.size,elapsedMs:Math.max(0,Date.now()-started),readMs:Math.max(0,Date.now()-started),fresh:freshCount,skipped:posts.size-represented.size,
           stop}};
     }
     while (timeLeft()>0) {

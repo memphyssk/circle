@@ -167,7 +167,10 @@ func (a *Engine) describeScan(s *feedScan, b *feedScan, trace feedTrace, now tim
 	}
 	if b != nil {
 		s.Actual = safeFeedLane(s.Site, b.Lane)
-		s.ReadMs = feedBound(b.ElapsedMs)
+		s.ReadMs = feedBound(b.ReadMs)
+		if s.ReadMs == 0 {
+			s.ReadMs = feedBound(b.ElapsedMs)
+		}
 		s.Skipped = feedBound(b.Skipped)
 		s.Fresh = feedBound(b.Fresh)
 		s.Batches = feedBound(b.Batches)
