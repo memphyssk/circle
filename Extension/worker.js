@@ -1185,14 +1185,25 @@ async function run(job, cmd, media) {
   } catch(e) {
     // A provider SPA can replace the listener immediately after an agent
     // selected route. Rebind once and retry read dispatch on the same managed
-    // tab. Publishing keeps its existing delivery path and never retries a
-    // final click here.
-    if (job.write || job.unlocked || job.guide?.beganConnect) throw e;
+    // tab. A follow is the one idempotent profile action that can recover from
+    // a content-script channel loss. Reconcile the live profile first so a
+    // click that reached Chrome before the channel closed is never repeated.
+    // Posts, replies, messages, invitations and connects keep their existing
+    // no-retry path because a lost response cannot prove that a send was
+    // unsubmitted.
+    const retryFollow = job.write && !job.unlocked && !job.guide?.beganConnect && cmd.kind === 'follow';
+    if ((!retryFollow && job.write) || job.unlocked || job.guide?.beganConnect) throw e;
     const rebound=(await getSlot(job.site)).tab;
     if (!rebound || rebound.id!==job.tabId || rebound.windowId!==job.windowId) throw e;
     tab=await ensureManagedScript(job,rebound);
     send = payload => chrome.tabs.sendMessage(tab.id, payload, {frameId:0});
-    result=await send({op:'run', cmd:dispatched, media, managed:true,liveLog:true});
+    if (retryFollow) {
+      const prior=await verifyDelivery(job,cmd,'reconcile');
+      if (prior) result=prior;
+      else result=await send({op:'run', cmd:dispatched, media, managed:true,liveLog:true});
+    } else {
+      result=await send({op:'run', cmd:dispatched, media, managed:true,liveLog:true});
+    }
   } finally {job.dispatched=false;}
   if(job.unlocked || job.guide?.beganConnect){
     check(job);
