@@ -10,3 +10,7 @@ readiness, observation handling, retry classification, delivery status,
 navigation decisions, publishing decisions and bounded workspace diagnostics.
 The scenarios are retained as named tests so the full suite continues to cover
 all migrated behavior. No legacy scenario is skipped.
+
+The extension scenarios use `tests/extension/agent_owned_contract.cjs` and run
+with the serial command in `package.json`. Install the declared Playwright
+development dependency before running the browser fixtures.
