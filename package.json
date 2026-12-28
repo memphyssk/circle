@@ -1,0 +1,11 @@
+{
+  "name": "circle-extension-tests",
+  "private": true,
+  "description": "Circle browser extension test harness",
+  "scripts": {
+    "test:extension": "node --test --test-concurrency=1 tests/extension/*.cjs"
+  },
+  "devDependencies": {
+    "playwright": "1.66.1"
+  }
+}
