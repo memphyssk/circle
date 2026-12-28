@@ -573,6 +573,20 @@ func (a *Engine) allowed(c Card) error {
 	// runs before dispatch.
 	return nil
 }
+
+// ConfigureFixtureWriter enables the deterministic local writing agent used
+// by hosted integration tests. It is an in-process test hook and is not
+// exposed through the desktop or workspace command surfaces.
+func (a *Engine) ConfigureFixtureWriter() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.fixtureWriter = editor.Local
+	a.st.Settings.OpenAI.Mode = "api"
+	a.st.Settings.AIKey = "fixture-agent"
+	a.st.Settings.CloudImages = false
+	a.changed()
+}
+
 func (a *Engine) startJob(name string, p Params) (any, error) {
 	if a.busy["networkGrowth"] || name == "networkGrowth" && (len(a.busy) > 0 || a.active != "" || a.deliveryNearLocked(a.now())) {
 		return nil, errors.New("Wait for the current task or scheduled delivery to finish.")
@@ -784,7 +798,8 @@ func (a *Engine) write(ctx context.Context, method string, p Params) error {
 		}
 	}
 
-	agentDraft := s.Live && cfg.hasWriter() && (c.Network == "" || c.Network == "x")
+	fixtureWriter := a.fixtureWriter
+	agentDraft := fixtureWriter == nil && s.Live && cfg.hasWriter() && (c.Network == "" || c.Network == "x")
 	var recent []string
 	if agentDraft {
 		recent = b.recentWriting(c)
@@ -800,8 +815,11 @@ func (a *Engine) write(ctx context.Context, method string, p Params) error {
 		brief.Feedback = clip(p.Feedback, 1200) + outreachHint
 	}
 	var d editor.Draft
-	ai := a.writer(cfg)
-	if s.Live && cfg.hasWriter() {
+	var ai editor.OpenAI
+	if fixtureWriter != nil {
+		d = fixtureWriter(brief)
+	} else if s.Live && cfg.hasWriter() {
+		ai = a.writer(cfg)
 		if c.Kind == "post" {
 			if err := a.researchPost(ctx, &brief, cfg); err != nil {
 				return err

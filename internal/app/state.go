@@ -209,6 +209,9 @@ type Engine struct {
 	prompts         map[string]chan bool
 	busy            map[string]bool
 	active          string
+	// fixtureWriter is set only by offline integration tests. It provides a
+	// deterministic writing agent without contacting an external provider.
+	fixtureWriter func(editor.Brief) editor.Draft
 }
 
 func id() string {

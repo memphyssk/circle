@@ -23,14 +23,15 @@ func TestHostedPublicSubscriptions(t *testing.T) {
 		t.Skip("set CIRCLE_TEST_PUBLIC_FEEDS=1 to fetch public YouTube, Substack and podcast feeds")
 	}
 	dir := t.TempDir()
-	open := func() (*wire, func()) {
+	open := func() (*wire, *Server, func()) {
 		t.Helper()
 		s, db := testServer(t, dir)
+		s.engine.ConfigureFixtureWriter()
 		h := httptest.NewServer(s)
 		w := dialTest(t, h.URL)
-		return w, func() { closeTest(t, w, h, s, db) }
+		return w, s, func() { closeTest(t, w, h, s, db) }
 	}
-	w, shutdown := open()
+	w, _, shutdown := open()
 	defer func() {
 		if shutdown != nil {
 			shutdown()
@@ -176,7 +177,7 @@ func TestHostedPublicSubscriptions(t *testing.T) {
 	stop := shutdown
 	shutdown = nil
 	stop()
-	w, shutdown = open()
+	w, _, shutdown = open()
 	for link, content := range snapshot() {
 		if first[link] != content {
 			t.Fatal("review card changed after restart")
